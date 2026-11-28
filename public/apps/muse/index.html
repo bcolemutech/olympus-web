@@ -216,6 +216,37 @@
           <p class="muse-empty hidden" id="muse-cf-empty">No classifications yet.</p>
         </section>
 
+        <!-- The timeline's lanes (EV4; M-302): rows events and epochs sit in -->
+        <section class="muse-card" id="muse-p-lanes" aria-labelledby="muse-l-heading">
+          <h2 class="muse-heading" id="muse-l-heading">Timeline lanes</h2>
+          <p class="muse-hint">
+            Rows the timeline is drawn in: a kingdom, a character, a war. Each can be linked to an
+            element, and then lists the events in it on that element’s page. Take a lane away and
+            its events are left in none.
+          </p>
+          <div class="muse-l-list" id="muse-l-list"></div>
+          <p class="muse-empty hidden" id="muse-l-empty">No lanes yet.</p>
+          <div class="muse-inline muse-l-add">
+            <input
+              class="muse-input"
+              id="muse-l-new-name"
+              maxlength="60"
+              autocomplete="off"
+              placeholder="New lane's name"
+              aria-label="New lane's name"
+            />
+            <button type="button" class="muse-btn muse-btn-quiet" id="muse-l-add">Add</button>
+          </div>
+          <p class="muse-error hidden" id="muse-l-error" role="alert"></p>
+          <p class="muse-done hidden" id="muse-l-done" role="status"></p>
+          <div class="muse-actions">
+            <button type="button" class="muse-btn" id="muse-l-save" disabled>Save lanes</button>
+            <button type="button" class="muse-btn muse-btn-quiet" id="muse-l-reset" disabled>
+              Undo changes
+            </button>
+          </div>
+        </section>
+
         <section class="muse-card muse-settings" id="muse-p-settings">
           <h2 class="muse-heading">Settings</h2>
 
@@ -483,6 +514,7 @@
               autocomplete="off"
               placeholder="daughter of"
             />
+            <div class="muse-r-when" id="muse-r-when"></div>
             <label class="muse-label" for="muse-r-desc">Description</label>
             <textarea
               class="muse-input muse-textarea muse-textarea-short"
@@ -498,6 +530,17 @@
               </button>
             </div>
           </form>
+        </section>
+
+        <!-- An epoch's parts, and the events related to it or in a lane linked to it
+             (EV3, TV1; M-302), in date order -->
+        <section class="muse-card hidden" id="muse-e-parts">
+          <h2 class="muse-heading">Parts</h2>
+          <div class="muse-el-list" id="muse-ep-list"></div>
+        </section>
+        <section class="muse-card hidden" id="muse-e-events">
+          <h2 class="muse-heading">Events</h2>
+          <div class="muse-el-list" id="muse-ev-list"></div>
         </section>
 
         <!-- Where it is linked from (EL6; M-103) -->
@@ -809,6 +852,7 @@
     <script src="/apps/muse/js/state.js"></script>
     <script src="/apps/muse/js/markdown.js"></script>
     <script src="/apps/muse/js/calendar.js"></script>
+    <script src="/apps/muse/js/timeline.js"></script>
     <script src="/apps/muse/js/fields.js"></script>
     <script src="/apps/muse/js/links.js"></script>
     <script src="/apps/muse/js/classes.js"></script>
@@ -828,10 +872,12 @@
     <script src="/apps/muse/js/home.js"></script>
     <script src="/apps/muse/js/project.js"></script>
     <script src="/apps/muse/js/field-editor.js"></script>
+    <script src="/apps/muse/js/lanes.js"></script>
     <script src="/apps/muse/js/date-picker.js"></script>
     <script src="/apps/muse/js/calendar-page.js"></script>
     <script src="/apps/muse/js/type-list.js"></script>
     <script src="/apps/muse/js/relationships.js"></script>
+    <script src="/apps/muse/js/element-events.js"></script>
     <script src="/apps/muse/js/mentioned.js"></script>
     <script src="/apps/muse/js/gallery.js"></script>
     <script src="/apps/muse/js/schematic-page.js"></script>

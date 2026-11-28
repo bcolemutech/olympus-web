@@ -71,6 +71,11 @@
       classes: Array.isArray(data.classes) ? data.classes : [],
       appearance: data.appearance || '',
       residence: data.residence || null,
+      when: data.when || null,
+      significance: data.significance || 3,
+      lane: data.lane || null,
+      partOf: data.partOf || null,
+      timeline: Array.isArray(data.timeline) ? data.timeline : [],
       shard: data.shard,
       retired: data.retired === true,
       createdAt: data.createdAt || null,
@@ -87,6 +92,18 @@
   function nameOf(id) {
     var entry = state.index && state.index.entries[id];
     return entry ? entry.name : null;
+  }
+
+  // The epoch a live element is part of, from the index (M-302).
+  function parentOf(id) {
+    var entry = state.index && state.index.entries[id];
+    var own = entry ? Muse.timeline.ownOf(entry.timeline) : null;
+    return own ? own.partOf : null;
+  }
+
+  // What checking an element needs of the project besides its fields.
+  function timelineContext() {
+    return { lanes: (state.project && state.project.lanes) || [], parentOf: parentOf };
   }
 
   function defsFor(type) {
@@ -193,6 +210,7 @@
     mentionedIn: mentionedIn,
     projectRef: projectRef,
     typeOf: typeOf,
+    parentOf: parentOf,
     nameOf: nameOf,
     defsFor: defsFor,
     listOf: listOf,
@@ -227,11 +245,18 @@
 
     // Makes an element from `input` (name and the rest); gives its id.
     create: function (projectId, type, input) {
-      var checked = model.checkElement(type, input, {
-        defs: defsFor(type),
-        elementType: typeOf,
-        calendar: Muse.calendar.of(state.project),
-      });
+      var checked = model.checkElement(
+        type,
+        input,
+        Object.assign(
+          {
+            defs: defsFor(type),
+            elementType: typeOf,
+            calendar: Muse.calendar.of(state.project),
+          },
+          timelineContext()
+        )
+      );
       if (checked.error) return Promise.reject(new Error(checked.error));
       var id = projectRef(projectId).collection('elements').doc().id;
       return commit(model.planCreate(projectId, id, type, checked.value, state.index)).then(
@@ -244,15 +269,58 @@
     // Saves changes to an element (its name, aliases, bio, fields, classes
     // and, for a character, appearance and residence).
     update: function (projectId, current, input) {
-      var checked = model.checkElement(current.type, input, {
-        defs: defsFor(current.type),
-        elementType: typeOf,
-        current: current,
-        tree: state.tree,
-        calendar: Muse.calendar.of(state.project),
-      });
+      var checked = model.checkElement(
+        current.type,
+        input,
+        Object.assign(
+          {
+            defs: defsFor(current.type),
+            elementType: typeOf,
+            current: current,
+            tree: state.tree,
+            calendar: Muse.calendar.of(state.project),
+          },
+          timelineContext()
+        )
+      );
       if (checked.error) return Promise.reject(new Error(checked.error));
       return commit(model.planUpdate(projectId, current, checked.value));
+    },
+
+    // Brings the timeline of every live element of `type` up to date with
+    // the project's fields (D13), a few at a time; `progress(done, total)`
+    // follows. Gives how many were changed.
+    refreshTimelines: function (projectId, type, progress) {
+      var defs = defsFor(type);
+      var ids = Object.keys((state.index && state.index.entries) || {}).filter(function (id) {
+        return state.index.entries[id].type === type;
+      });
+      var next = 0;
+      var done = 0;
+      var changed = 0;
+      function one() {
+        if (next >= ids.length) return Promise.resolve();
+        var id = ids[next++];
+        return Muse.elements
+          .get(projectId, id)
+          .then(function (el) {
+            if (!el || el.retired) return;
+            var items = Muse.timeline.itemsOf(el, defs);
+            if (Muse.timeline.sameJson(items, el.timeline)) return;
+            changed += 1;
+            return commit(model.planUpdate(projectId, el, { timeline: items }));
+          })
+          .then(function () {
+            done += 1;
+            if (progress) progress(done, ids.length);
+            return one();
+          });
+      }
+      var pool = [];
+      for (var i = 0; i < Math.min(4, ids.length); i++) pool.push(one());
+      return Promise.all(pool).then(function () {
+        return changed;
+      });
     },
 
     // Saves an element's photo library: its studio image ids in order, and

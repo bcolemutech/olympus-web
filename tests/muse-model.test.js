@@ -237,6 +237,7 @@ describe('an element’s own fields', () => {
       fields: { temper: 'Calm' },
       appearance: 'Tall',
       residence: 'el_sea',
+      timeline: [],
     });
     expect(
       model.checkElement('character', { name: 'P', residence: 'el_crown' }, { elementType }).error
@@ -245,7 +246,14 @@ describe('an element’s own fields', () => {
 
   test('a concept is like a faction: no appearance or residence', () => {
     expect(model.checkElement('concept', { name: 'Tide-magic', bio: '# Rules' }, {}).value).toEqual(
-      { name: 'Tide-magic', aliases: [], bio: '# Rules', fields: {}, mentions: [] }
+      {
+        name: 'Tide-magic',
+        aliases: [],
+        bio: '# Rules',
+        fields: {},
+        mentions: [],
+        timeline: [],
+      }
     );
     expect(model.checkElement('concept', { name: 'X', residence: 'el_sea' }, {}).error).toMatch(
       /Only characters/
@@ -275,6 +283,7 @@ describe('an element’s own fields', () => {
       fields: { temper: 'Calm' },
       appearance: 'Tall',
       residence: 'el_old_home',
+      timeline: [],
     });
   });
 });

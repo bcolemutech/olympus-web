@@ -98,6 +98,7 @@
         Muse.home.init();
         Muse.project.init();
         Muse.fieldEditor.init();
+        Muse.lanes.init();
         Muse.typeList.init();
         Muse.gallery.init();
         Muse.schematicPage.init();

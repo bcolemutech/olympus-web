@@ -43,6 +43,8 @@
     object: 'item',
     faction: 'other',
     concept: 'other',
+    event: 'scene',
+    epoch: 'other',
   };
 
   // ── What the studio says about an image ─────────

@@ -116,8 +116,7 @@ const relate = (firestore, id = 'r1', over = {}) =>
     })
   );
 
-const relDoc = (firestore, id = 'r1') =>
-  doc(firestore, 'muse_projects', 'p1', 'relationships', id);
+const relDoc = (firestore, id = 'r1') => doc(firestore, 'muse_projects', 'p1', 'relationships', id);
 
 beforeAll(async () => {
   testEnv = await initializeTestEnvironment({
@@ -159,6 +158,7 @@ describe('the owner, through the page’s plans', () => {
         kind: 'mother of',
         back: 'son of',
         description: 'Raised him alone.',
+        when: null,
       },
     ]);
     expect(await of('el_peter')).toEqual([
@@ -168,6 +168,7 @@ describe('the owner, through the page’s plans', () => {
         kind: 'son of',
         back: 'mother of',
         description: 'Raised him alone.',
+        when: null,
       },
     ]);
     expect(await of('el_other')).toEqual([]);
@@ -285,10 +286,24 @@ describe('badly shaped relationships are refused', () => {
     ['with words too long', { aToB: 'x'.repeat(101) }],
     ['with a description too long', { description: 'x'.repeat(1001) }],
     ['with words that aren’t text', { aToB: 5 }],
-    ['with a field it shouldn’t have', { when: { year: 3 } }],
+    ['with a field it shouldn’t have', { colour: 'red' }],
+    ['with a time that is text', { when: '1201' }],
+    ['with a time whose year is text', { when: { year: '1201' } }],
+    ['with a time with a day but no month', { when: { year: 1201, day: 3 } }],
+    ['with a range missing its end', { when: { from: { year: 1190 } } }],
+    ['with a range whose start is no date', { when: { from: 5, to: null } }],
     ['with a time that isn’t the server’s', { createdAt: Timestamp.fromMillis(5) }],
   ])('%s', async (_, over) => {
     await assertFails(raw(db('ann'), 'bad', over));
+  });
+
+  test.each([
+    ['a date', { year: 1201, month: 3, circa: true }],
+    ['a range', { from: { year: 1190 }, to: { year: 1210 } }],
+    ['a range that goes on', { from: { year: 1190 }, to: null }],
+    ['no time', null],
+  ])('with a time: %s (M-302, EV6)', async (_, when) => {
+    await assertSucceeds(raw(db('ann'), 'timed', { when }));
   });
 
   test('without a required field', async () => {
