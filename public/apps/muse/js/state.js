@@ -25,6 +25,8 @@
     { id: 'location', name: 'Locations', one: 'Location' },
     { id: 'object', name: 'Objects', one: 'Object' },
     { id: 'concept', name: 'Concepts', one: 'Concept' },
+    { id: 'event', name: 'Events', one: 'Event' },
+    { id: 'epoch', name: 'Epochs', one: 'Epoch' },
   ];
 
   // Limits, mirrored from firestore.rules (muse_projects).

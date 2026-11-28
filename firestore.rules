@@ -392,12 +392,15 @@ service cloud.firestore {
       // (public/apps/muse/js/fields.js); the rules bound the lists.
       function validFieldDefs(f) {
         return f is map
-            && f.keys().hasOnly(['character', 'faction', 'location', 'object', 'concept'])
+            && f.keys().hasOnly(['character', 'faction', 'location', 'object', 'concept',
+                                 'event', 'epoch'])
             && f.get('character', []) is list && f.get('character', []).size() <= 30
             && f.get('faction', []) is list && f.get('faction', []).size() <= 30
             && f.get('location', []) is list && f.get('location', []).size() <= 30
             && f.get('object', []) is list && f.get('object', []).size() <= 30
-            && f.get('concept', []) is list && f.get('concept', []).size() <= 30;
+            && f.get('concept', []) is list && f.get('concept', []).size() <= 30
+            && f.get('event', []) is list && f.get('event', []).size() <= 30
+            && f.get('epoch', []) is list && f.get('epoch', []).size() <= 30;
       }
 
       // The project's calendar (M-301, CA1–CA8): its parts and their bounds.
@@ -421,6 +424,31 @@ service cloud.firestore {
             && c.get('format', '{y}').size() > 0 && c.get('format', '{y}').size() <= 100;
       }
 
+      // A date (D12; M-301) and a time that is a date or a range (M-302; EV2,
+      // EV6): whole numbers, each part needing the one above it. Whether a date
+      // fits the calendar, and that a range doesn't end before it starts, are
+      // checked by the page and the connector (public/apps/muse/js/timeline.js).
+      function validDate(d) {
+        return d is map
+            && d.keys().hasAll(['year'])
+            && d.keys().hasOnly(['year', 'month', 'day', 'hour', 'minute', 'circa'])
+            && d.year is int && d.year >= -1000000000 && d.year <= 1000000000
+            && (!('month' in d) || (d.month is int && d.month >= 1 && d.month <= 100))
+            && (!('day' in d) || ('month' in d && d.day is int && d.day >= 1 && d.day <= 1000))
+            && (!('hour' in d) || ('day' in d && d.hour is int && d.hour >= 0 && d.hour < 100))
+            && (!('minute' in d) || ('hour' in d && d.minute is int && d.minute >= 0
+                                     && d.minute < 100))
+            && (!('circa' in d) || d.circa is bool);
+      }
+
+      function validRange(w) {
+        return w is map
+            && w.keys().hasOnly(['from', 'to'])
+            && w.keys().hasAll(['from', 'to'])
+            && validDate(w.from)
+            && (w.to == null || validDate(w.to));
+      }
+
       function validProject() {
         let data = request.resource.data;
         let required = ['owner', 'title', 'short', 'summary', 'createdAt', 'updatedAt'];
@@ -433,7 +461,7 @@ service cloud.firestore {
             && (!('cover' in data) || data.cover == null
                 || (data.cover is string && data.cover.size() > 0 && data.cover.size() <= 200))
             && (!('fields' in data) || validFieldDefs(data.fields))
-            && (!('lanes' in data) || data.lanes is list)
+            && (!('lanes' in data) || (data.lanes is list && data.lanes.size() <= 50))
             && (!('calendar' in data) || data.calendar == null || validCalendar(data.calendar));
       }
 
@@ -471,15 +499,17 @@ service cloud.firestore {
         return /databases/$(database)/documents/muse_projects/$(projectId)/classifications/$(id);
       }
 
-      // An element's line in the index: its type, name, aliases, primary and
-      // classes (M-201, D3: so a list filtered by a class needs the index only).
+      // An element's line in the index: its type, name, aliases, primary,
+      // classes (M-201, D3: so a list filtered by a class needs the index only)
+      // and timeline (M-302, D13: so the timeline is drawn from the index alone).
       function museEntry(el) {
         return {
           'type': el.type,
           'name': el.name,
           'aliases': el.aliases,
           'primary': el.get('primary', null),
-          'classes': el.get('classes', [])
+          'classes': el.get('classes', []),
+          'timeline': el.get('timeline', [])
         };
       }
 
@@ -495,18 +525,20 @@ service cloud.firestore {
                && getAfter(shard).data.entries[id] == museEntry(el));
       }
 
-      // Elements (M-102): characters, factions, locations, objects and
-      // concepts in one collection (D2). See public/apps/muse/js/model.js.
+      // Elements (M-102): characters, factions, locations, objects, concepts,
+      // events and epochs in one collection (D2). See public/apps/muse/js/model.js.
       match /elements/{elementId} {
         function validElement() {
           let data = request.resource.data;
           let required = ['type', 'name', 'aliases', 'bio', 'fields', 'shard', 'retired',
                           'createdAt', 'updatedAt'];
           let allowed = required.concat(['images', 'primary', 'mentions', 'appearance',
-                                         'residence', 'classes']);
+                                         'residence', 'classes', 'when', 'significance', 'lane',
+                                         'partOf', 'timeline']);
           return data.keys().hasAll(required)
               && data.keys().hasOnly(allowed)
-              && data.type in ['character', 'faction', 'location', 'object', 'concept']
+              && data.type in ['character', 'faction', 'location', 'object', 'concept', 'event',
+                               'epoch']
               && data.name is string && data.name.size() > 0 && data.name.size() <= 200
               && data.aliases is list && data.aliases.size() <= 20
               && museText(data.bio, 200000)
@@ -524,7 +556,45 @@ service cloud.firestore {
               && (!('appearance' in data) || museText(data.appearance, 50000))
               && (!('residence' in data) || data.residence == null
                   || (data.residence is string && data.residence.size() > 0
-                      && data.residence.size() <= 128));
+                      && data.residence.size() <= 128))
+              && validTimed(data)
+              && validTimeline(data);
+        }
+
+        // An event's or epoch's own date, significance, lane and epoch (M-302,
+        // EV1–EV4): only these types have them. An event's range has its end;
+        // an epoch's `when` is a range, its end possibly null (still going).
+        function validTimed(data) {
+          return data.type in ['event', 'epoch']
+              ? ((!('when' in data) || data.when == null
+                  || (data.type == 'event' && validDate(data.when))
+                  || (data.type == 'event' && validRange(data.when) && data.when.to != null)
+                  || (data.type == 'epoch' && validRange(data.when)))
+                 && (!('significance' in data)
+                     || (data.significance is int && data.significance >= 1
+                         && data.significance <= 5))
+                 && (!('lane' in data) || data.lane == null
+                     || (data.lane is string && data.lane.size() > 0 && data.lane.size() <= 40))
+                 && (!('partOf' in data) || data.partOf == null
+                     || (data.partOf is string && data.partOf.size() > 0
+                         && data.partOf.size() <= 128 && data.partOf != elementId)))
+              : (!('when' in data) && !('significance' in data) && !('lane' in data)
+                 && !('partOf' in data));
+        }
+
+        // What it puts on the timeline (D13): a list of at most 31 marks, an
+        // event's or epoch's own first and agreeing with its fields. The marks
+        // of date fields are worked out by the page and the connector.
+        function validTimeline(data) {
+          let t = data.get('timeline', []);
+          return t is list && t.size() <= 31
+              && (!(data.type in ['event', 'epoch']) || data.get('when', null) == null
+                  || (t.size() > 0
+                      && t[0].key == null
+                      && t[0].when == data.when
+                      && t[0].significance == data.get('significance', 3)
+                      && t[0].lane == data.get('lane', null)
+                      && t[0].partOf == data.get('partOf', null)));
         }
 
         allow read, delete: if museProjectOwner();
@@ -567,15 +637,18 @@ service cloud.firestore {
 
       // Relationships (M-103; EL3): two elements of the project, each side's
       // words, and a description. The ends are fixed once made; `ends` lists
-      // both so "every relationship of X" is one query. The time on the
-      // timeline (`when`) comes with M-300. See public/apps/muse/js/links.js.
+      // both so "every relationship of X" is one query. Its time (`when`, M-302,
+      // EV6) is a date or a range, the end of a range possibly null. See
+      // public/apps/muse/js/links.js.
       match /relationships/{relationshipId} {
         function validRelationship() {
           let data = request.resource.data;
           let required = ['a', 'b', 'aToB', 'bToA', 'description', 'ends', 'createdAt',
                           'updatedAt'];
           return data.keys().hasAll(required)
-              && data.keys().hasOnly(required)
+              && data.keys().hasOnly(required.concat(['when']))
+              && (!('when' in data) || data.when == null || validDate(data.when)
+                  || validRange(data.when))
               && data.a is string && data.a.size() > 0 && data.a.size() <= 128
               && data.b is string && data.b.size() > 0 && data.b.size() <= 128
               && data.a != data.b
@@ -610,7 +683,8 @@ service cloud.firestore {
           let required = ['type', 'name', 'multiple', 'createdAt', 'updatedAt'];
           return data.keys().hasAll(required)
               && data.keys().hasOnly(required)
-              && data.type in ['character', 'faction', 'location', 'object', 'concept']
+              && data.type in ['character', 'faction', 'location', 'object', 'concept', 'event',
+                               'epoch']
               && data.name is string && data.name.size() > 0 && data.name.size() <= 100
               && data.multiple is bool;
         }

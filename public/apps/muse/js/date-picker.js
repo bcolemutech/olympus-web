@@ -6,7 +6,7 @@
   // optional hour and minute, and "circa". It gives back the date's numbers,
   // the running year worked out from the era (CA1), and shows the date as the
   // calendar writes it as it is picked, flagged when it doesn't fit (CA9).
-  // Used by date fields now, and by events and relationships in M-302.
+  // Used by date fields, events, epochs and relationships (M-302).
 
   var Muse = window.Muse;
   var CAL = Muse.calendar;
@@ -179,5 +179,21 @@
     return span;
   }
 
-  Muse.datePicker = { make: make, shown: shown };
+  // A `when` to show where it is read (M-302): a date, or a range ("from –
+  // to", "from – ongoing"), flagged when a date no longer fits.
+  function shownWhen(cal, when) {
+    var T = Muse.timeline;
+    var span = Muse.el('span', 'muse-date-text', T.whenText(cal, when));
+    var why = T.whenMisfit(cal, when);
+    if (why) {
+      span.classList.add('muse-misfit');
+      var flag = Muse.el('span', 'muse-misfit-flag', ' ⚠ Doesn’t fit the calendar');
+      flag.title = why;
+      span.appendChild(flag);
+      span.dataset.misfit = why;
+    }
+    return span;
+  }
+
+  Muse.datePicker = { make: make, shown: shown, shownWhen: shownWhen };
 })();

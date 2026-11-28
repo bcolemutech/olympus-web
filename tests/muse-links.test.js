@@ -67,6 +67,7 @@ describe('a relationship', () => {
       kind: 'mother of',
       back: 'son of',
       description: '',
+      when: null,
     });
     expect(links.sideOf(rel, 'el_peter')).toEqual({
       id: 'r1',
@@ -74,6 +75,7 @@ describe('a relationship', () => {
       kind: 'son of',
       back: 'mother of',
       description: '',
+      when: null,
     });
     expect(links.sideOf(rel, 'el_sea')).toBeNull();
   });

@@ -6,6 +6,7 @@ const model = require('./model');
 const classes = require('./classes');
 const schematics = require('./schematics');
 const calendar = require('./calendar');
+const timeline = require('./timeline');
 const { createVersionStore } = require('./version-store');
 const { searchText, plainText } = require('./search');
 
@@ -101,7 +102,7 @@ function createMuseStore({ db, FieldValue, images = { get: async () => null } })
       throw new MuseError('not-found', 'Project not found.');
     }
     const data = snap.data();
-    return { id: snap.id, ...data, fields: data.fields || {} };
+    return { id: snap.id, ...data, fields: data.fields || {}, lanes: data.lanes || [] };
   }
 
   async function loadIndex(projectId) {
@@ -230,6 +231,7 @@ function createMuseStore({ db, FieldValue, images = { get: async () => null } })
       ),
       counts,
       calendar: calendarSummary(p),
+      lanes: p.lanes.map((lane) => laneView(index, lane)),
     };
   }
 
@@ -307,13 +309,34 @@ function createMuseStore({ db, FieldValue, images = { get: async () => null } })
       taken.push(key);
       return { ...def, key };
     });
+    // A field that ends another may name it by its label (EV5).
+    keyed.forEach((def) => {
+      if (!def || !def.timeline || !def.timeline.ends) return;
+      const target = String(def.timeline.ends);
+      if (keyed.some((other) => other && other.key === target)) return;
+      const named = keyed.filter(
+        (other) => other && links.fold(String(other.label || '')) === links.fold(target)
+      );
+      if (named.length === 1) def.timeline = { ...def.timeline, ends: named[0].key };
+    });
     const checked = fields.checkDefinitions(keyed);
     if (checked.error) throw invalid(checked.error);
     const all = { ...p.fields };
     if (checked.value.length) all[type] = checked.value;
     else delete all[type];
     const version = await writeProject(projectId, { fields: all });
-    return { type, fields: checked.value, version };
+    // Elements of a type with dates on the timeline are brought up to date.
+    const marked = (defs) => defs.some((def) => def.timeline);
+    const refreshed =
+      marked(before) || marked(checked.value)
+        ? await refreshTimelines({ ...p, fields: all }, type)
+        : 0;
+    return {
+      type,
+      fields: checked.value,
+      ...(refreshed ? { timelinesUpdated: refreshed } : {}),
+      version,
+    };
   }
 
   // ── The calendar (M-301) ────────────────────────
@@ -321,8 +344,9 @@ function createMuseStore({ db, FieldValue, images = { get: async () => null } })
   // The live elements of the types that have date fields, with their fields,
   // for the dates that don't fit (CA9).
   async function datedElements(p) {
-    const types = fields.TYPES.filter((type) =>
-      (p.fields[type] || []).some((def) => def.kind === 'date')
+    const types = fields.TYPES.filter(
+      (type) =>
+        model.TIMED.includes(type) || (p.fields[type] || []).some((def) => def.kind === 'date')
     );
     if (!types.length) return [];
     const snap = await projectRef(p.id)
@@ -348,13 +372,17 @@ function createMuseStore({ db, FieldValue, images = { get: async () => null } })
         example: calendar.write(cal, calendar.example(cal), format),
       })),
       tokens: calendar.TOKENS.map((t) => `{${t.id}} ${t.name}`),
-      misfits: calendar.misfits(cal, p.fields, dated).map((m) => ({
-        element: { id: m.id, name: m.name, type: m.type },
-        field: m.label,
-        value: m.value,
-        shown: m.text,
-        why: m.why,
-      })),
+      misfits: calendar
+        .misfits(cal, p.fields, dated)
+        .concat(timeline.whenMisfits(cal, dated))
+        .sort((a, b) => a.name.localeCompare(b.name) || a.label.localeCompare(b.label))
+        .map((m) => ({
+          element: { id: m.id, name: m.name, type: m.type },
+          field: m.label,
+          value: m.value,
+          shown: m.text,
+          why: m.why,
+        })),
     };
   }
 
@@ -382,15 +410,287 @@ function createMuseStore({ db, FieldValue, images = { get: async () => null } })
     return { ...(await calendarView({ ...p, calendar: checked.value })), version };
   }
 
+  // ── Lanes and the timeline (M-302) ──────────────
+
+  // The epoch a live element is part of, from the index.
+  const parentIn = (index) => (id) => {
+    const own = timeline.ownOf(index.entries[id] && index.entries[id].timeline);
+    return own ? own.partOf : null;
+  };
+
+  const laneView = (index, lane) => ({
+    id: lane.id,
+    name: lane.name,
+    element: lane.element
+      ? {
+          id: lane.element,
+          name: index.entries[lane.element] ? index.entries[lane.element].name : null,
+        }
+      : null,
+  });
+
+  // A lane named by its id or by a name only it has, as an id. A blank clears.
+  function laneRef(p, value) {
+    if (value === undefined || value === null || value === '') return value;
+    const text = String(value).trim();
+    if (timeline.laneIn(p.lanes, text)) return text;
+    const folded = links.fold(text.replace(/\s+/g, ' '));
+    const named = p.lanes.filter((lane) => links.fold(lane.name) === folded);
+    if (named.length === 1) return named[0].id;
+    throw invalid(
+      p.lanes.length
+        ? `No lane "${text}": the project has ${p.lanes.map((l) => `${l.name} (${l.id})`).join(', ')}.`
+        : `No lane "${text}": the project has none (set_lanes makes them).`
+    );
+  }
+
+  // Does groups of writes in as few batches as will hold them (at most 400
+  // writes each), a group never split, so an element and its index line stay
+  // together.
+  async function commitGroups(groups) {
+    let batch = [];
+    for (const group of groups) {
+      if (batch.length && batch.length + group.length > 400) {
+        await commit(batch);
+        batch = [];
+      }
+      batch = batch.concat(group);
+    }
+    if (batch.length) await commit(batch);
+  }
+
+  // Brings the `timeline` of every live element of `type` up to date with the
+  // project's field definitions (D13), without a new version or a new
+  // updatedAt: it is worked out from what they hold.
+  async function refreshTimelines(p, type) {
+    const index = await loadIndex(p.id);
+    const defs = p.fields[type] || [];
+    const ids = Object.keys(index.entries).filter((id) => index.entries[id].type === type);
+    const groups = [];
+    for (let at = 0; at < ids.length; at += 100) {
+      const refs = ids
+        .slice(at, at + 100)
+        .map((id) => projectRef(p.id).collection('elements').doc(id));
+      const snaps = await db.getAll(...refs);
+      snaps.forEach((snap) => {
+        if (!snap.exists) return;
+        const el = { id: snap.id, ...snap.data() };
+        const next = timeline.itemsOf(el, defs);
+        if (timeline.sameJson(next, el.timeline || [])) return;
+        const writes = model.planUpdate(p.id, el, { timeline: next });
+        delete writes[0].data.updatedAt;
+        groups.push(writes);
+      });
+    }
+    await commitGroups(groups);
+    return groups.length;
+  }
+
+  // Replaces the project's lanes (EV4): rows named and ordered, each
+  // optionally linked to an element. One given with an id, or with the name of
+  // one there, keeps that lane; the others are new; a lane left out is
+  // removed, and its events and epochs are left in none.
+  async function setLanes(uid, projectId, list) {
+    const p = await project(uid, projectId);
+    if (!Array.isArray(list)) throw invalid('Lanes must be a list.');
+    const index = await loadIndex(projectId);
+    const given = list.map((lane) => {
+      if (!lane || typeof lane !== 'object') return lane;
+      const out = { ...lane };
+      if (!out.id) {
+        const same = p.lanes.find(
+          (old) => links.fold(old.name) === links.fold(String(out.name || ''))
+        );
+        if (same) out.id = same.id;
+      } else if (!timeline.laneIn(p.lanes, out.id)) {
+        throw invalid(`The project has no lane with the id "${out.id}".`);
+      }
+      out.element = out.element ? refIn(index, out.element) : null;
+      return out;
+    });
+    const checked = timeline.checkLanes(given, { elementType: typeIn(index), kept: p.lanes });
+    if (checked.error) throw invalid(checked.error);
+    const keptIds = new Set(checked.value.map((lane) => lane.id));
+    const removed = p.lanes.filter((lane) => !keptIds.has(lane.id)).map((lane) => lane.id);
+    const version = await writeProject(projectId, { lanes: checked.value });
+    let cleared = 0;
+    if (removed.length) {
+      const inLanes = Object.keys(index.entries).filter((id) => {
+        const own = timeline.ownOf(index.entries[id].timeline);
+        return own && removed.includes(own.lane);
+      });
+      const groups = [];
+      for (const id of inLanes) {
+        const current = await element(projectId, id);
+        const checkedEl = model.checkElement(
+          current.type,
+          { lane: null },
+          {
+            defs: p.fields[current.type] || [],
+            elementType: typeIn(index),
+            current,
+            calendar: calendar.of(p),
+            lanes: checked.value,
+            parentOf: parentIn(index),
+          }
+        );
+        if (checkedEl.error) throw invalid(checkedEl.error);
+        groups.push(model.planUpdate(projectId, current, checkedEl.value));
+      }
+      await commitGroups(groups);
+      cleared = groups.length;
+    }
+    return {
+      lanes: checked.value.map((lane) => laneView(index, lane)),
+      ...(removed.length ? { removed: removed.length, eventsLeftInNone: cleared } : {}),
+      version,
+    };
+  }
+
+  // The events and epochs on a day-by-day list, in date order (TV1): those
+  // related to an element, or in a lane linked to it.
+  function eventsOfElement(p, index, id, rels) {
+    const cal = calendar.of(p);
+    const related = new Set(rels.map((rel) => (rel.a === id ? rel.b : rel.a)));
+    const lanes = p.lanes.filter((lane) => lane.element === id);
+    return Object.keys(index.entries)
+      .filter((other) => other !== id)
+      .map((other) => ({ other, own: timeline.ownOf(index.entries[other].timeline) }))
+      .filter(({ own }) => own)
+      .map(({ other, own }) => {
+        const via = [];
+        if (related.has(other)) via.push('related');
+        const lane = lanes.find((l) => l.id === own.lane);
+        if (lane) via.push(`in its lane “${lane.name}”`);
+        return { other, own, via };
+      })
+      .filter(({ via }) => via.length)
+      .sort(
+        (a, b) =>
+          timeline.compareWhen(a.own.when, b.own.when) ||
+          byName(index.entries[a.other], index.entries[b.other])
+      )
+      .map(({ other, own, via }) => ({
+        id: other,
+        name: index.entries[other].name,
+        type: index.entries[other].type,
+        when: timeline.whenText(cal, own.when),
+        significance: own.significance,
+        via,
+      }));
+  }
+
+  // An epoch's parts, in date order (EV3).
+  function partsOfEpoch(p, index, id) {
+    const cal = calendar.of(p);
+    return Object.keys(index.entries)
+      .map((other) => ({ other, own: timeline.ownOf(index.entries[other].timeline) }))
+      .filter(({ own }) => own && own.partOf === id)
+      .sort(
+        (a, b) =>
+          timeline.compareWhen(a.own.when, b.own.when) ||
+          byName(index.entries[a.other], index.entries[b.other])
+      )
+      .map(({ other, own }) => ({
+        id: other,
+        name: index.entries[other].name,
+        type: index.entries[other].type,
+        when: timeline.whenText(cal, own.when),
+        significance: own.significance,
+      }));
+  }
+
+  // What falls in a range of dates at or above a significance, by lane, each
+  // date in the project's form (the connector's `timeline`).
+  async function timelineView(uid, projectId, input = {}) {
+    const p = await project(uid, projectId);
+    const index = await loadIndex(projectId);
+    const cal = calendar.of(p);
+    const bound = (name) => {
+      const raw = input[name];
+      if (raw === undefined || raw === null || raw === '') return null;
+      const read = calendar.parse(cal, raw);
+      if (read.error) throw invalid(`${name}: ${read.error}`);
+      return read.value;
+    };
+    const range = { from: bound('from'), to: bound('to') };
+    if (range.from && range.to && calendar.compare(range.from, range.to) > 0) {
+      throw invalid('from can’t be after to.');
+    }
+    const least = timeline.checkSignificance(input.significance, 1);
+    if (least.error) throw invalid(least.error);
+    const lane = input.lane ? laneRef(p, input.lane) : null;
+    const limit = Math.min(Math.max(Number(input.limit) || 200, 1), 1000);
+    const marks = [];
+    Object.keys(index.entries).forEach((id) => {
+      const entry = index.entries[id];
+      (entry.timeline || []).forEach((mark) => {
+        if (mark.significance < least.value) return;
+        if (lane && mark.lane !== lane) return;
+        if (!timeline.overlaps(mark.when, range)) return;
+        marks.push({ id, entry, mark });
+      });
+    });
+    marks.sort(
+      (a, b) => timeline.compareWhen(a.mark.when, b.mark.when) || byName(a.entry, b.entry)
+    );
+    const label = (entry, mark) => {
+      if (mark.key === null) return null;
+      const def = (p.fields[entry.type] || []).find((d) => d.key === mark.key);
+      return def ? def.label : mark.key;
+    };
+    const row = ({ id, entry, mark }) => ({
+      element: { id, name: entry.name, type: entry.type },
+      ...(mark.key === null ? {} : { field: label(entry, mark) }),
+      when: timeline.whenText(cal, mark.when),
+      significance: mark.significance,
+      ...(mark.partOf
+        ? {
+            partOf: {
+              id: mark.partOf,
+              name: index.entries[mark.partOf] ? index.entries[mark.partOf].name : null,
+            },
+          }
+        : {}),
+    });
+    const shown = marks.slice(0, limit);
+    const order = p.lanes.map((l) => l.id);
+    const groups = new Map();
+    shown.forEach((m) => {
+      const key = m.mark.lane && order.includes(m.mark.lane) ? m.mark.lane : null;
+      if (!groups.has(key)) groups.set(key, []);
+      groups.get(key).push(row(m));
+    });
+    const lanes = order
+      .filter((id) => groups.has(id))
+      .map((id) => ({
+        lane: laneView(index, timeline.laneIn(p.lanes, id)),
+        items: groups.get(id),
+      }));
+    if (groups.has(null)) lanes.push({ lane: null, items: groups.get(null) });
+    return {
+      range: {
+        from: range.from ? calendar.write(cal, range.from) : null,
+        to: range.to ? calendar.write(cal, range.to) : null,
+      },
+      significance: least.value,
+      count: shown.length,
+      ...(marks.length > shown.length ? { more: marks.length - shown.length } : {}),
+      lanes,
+    };
+  }
+
   // ── Elements ────────────────────────────────────
 
-  function entryRow(id, entry, tree) {
+  function entryRow(id, entry, tree, cal) {
+    const own = cal ? timeline.ownOf(entry.timeline) : null;
     return {
       id,
       type: entry.type,
       name: entry.name,
       aliases: entry.aliases || [],
       primary: entry.primary === undefined ? null : entry.primary,
+      ...(own ? { when: timeline.whenText(cal, own.when), significance: own.significance } : {}),
       ...(tree && (entry.classes || []).length
         ? { classes: entry.classes.map((c) => classes.pathText(tree, c) || c) }
         : {}),
@@ -411,14 +711,15 @@ function createMuseStore({ db, FieldValue, images = { get: async () => null } })
   }
 
   async function listElements(uid, projectId, { type, retired, class: cls } = {}) {
-    await project(uid, projectId);
+    const p = await project(uid, projectId);
+    const cal = calendar.of(p);
     if (type && !fields.TYPES.includes(type)) throw invalid(`There is no element type "${type}".`);
     if (cls) {
       if (retired) throw invalid('A class lists live elements only.');
       const [index, tree] = await Promise.all([loadIndex(projectId), loadTree(projectId)]);
       const members = inClass(tree, index, cls);
       return [...members]
-        .map((id) => entryRow(id, index.entries[id], tree))
+        .map((id) => entryRow(id, index.entries[id], tree, cal))
         .filter((row) => !type || row.type === type)
         .sort(byName);
     }
@@ -432,7 +733,7 @@ function createMuseStore({ db, FieldValue, images = { get: async () => null } })
     }
     const [index, tree] = await Promise.all([loadIndex(projectId), loadTree(projectId)]);
     return Object.keys(index.entries)
-      .map((id) => entryRow(id, index.entries[id], tree))
+      .map((id) => entryRow(id, index.entries[id], tree, cal))
       .filter((row) => !type || row.type === type)
       .sort(byName);
   }
@@ -482,12 +783,13 @@ function createMuseStore({ db, FieldValue, images = { get: async () => null } })
     return snap.docs.map((doc) => ({ id: doc.id, ...doc.data() }));
   }
 
-  function sideRow(index, rel, id) {
+  function sideRow(index, rel, id, cal) {
     const side = links.sideOf(rel, id);
     const other = index.entries[side.other];
     return {
       id: rel.id,
       kind: side.kind,
+      ...(side.when ? { when: timeline.whenText(cal, side.when), at: side.when } : {}),
       other: other
         ? { id: side.other, name: other.name, type: other.type }
         : { id: side.other, retired: true },
@@ -557,17 +859,50 @@ function createMuseStore({ db, FieldValue, images = { get: async () => null } })
             residence: el.residence ? { id: el.residence, name: name(el.residence) || null } : null,
           }
         : {}),
+      ...(model.TIMED.includes(el.type) ? timedView(p, index, el, cal) : {}),
+      ...(el.type === 'epoch' ? { parts: partsOfEpoch(p, index, el.id) } : {}),
+      events: eventsOfElement(p, index, el.id, rels),
+      ...(timeline.itemsOf(el, defs).length
+        ? {
+            onTheTimeline: timeline.itemsOf(el, defs).map((mark) => ({
+              ...(mark.key === null
+                ? {}
+                : { field: (defs.find((d) => d.key === mark.key) || {}).label || mark.key }),
+              when: timeline.whenText(cal, mark.when),
+              significance: mark.significance,
+            })),
+          }
+        : {}),
       classes: (el.classes || []).map((id) => classRow(tree, id)),
       photos: await photosOf(el),
       primary: el.primary || null,
       relationships: rels
-        .map((rel) => sideRow(index, rel, el.id))
+        .map((rel) => sideRow(index, rel, el.id, cal))
         .sort((a, b) => (a.other.name || '').localeCompare(b.other.name || '')),
       mentions: (el.mentions || []).map((id) => ({ id, name: linkedName(index, tree)(id) })),
       mentionedIn: await mentionedIn(p.id, index, el.id),
       markedOn: await markedOn(p.id, index, el.id),
       createdAt: iso(el.createdAt),
       updatedAt: iso(el.updatedAt),
+    };
+  }
+
+  // An event's or epoch's own date, significance, lane and epoch, as read.
+  function timedView(p, index, el, cal) {
+    const lane = el.lane ? timeline.laneIn(p.lanes, el.lane) : null;
+    const misfit = timeline.whenMisfit(cal, el.when);
+    return {
+      when: el.when ? { value: el.when, shown: timeline.whenText(cal, el.when) } : null,
+      ...(misfit ? { misfit } : {}),
+      significance: el.significance || timeline.SIGNIFICANCE.normal,
+      lane: el.lane
+        ? lane
+          ? { id: lane.id, name: lane.name }
+          : { id: el.lane, missing: 'That lane is no longer there.' }
+        : null,
+      partOf: el.partOf
+        ? { id: el.partOf, name: index.entries[el.partOf] ? index.entries[el.partOf].name : null }
+        : null,
     };
   }
 
@@ -601,12 +936,14 @@ function createMuseStore({ db, FieldValue, images = { get: async () => null } })
   }
 
   // What a tool call gives, in the form model.checkElement takes.
-  function elementInput(type, input, defs, index, current) {
+  function elementInput(type, input, defs, index, current, p) {
     const out = {};
-    ['name', 'aliases', 'bio', 'appearance'].forEach((key) => {
+    ['name', 'aliases', 'bio', 'appearance', 'when', 'significance'].forEach((key) => {
       if (input[key] !== undefined) out[key] = input[key];
     });
     if (input.residence !== undefined) out.residence = refIn(index, input.residence);
+    if (input.lane !== undefined) out.lane = laneRef(p, input.lane);
+    if (input.partOf !== undefined) out.partOf = refIn(index, input.partOf);
     if (input.fields !== undefined) {
       out.fields = {
         ...((current && current.fields) || {}),
@@ -628,10 +965,12 @@ function createMuseStore({ db, FieldValue, images = { get: async () => null } })
     const type = input.type;
     if (!fields.TYPES.includes(type)) throw invalid(`There is no element type "${type}".`);
     const defs = p.fields[type] || [];
-    const checked = model.checkElement(type, elementInput(type, input, defs, index), {
+    const checked = model.checkElement(type, elementInput(type, input, defs, index, null, p), {
       defs,
       elementType: typeIn(index),
       calendar: calendar.of(p),
+      lanes: p.lanes,
+      parentOf: parentIn(index),
     });
     if (checked.error) throw invalid(checked.error);
     let value = checked.value;
@@ -681,7 +1020,18 @@ function createMuseStore({ db, FieldValue, images = { get: async () => null } })
   }
 
   function updateElement(uid, projectId, id, input) {
-    const keys = ['name', 'aliases', 'bio', 'fields', 'appearance', 'residence'];
+    const keys = [
+      'name',
+      'aliases',
+      'bio',
+      'fields',
+      'appearance',
+      'residence',
+      'when',
+      'significance',
+      'lane',
+      'partOf',
+    ];
     if (!keys.some((key) => input[key] !== undefined)) {
       throw invalid(`Say what to change: ${keys.join(', ')}.`);
     }
@@ -689,8 +1039,15 @@ function createMuseStore({ db, FieldValue, images = { get: async () => null } })
       const defs = p.fields[current.type] || [];
       const checked = model.checkElement(
         current.type,
-        elementInput(current.type, input, defs, index, current),
-        { defs, elementType: typeIn(index), current, calendar: calendar.of(p) }
+        elementInput(current.type, input, defs, index, current, p),
+        {
+          defs,
+          elementType: typeIn(index),
+          current,
+          calendar: calendar.of(p),
+          lanes: p.lanes,
+          parentOf: parentIn(index),
+        }
       );
       if (checked.error) throw invalid(checked.error);
       return model.planUpdate(projectId, current, checked.value);
@@ -1274,22 +1631,23 @@ function createMuseStore({ db, FieldValue, images = { get: async () => null } })
   // ── Relationships ───────────────────────────────
 
   async function listRelationships(uid, projectId, elementId) {
-    await project(uid, projectId);
+    const p = await project(uid, projectId);
+    const cal = calendar.of(p);
     const index = await loadIndex(projectId);
     if (elementId) {
       await element(projectId, elementId);
       return (await relationshipsOf(projectId, elementId)).map((rel) =>
-        sideRow(index, rel, elementId)
+        sideRow(index, rel, elementId, cal)
       );
     }
     const snap = await projectRef(projectId)
       .collection('relationships')
       .limit(RELATIONSHIPS_READ)
       .get();
-    return snap.docs.map((doc) => relationshipRow(index, doc.id, doc.data()));
+    return snap.docs.map((doc) => relationshipRow(index, doc.id, doc.data(), cal));
   }
 
-  function relationshipRow(index, id, rel) {
+  function relationshipRow(index, id, rel, cal) {
     const name = nameIn(index);
     return {
       id,
@@ -1298,12 +1656,13 @@ function createMuseStore({ db, FieldValue, images = { get: async () => null } })
       aToB: rel.aToB,
       bToA: rel.bToA,
       description: rel.description || '',
+      ...(rel.when ? { when: timeline.whenText(cal, rel.when), at: rel.when } : {}),
     };
   }
 
   // Makes a relationship (no id) or changes one's words (its id; the ends are fixed).
   async function setRelationship(uid, projectId, input) {
-    await project(uid, projectId);
+    const p = await project(uid, projectId);
     const index = await loadIndex(projectId);
     const a = refIn(index, input.a);
     const b = refIn(index, input.b);
@@ -1317,20 +1676,27 @@ function createMuseStore({ db, FieldValue, images = { get: async () => null } })
       if ((a && a !== rel.a) || (b && b !== rel.b)) {
         throw invalid('A relationship’s two elements are fixed: remove it and make another.');
       }
-      const kinds = links.checkKinds({
-        aToB: input.aToB === undefined ? rel.aToB : input.aToB,
-        bToA: input.bToA === undefined ? rel.bToA : input.bToA,
-        description: input.description === undefined ? rel.description : input.description,
-      });
+      const kinds = links.checkKinds(
+        {
+          aToB: input.aToB === undefined ? rel.aToB : input.aToB,
+          bToA: input.bToA === undefined ? rel.bToA : input.bToA,
+          description: input.description === undefined ? rel.description : input.description,
+          ...(input.when === undefined ? {} : { when: input.when }),
+        },
+        { calendar: calendar.of(p), kept: rel.when }
+      );
       if (kinds.error) throw invalid(kinds.error);
       await commit(links.planRelationshipUpdate(projectId, snap.id, kinds.value));
-      return relationshipRow(index, snap.id, { ...rel, ...kinds.value });
+      return relationshipRow(index, snap.id, { ...rel, ...kinds.value }, calendar.of(p));
     }
-    const checked = links.checkRelationship({ ...input, a, b }, { elementType: typeIn(index) });
+    const checked = links.checkRelationship(
+      { ...input, a, b },
+      { elementType: typeIn(index), calendar: calendar.of(p) }
+    );
     if (checked.error) throw invalid(checked.error);
     const id = projectRef(projectId).collection('relationships').doc().id;
     await commit(links.planRelate(projectId, id, checked.value));
-    return relationshipRow(index, id, checked.value);
+    return relationshipRow(index, id, checked.value, calendar.of(p));
   }
 
   async function removeRelationship(uid, projectId, relationshipId) {
@@ -1468,6 +1834,8 @@ function createMuseStore({ db, FieldValue, images = { get: async () => null } })
     createProject,
     updateProject,
     setFields,
+    setLanes,
+    timelineView,
     getCalendar,
     setCalendar,
     listElements,

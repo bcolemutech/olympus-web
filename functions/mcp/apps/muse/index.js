@@ -11,6 +11,7 @@ const fields = require('../../../muse/fields');
 const model = require('../../../muse/model');
 const links = require('../../../muse/links');
 const calendar = require('../../../muse/calendar');
+const timeline = require('../../../muse/timeline');
 
 // The Muse's MCP connector (planning/the-muse.md §3 MC1, MC2, EL5, MS5, §5
 // M-100; M-106 / #894). Mounted at /mcp/muse and gated by the `muse` claim
@@ -87,7 +88,11 @@ const imageId = z
   .describe('A studio image, from studio_find, studio_jobs or studio_import.');
 const TYPE = z
   .enum(TYPES)
-  .describe('character, faction, location, object or concept (magic, religions, laws…).');
+  .describe(
+    'character, faction, location, object, concept (magic, religions, laws…), event (a ' +
+      'battle, a coronation: a date or short range) or epoch (an age, a war: a range, ' +
+      'possibly still going).'
+  );
 const NAME = z.string().min(1).max(model.LIMITS.name);
 const ALIASES = z
   .array(z.string().max(model.LIMITS.alias))
@@ -96,20 +101,38 @@ const ALIASES = z
 const MARKDOWN_NOTE =
   'Markdown. Link another element as [Its Name](muse:el/<its id>), or a class as ' +
   '[Its Name](muse:cl/<its id>): it then lists this one under “mentioned in”.';
-const VALUE = z.union([
-  z.string().max(fields.LIMITS.text),
-  z.number(),
-  z.object({
-    year: z.number().int(),
-    month: z.number().int().min(1).optional(),
-    day: z.number().int().min(1).optional(),
-    hour: z.number().int().min(0).optional(),
-    minute: z.number().int().min(0).optional(),
-    circa: z.boolean().optional(),
-    era: z.union([z.string().max(60), z.number().int()]).optional(),
-  }),
-  z.null(),
-]);
+const DATE_NUMBERS = z.object({
+  year: z.number().int(),
+  month: z.number().int().min(1).optional(),
+  day: z.number().int().min(1).optional(),
+  hour: z.number().int().min(0).optional(),
+  minute: z.number().int().min(0).optional(),
+  circa: z.boolean().optional(),
+  era: z.union([z.string().max(60), z.number().int()]).optional(),
+});
+const VALUE = z.union([z.string().max(fields.LIMITS.text), z.number(), DATE_NUMBERS, z.null()]);
+const DATE_OR_TEXT = z.union([z.string().max(200), z.number(), DATE_NUMBERS]);
+const WHEN = z
+  .union([
+    z.string().max(400),
+    DATE_NUMBERS,
+    z.object({ from: DATE_OR_TEXT, to: DATE_OR_TEXT.nullable().optional() }),
+  ])
+  .describe(
+    'A date or a range, as text in the project’s own form ("3 Hammer 1492 T.A.", "c. 1200", ' +
+      '"1190 – 1210", "1190 – ongoing"), or numbers: { year, month?, day?, hour?, minute?, ' +
+      'circa?, era? } for a date, { from, to } for a range, `to` null while it goes on. It ' +
+      'must fit the project’s calendar (get_calendar).'
+  );
+const SIGNIFICANCE = z
+  .number()
+  .int()
+  .min(1)
+  .max(5)
+  .describe(
+    'How much it matters, 1 (minor) to 5 (an age-defining event): the timeline shows only the ' +
+      'more significant when zoomed out. 3 if left out.'
+  );
 const FIELD_VALUES = z
   .record(z.string(), VALUE)
   .describe(
@@ -151,6 +174,8 @@ const KIND_OF_TYPE = {
   object: 'item',
   faction: 'other',
   concept: 'other',
+  event: 'scene',
+  epoch: 'other',
 };
 
 // A project's title as a studio label (public/apps/muse/js/photos.js labelOf).
@@ -331,8 +356,10 @@ function museApp({ store, studio }) {
           'characters): the whole list, in order. Keep a field by giving its key (from ' +
           'get_project); one without a key is new; one left out is removed. Kinds: text, ' +
           'number, date, element (a link; options may name the types it can link to) and ' +
-          'choice (options: the choices). A kind can’t change. A version of the project is ' +
-          'kept first.',
+          'choice (options: the choices). A kind can’t change. A date field can be put on the ' +
+          'timeline (timeline: { significance 1–5, ends }: Born at 3, and Died with ends ' +
+          '"Born" makes a life one bar from the one to the other); elements of the type are ' +
+          'brought up to date. A version of the project is kept first.',
         inputSchema: {
           projectId,
           type: TYPE,
@@ -343,6 +370,19 @@ function museApp({ store, studio }) {
                 label: z.string().min(1).max(fields.LIMITS.label),
                 kind: z.enum(fields.KINDS.map((k) => k.id)),
                 options: z.array(z.string().max(fields.LIMITS.option)).max(50).optional(),
+                timeline: z
+                  .object({
+                    significance: z.number().int().min(1).max(5).optional(),
+                    ends: z
+                      .string()
+                      .max(60)
+                      .nullable()
+                      .optional()
+                      .describe('The date field this one closes (its key or label).'),
+                  })
+                  .nullable()
+                  .optional()
+                  .describe('Put this date field on the timeline (a date field only).'),
               })
             )
             .max(fields.LIMITS.perType),
@@ -458,7 +498,7 @@ function museApp({ store, studio }) {
           projectId,
           query: z.string().max(200).optional().describe('A name or alias, or part of one.'),
           class: CLASS.optional().describe('Only elements in this class or beneath it.'),
-          types: z.array(z.enum(TYPES)).max(5).optional().describe('Only these types.'),
+          types: z.array(z.enum(TYPES)).max(TYPES.length).optional().describe('Only these types.'),
           limit: z.number().int().min(1).max(50).optional().describe('At most this many (10).'),
         },
         annotations: readOnly,
@@ -480,7 +520,9 @@ function museApp({ store, studio }) {
           'images, with the primary), ' +
           'its relationships as it sees them ("mother of Anne"), the elements it links to and ' +
           'those that link to it (mentioned in), the schematics that mark it (marked on: ' +
-          'each with its points’ numbers), and its page’s link.',
+          'each with its points’ numbers), its events (those related to it, or in a lane linked ' +
+          'to it, in date order), an epoch’s parts, what it puts on the timeline, and its ' +
+          'page’s link.',
         inputSchema: { projectId, elementId },
         annotations: readOnly,
         handler: run(async (ctx, args) =>
@@ -491,10 +533,13 @@ function museApp({ store, studio }) {
         name: 'create_element',
         title: 'Make an element',
         description:
-          'Make a character, faction, location, object or concept: its name, and optionally ' +
-          'aliases, a bio, custom field values, photos (studio images; the first is primary ' +
-          'unless primary says) and, for a character, an appearance and a residence (a ' +
-          'location), and classes (by id or path; see list_classifications). ' +
+          'Make a character, faction, location, object, concept, event or epoch: its name, and ' +
+          'optionally aliases, a bio, custom field values, photos (studio images; the first is ' +
+          'primary unless primary says) and, for a character, an appearance and a residence (a ' +
+          'location), and classes (by id or path; see list_classifications). An event or epoch ' +
+          'also has `when` (an event’s date or short range; an epoch’s range, its end left ' +
+          'open while it goes on), `significance` (1–5), a `lane` (set_lanes; its id or name) ' +
+          'and `partOf` (an epoch’s id or name: a battle in a war). ' +
           MARKDOWN_NOTE +
           ' Relate it to others with set_relationship.',
         inputSchema: {
@@ -521,6 +566,14 @@ function museApp({ store, studio }) {
             .max(50)
             .optional()
             .describe('Its classes, at any level, by id or path.'),
+          when: WHEN.optional(),
+          significance: SIGNIFICANCE.optional(),
+          lane: z.string().max(200).optional().describe('An event’s or epoch’s lane: id or name.'),
+          partOf: z
+            .string()
+            .max(200)
+            .optional()
+            .describe('The epoch an event or epoch is part of: its id, or a name only it has.'),
         },
         annotations: { ...writes, idempotentHint: false },
         handler: run(async (ctx, { projectId: pid, ...input }) =>
@@ -531,9 +584,9 @@ function museApp({ store, studio }) {
         name: 'update_element',
         title: 'Change an element',
         description:
-          'Change an element’s name, aliases, bio, custom fields, or a character’s appearance ' +
-          'or residence. Texts are replaced whole; fields given change and the rest stay ' +
-          '(null clears one). ' +
+          'Change an element’s name, aliases, bio, custom fields, a character’s appearance or ' +
+          'residence, or an event’s or epoch’s when, significance, lane and partOf. Texts are ' +
+          'replaced whole; fields given change and the rest stay (null clears one). ' +
           MARKDOWN_NOTE +
           ' A version of it is kept first, so the change can be undone.',
         inputSchema: {
@@ -550,6 +603,20 @@ function museApp({ store, studio }) {
             .nullable()
             .optional()
             .describe('A location’s id or name, or null for none.'),
+          when: WHEN.nullable().optional(),
+          significance: SIGNIFICANCE.optional(),
+          lane: z
+            .string()
+            .max(200)
+            .nullable()
+            .optional()
+            .describe('A lane’s id or name; null for none.'),
+          partOf: z
+            .string()
+            .max(200)
+            .nullable()
+            .optional()
+            .describe('An epoch’s id or name; null for none.'),
         },
         annotations: { ...writes, idempotentHint: true },
         handler: run(async (ctx, { projectId: pid, elementId: eid, ...input }) => {
@@ -1014,8 +1081,9 @@ function museApp({ store, studio }) {
           'Relate two elements: what a is to b ("mother of") and what b is to a ("daughter ' +
           'of"; left out, the same both ways, as "friend of"), with an optional description. ' +
           'Each element can be named by its id or by a name only it has. It shows on both ' +
-          'pages. Give relationshipId to change one’s words or description; its two elements ' +
-          'are fixed.',
+          'pages. Give relationshipId to change one’s words, description or time; its two ' +
+          'elements are fixed. `when` is its time ("married in 1201", "allies 1190 – 1210"): a ' +
+          'date or a range, null to clear it.',
         inputSchema: {
           projectId,
           relationshipId: z.string().regex(ID).optional().describe('A relationship to change.'),
@@ -1024,6 +1092,7 @@ function museApp({ store, studio }) {
           aToB: z.string().max(links.LIMITS.kind).optional().describe('What a is to b.'),
           bToA: z.string().max(links.LIMITS.kind).optional().describe('What b is to a.'),
           description: z.string().max(links.LIMITS.description).optional(),
+          when: WHEN.nullable().optional(),
         },
         annotations: { ...writes, idempotentHint: false },
         handler: run(async (ctx, { projectId: pid, ...input }) => ({
@@ -1038,6 +1107,54 @@ function museApp({ store, studio }) {
         annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: true },
         handler: run(async (ctx, args) =>
           store.removeRelationship(ctx.uid, args.projectId, args.relationshipId)
+        ),
+      },
+
+      // ── The timeline (M-302) ──
+      {
+        name: 'set_lanes',
+        title: 'Set the timeline’s lanes',
+        description:
+          'Set the project’s timeline lanes: the whole list, in order. A lane is a row events ' +
+          'and epochs sit in (a kingdom, a character, a war), optionally linked to an element ' +
+          '(`element`: its id or a name only it has). Keep a lane by giving its id (or its ' +
+          'name); one without is new; one left out is removed, and its events and epochs are ' +
+          'left in none. A version of the project is kept first.',
+        inputSchema: {
+          projectId,
+          lanes: z
+            .array(
+              z.object({
+                id: z.string().max(40).optional().describe('An existing lane’s id.'),
+                name: z.string().min(1).max(timeline.LIMITS.laneName),
+                element: z.string().max(200).nullable().optional().describe('Its element.'),
+              })
+            )
+            .max(timeline.LIMITS.lanes),
+        },
+        annotations: { ...writes, idempotentHint: true },
+        handler: run(async (ctx, args) => store.setLanes(ctx.uid, args.projectId, args.lanes)),
+      },
+      {
+        name: 'timeline',
+        title: 'Read the timeline',
+        description:
+          'What falls in a range of dates, by lane, in date order, each date written in the ' +
+          'project’s form: events, epochs and the dates of fields on the timeline (a birth). ' +
+          'Zoomed out, ask for the significant only: significance 4 lists what is 4 or 5. ' +
+          'With no range, everything. An item in a range only in part (an epoch that began ' +
+          'before it) is listed.',
+        inputSchema: {
+          projectId,
+          from: DATE_OR_TEXT.optional().describe('The start of the range (a date, as in WHEN).'),
+          to: DATE_OR_TEXT.optional().describe('The end of the range.'),
+          significance: SIGNIFICANCE.optional().describe('Only this significance and above (1).'),
+          lane: z.string().max(200).optional().describe('Only this lane: id or name.'),
+          limit: z.number().int().min(1).max(1000).optional().describe('At most this many (200).'),
+        },
+        annotations: readOnly,
+        handler: run(async (ctx, { projectId: pid, ...args }) =>
+          store.timelineView(ctx.uid, pid, args)
         ),
       },
 
@@ -1065,7 +1182,7 @@ function museApp({ store, studio }) {
         inputSchema: {
           projectId,
           query: z.string().min(1).max(200),
-          types: z.array(z.enum(TYPES)).max(5).optional().describe('Only these types.'),
+          types: z.array(z.enum(TYPES)).max(TYPES.length).optional().describe('Only these types.'),
           limit: z.number().int().min(1).max(50).optional().describe('At most this many (20).'),
         },
         annotations: readOnly,

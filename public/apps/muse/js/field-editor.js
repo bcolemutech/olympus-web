@@ -4,6 +4,9 @@
   // The project's own fields per element type, in its settings (EL2; M-102 /
   // #890): add, relabel, order and remove them, and for a choice its list,
   // for a link the types it may point to. Changes are a draft until saved.
+  // A date field can be put on the timeline (EV5, M-302): at a significance,
+  // and ending another marked date field, so Born and Died make a life one
+  // bar. When marks change, the elements of the type are brought up to date.
   // A field's kind is fixed once made; to change it, remove it and add one.
   // A field removed keeps its values on each element until that element is
   // next saved (./fields.js).
@@ -47,6 +50,102 @@
     return b;
   }
 
+  // No field ends the one called `key` any more.
+  function unend(all, key) {
+    all.forEach(function (other) {
+      if (other.timeline && other.timeline.ends === key) other.timeline.ends = null;
+    });
+  }
+
+  // "On the timeline", its significance and the field it ends.
+  function timelineControls(def, all) {
+    var wrap = Muse.el('div', 'muse-f-timeline');
+    var tick = Muse.el('label', 'muse-check');
+    var box = Muse.el('input');
+    box.type = 'checkbox';
+    box.checked = !!def.timeline;
+    box.setAttribute('aria-label', def.label + ': on the timeline');
+    box.addEventListener('change', function () {
+      if (box.checked) def.timeline = { significance: 3, ends: null };
+      else {
+        delete def.timeline;
+        unend(all, def.key);
+      }
+      changed();
+      draw();
+    });
+    tick.appendChild(box);
+    tick.appendChild(document.createTextNode(' On the timeline'));
+    wrap.appendChild(tick);
+    if (!def.timeline) return wrap;
+
+    var significance = Muse.el('select', 'muse-input muse-select muse-f-significance');
+    significance.setAttribute('aria-label', def.label + ': significance');
+    for (var n = 1; n <= 5; n++) {
+      var option = Muse.el('option', '', 'Significance ' + n);
+      option.value = String(n);
+      significance.appendChild(option);
+    }
+    significance.value = String(def.timeline.significance || 3);
+    significance.addEventListener('change', function () {
+      def.timeline.significance = Number(significance.value);
+      changed();
+    });
+    wrap.appendChild(significance);
+
+    // It can end a marked date field that ends nothing and that no other
+    // field ends, and only while nothing ends it.
+    var endedBy = all.filter(function (other) {
+      return other.timeline && other.timeline.ends === def.key;
+    })[0];
+    var ends = Muse.el('select', 'muse-input muse-select muse-f-ends');
+    ends.setAttribute('aria-label', def.label + ': the field it ends');
+    var none = Muse.el('option', '', 'Ends no other field');
+    none.value = '';
+    ends.appendChild(none);
+    all.forEach(function (other) {
+      if (other === def || !other.timeline || other.kind !== 'date') return;
+      if (other.timeline.ends) return;
+      var taken = all.filter(function (x) {
+        return x !== def && x.timeline && x.timeline.ends === other.key;
+      })[0];
+      if (taken) return;
+      var o = Muse.el('option', '', 'Ends ' + other.label);
+      o.value = other.key;
+      ends.appendChild(o);
+    });
+    ends.value = def.timeline.ends || '';
+    ends.disabled = !!endedBy;
+    if (endedBy) ends.title = endedBy.label + ' ends this field, so it can’t end another.';
+    ends.addEventListener('change', function () {
+      def.timeline.ends = ends.value || null;
+      changed();
+      draw();
+    });
+    wrap.appendChild(ends);
+    return wrap;
+  }
+
+  // The types whose timeline marks differ between two sets of definitions.
+  function typesMarked(before, after) {
+    var marks = function (all, type) {
+      return JSON.stringify(
+        ((all && all[type]) || [])
+          .filter(function (d) {
+            return d.timeline;
+          })
+          .map(function (d) {
+            return [d.key, d.timeline.significance, d.timeline.ends];
+          })
+      );
+    };
+    return Muse.TYPES.map(function (t) {
+      return t.id;
+    }).filter(function (type) {
+      return marks(before, type) !== marks(after, type);
+    });
+  }
+
   function row(def, i, all) {
     var r = Muse.el('div', 'muse-f-row');
     r.dataset.key = def.key;
@@ -78,6 +177,7 @@
     head.appendChild(down);
     var remove = button('Remove', 'Remove ' + def.label, function () {
       all.splice(i, 1);
+      unend(all, def.key);
       changed();
       draw();
     });
@@ -85,6 +185,7 @@
     head.appendChild(remove);
     r.appendChild(head);
 
+    if (def.kind === 'date') r.appendChild(timelineControls(def, all));
     if (def.kind === 'choice') {
       var options = Muse.el('textarea', 'muse-input muse-f-options');
       options.rows = 3;
@@ -198,6 +299,7 @@
     var buttonNode = Muse.$('muse-f-save');
     buttonNode.disabled = true;
     Muse.say(Muse.$('muse-f-error'), '');
+    var before = p.fields;
     Muse.projects
       .update(p.id, { fields: checked.value })
       .then(function () {
@@ -207,6 +309,25 @@
         Muse.$('muse-f-reset').disabled = true;
         draw();
         Muse.say(Muse.$('muse-f-done'), 'Fields saved.');
+        // Elements of a type whose timeline marks changed are brought up to
+        // date, a few at a time (D13).
+        var types = typesMarked(before, checked.value);
+        return types
+          .reduce(function (chain, type) {
+            return chain.then(function () {
+              Muse.say(Muse.$('muse-f-done'), 'Fields saved. Updating the timeline…');
+              return Muse.elements.refreshTimelines(p.id, type, function (done, total) {
+                Muse.say(
+                  Muse.$('muse-f-done'),
+                  'Fields saved. Updating the timeline: ' + done + ' of ' + total + '…'
+                );
+              });
+            });
+          }, Promise.resolve())
+          .then(function () {
+            if (types.length)
+              Muse.say(Muse.$('muse-f-done'), 'Fields saved; the timeline is up to date.');
+          });
       })
       .catch(function (err) {
         buttonNode.disabled = false;
