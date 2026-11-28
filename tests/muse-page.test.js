@@ -12,7 +12,9 @@
  * Longsword shown by its path, the Objects list filtered by Sword, and a
  * class's page. Schematics (M-202 / #915): a floor plan's points added by a
  * tap and moved by a drag, a pin and its row lit together, zoom and pan, and
- * a linked room's page opening the plan at its pin.
+ * a linked room's page opening the plan at its pin. The calendar (M-301 /
+ * #922): one made with two eras and a festival day, a character's date picked
+ * in it and shown by its pattern, and flagged once a month is shortened.
  *
  * It needs Playwright and its Chromium; where the browser is missing the
  * suite is skipped, with a note.
@@ -828,7 +830,7 @@ describe('elements (M-102)', () => {
     await page.fill('#muse-e-aliases-input', 'Peter\nThe Drowned King');
     await page.selectOption('#muse-e-residence', 'el_sea');
     await page.fill('[data-field="born_ab"] .muse-date-year', '312');
-    await page.fill('[data-field="born_ab"] .muse-date-month', '3');
+    await page.selectOption('[data-field="born_ab"] .muse-date-month', '3');
     await page.selectOption('[data-field="temper_cd"]', 'Fiery');
     await page.fill('#muse-e-appearance-input', 'A crown of *barnacles*.');
     await page.fill('#muse-e-bio-input', '# The king\n\nHe rules the tides.');
@@ -846,7 +848,8 @@ describe('elements (M-102)', () => {
     );
     const fact = (key) => page.locator(`.muse-fact[data-key="${key}"] dd`).innerText();
     await expect(fact('residence')).resolves.toBe('The Sunken City');
-    await expect(fact('born_ab')).resolves.toBe('Year 312, month 3');
+    // Until it has a calendar of its own, the project's is the Gregorian (M-301).
+    await expect(fact('born_ab')).resolves.toBe('March 312 CE');
     await expect(fact('temper_cd')).resolves.toBe('Fiery');
     await expect(page.locator('#muse-e-appearance em').innerText()).resolves.toBe('barnacles');
     await expect(page.locator('#muse-e-bio h1').innerText()).resolves.toBe('The king');
@@ -1452,6 +1455,10 @@ describe('photo libraries (M-104)', () => {
       await page.click('.muse-el-row[data-id="el_peter"]');
       await page.waitForSelector('#muse-element:not(.hidden) .muse-photo');
 
+      // Opened again, it is for looking at until "Edit photos".
+      await expect(page.locator(tile('img_up3', 'remove')).count()).resolves.toBe(0);
+      await page.click('#muse-e-photos-edit');
+
       // Removing the primary hands it to the next; the image stays in the studio.
       await page.click(tile('img_up3', 'remove'));
       await settled(page, 2);
@@ -1512,10 +1519,65 @@ describe('photo libraries (M-104)', () => {
     await page.evaluate(() => (window.location.hash = '#/p/p_court/e/el_peter'));
     await settled(page, 2);
     await expect(page.locator('.muse-photo-missing').count()).resolves.toBeGreaterThan(0);
+    await page.click('#muse-e-photos-edit');
     await page.click(tile('img_gone', 'remove'));
     await settled(page, 1);
     expect((await peter(page)).images).toEqual(['img_old']);
     expect((await peter(page)).primary).toBe('img_old');
+  });
+
+  each('photos open for looking at: a tap shows one large, and Edit photos shows the rest', async (page) => {
+    await openPeter(page);
+    await page.evaluate(() => {
+      const path = 'muse_projects/p_court/elements/el_peter';
+      window.__store.set('studio_images/img_two', {
+        ...window.__store.get('studio_images/img_old'),
+        id: 'img_two',
+        title: 'Peter at court',
+      });
+      window.__store.set(path, {
+        ...window.__store.get(path),
+        images: ['img_old', 'img_two'],
+        primary: 'img_old',
+      });
+      window.location.hash = '#/p/p_court/t/character';
+    });
+    await page.waitForSelector('#muse-type:not(.hidden)');
+    await page.evaluate(() => (window.location.hash = '#/p/p_court/e/el_peter'));
+    await settled(page, 2);
+    const visible = (selector) => page.locator(selector).isVisible();
+    // No buttons on the photos, and nothing to add with.
+    await expect(page.locator('.muse-photo-btn').count()).resolves.toBe(0);
+    await expect(visible('#muse-e-photos-add')).resolves.toBe(false);
+    await expect(page.locator('#muse-e-photos-edit').textContent()).resolves.toMatch(/Edit photos/);
+    // A tap shows the second large; the primary stays the first.
+    const large = () => page.locator('#muse-e-photo-main img').getAttribute('alt');
+    await page.waitForSelector('#muse-e-photo-main img');
+    const primaryTitle = await large();
+    await page.click('.muse-photo[data-id="img_two"] .muse-photo-view');
+    await page.waitForFunction(
+      () => document.querySelector('#muse-e-photo-main img')?.alt === 'Peter at court'
+    );
+    await expect(
+      page.locator('.muse-photo[data-id="img_two"]').getAttribute('class')
+    ).resolves.toMatch(/muse-photo-viewing/);
+    expect((await peter(page)).primary).toBe('img_old');
+    // Editing shows the buttons and adding, and the primary large again.
+    await page.click('#muse-e-photos-edit');
+    await expect(visible('#muse-e-photos-add')).resolves.toBe(true);
+    await expect(visible(tile('img_two', 'make-primary'))).resolves.toBe(true);
+    await expect(visible(tile('img_old', 'remove'))).resolves.toBe(true);
+    await expect(large()).resolves.toBe(primaryTitle);
+    await page.click('#muse-e-photos-edit');
+    await expect(page.locator('.muse-photo-btn').count()).resolves.toBe(0);
+    await expect(visible('#muse-e-photos-add')).resolves.toBe(false);
+    // With one photo, reading shows it alone, without the strip.
+    await page.click('#muse-e-photos-edit');
+    await page.click(tile('img_two', 'remove'));
+    await settled(page, 1);
+    await page.click('#muse-e-photos-edit');
+    await expect(visible('#muse-e-photo-strip')).resolves.toBe(false);
+    await expect(visible('#muse-e-photo-main')).resolves.toBe(true);
   });
 
   each('a file that is not an image is refused before anything is sent', async (page) => {
@@ -2157,8 +2219,13 @@ describe('schematics (M-202)', () => {
     return { x: box.x + box.width / 2, y: box.y + box.height / 2 };
   };
   const near = (value, expected) => expect(Math.abs(value - expected)).toBeLessThan(0.02);
+  // Turns on "Edit schematics", which shows what changes them.
+  const editing = async (page) => {
+    await page.click('#muse-e-sc-edit');
+    await page.waitForSelector('#muse-sc-add-point:not(.hidden)');
+  };
 
-  test('a location lists its schematics in order, with numbered pins and its points beside them', async () => {
+  test('a location lists its schematics in order, with numbered pins and its points below them', async () => {
     await withKeep(SCREENS.desktop, '#/p/p_keep/e/el_keep', async (page) => {
       await page.waitForSelector('.muse-sc-pin');
       await expect(page.locator('.muse-sc-tab').allInnerTexts()).resolves.toEqual([
@@ -2221,6 +2288,7 @@ describe('schematics (M-202)', () => {
   test('"Add point", then a tap places one at the right fraction; it is named and linked (SC7)', async () => {
     await withKeep(SCREENS.desktop, '#/p/p_keep/e/el_keep', async (page) => {
       await page.waitForSelector('.muse-sc-pin');
+      await editing(page);
       await page.click('#muse-sc-add-point');
       await expect(page.locator('#muse-sc-hint').isVisible()).resolves.toBe(true);
       await page.locator('#muse-sc-stage').scrollIntoViewIfNeeded();
@@ -2257,6 +2325,7 @@ describe('schematics (M-202)', () => {
   test('dragging a pin moves it, by mouse (SC7); a drag is not a pick', async () => {
     await withKeep(SCREENS.desktop, '#/p/p_keep/e/el_keep', async (page) => {
       await page.waitForSelector('.muse-sc-pin');
+      await editing(page);
       const from = await centre(page, '.muse-sc-pin[data-id="p2"]');
       const canvas = await page.locator('#muse-sc-canvas').boundingBox();
       await page.mouse.move(from.x, from.y);
@@ -2315,6 +2384,7 @@ describe('schematics (M-202)', () => {
       const pin = await page.locator('.muse-sc-pin[data-id="p1"]').boundingBox();
       expect(Math.round(pin.width)).toBe(30);
       // Adding a point while zoomed lands where it was tapped.
+      await page.click('#muse-e-sc-edit');
       await page.click('#muse-sc-add-point');
       const view = await page.locator('#muse-sc-stage').boundingBox();
       const tap = { x: view.x + view.width * 0.5, y: view.y + view.height * 0.5 };
@@ -2356,6 +2426,7 @@ describe('schematics (M-202)', () => {
   test('a schematic is added with a picture, renamed, reordered and removed (SC4)', async () => {
     await withKeep(SCREENS.desktop, '#/p/p_keep/e/el_keep', async (page) => {
       await page.waitForSelector('.muse-sc-pin');
+      await editing(page);
       await page.fill('#muse-e-sc-new-name', 'Cellars');
       await page.click('#muse-e-sc-photo-pick');
       await page.click('#muse-e-sc-photo-grid .muse-picker-tile[data-id="img_plan"]');
@@ -2408,6 +2479,7 @@ describe('schematics (M-202)', () => {
   test('a point is removed, and a version of the schematic is kept by hand (D9)', async () => {
     await withKeep(SCREENS.desktop, '#/p/p_keep/e/el_keep', async (page) => {
       await page.waitForSelector('.muse-sc-pin');
+      await editing(page);
       await page.fill('#muse-e-sc-versions-box-name', 'Before the siege');
       await page.click('#muse-e-sc-versions-box-save');
       await page.waitForSelector('#muse-e-sc-versions-box-done:not(.hidden)');
@@ -2433,6 +2505,146 @@ describe('schematics (M-202)', () => {
       expect(left.points.map((p) => p.id)).toEqual(['p2']);
       expect(left.links).toEqual([]);
       await expect(page.locator('.muse-sc-pin').allInnerTexts()).resolves.toEqual(['1']);
+    });
+  });
+
+  test('a schematic opens for reading: what changes it shows only while editing, and a pin moves only then', async () => {
+    await withKeep(SCREENS.desktop, '#/p/p_keep/e/el_keep', async (page) => {
+      await page.waitForSelector('.muse-sc-pin');
+      const visible = (selector) => page.locator(selector).isVisible();
+      const editOnly = [
+        '#muse-sc-name',
+        '#muse-sc-earlier',
+        '#muse-sc-remove',
+        '#muse-sc-add-point',
+        '#muse-e-sc-new',
+        '#muse-e-sc-versions',
+      ];
+      for (const selector of editOnly) await expect(visible(selector)).resolves.toBe(false);
+      await expect(page.locator('#muse-e-sc-edit').innerText()).resolves.toMatch(/edit schematics/i);
+      // The picture has the card's width, unless that would make it taller
+      // than 70% of the screen; the points are below it.
+      const open = await page.locator('#muse-e-sc-open').boundingBox();
+      const stage = await page.locator('#muse-sc-stage').boundingBox();
+      const list = await page.locator('#muse-sc-points').boundingBox();
+      expect(stage.width).toBeGreaterThan(Math.min(open.width, (900 * 0.7 * 4) / 3) - 1);
+      expect(list.y).toBeGreaterThan(stage.y + stage.height - 1);
+      // A point's card is read only.
+      await page.click('.muse-sc-row[data-id="p1"]');
+      await expect(page.locator('.muse-sc-card-name').innerText()).resolves.toContain('Hall door');
+      await expect(page.locator('#muse-sc-edit').count()).resolves.toBe(0);
+      // Dragging a pin while reading leaves it where it is.
+      const from = await centre(page, '.muse-sc-pin[data-id="p2"]');
+      await page.mouse.move(from.x, from.y);
+      await page.mouse.down();
+      await page.mouse.move(from.x - 80, from.y + 60, { steps: 6 });
+      await page.mouse.up();
+      expect((await schematic(page, 'sc_ground')).points[1]).toMatchObject({ x: 0.8, y: 0.2 });
+      // Editing shows them all, and the card's Edit and Remove; Done hides them.
+      await editing(page);
+      for (const selector of editOnly) await expect(visible(selector)).resolves.toBe(true);
+      await expect(page.locator('#muse-sc-edit').isVisible()).resolves.toBe(true);
+      await page.click('#muse-e-sc-edit');
+      for (const selector of editOnly) await expect(visible(selector)).resolves.toBe(false);
+      await expect(page.locator('#muse-sc-edit').count()).resolves.toBe(0);
+    });
+  });
+
+  test('with no schematics, adding one needs no Edit, and the new one opens for editing', async () => {
+    await withKeep(SCREENS.desktop, '#/p/p_keep/e/el_chest', async (page) => {
+      await page.waitForSelector(shown('muse-e-schematics'));
+      await page.waitForSelector('#muse-e-sc-empty', { state: 'visible' });
+      await expect(page.locator('#muse-e-sc-edit').isVisible()).resolves.toBe(false);
+      await expect(page.locator('#muse-e-sc-new').isVisible()).resolves.toBe(true);
+      await page.fill('#muse-e-sc-new-name', 'Lid');
+      await page.click('#muse-e-sc-photo-pick');
+      await page.click('#muse-e-sc-photo-grid .muse-picker-tile[data-id="img_plan"]');
+      await page.waitForSelector('#muse-sc-add-point:not(.hidden)');
+      await expect(page.locator('#muse-e-sc-edit').textContent()).resolves.toBe('Done');
+    });
+  });
+
+  test('full screen: the picture fills it, a point is added there at the right fraction, its card is by its pin', async () => {
+    await withKeep(SCREENS.desktop, '#/p/p_keep/e/el_keep', async (page) => {
+      await page.waitForSelector('.muse-sc-pin');
+      await page.locator('#muse-sc-stage').scrollIntoViewIfNeeded();
+      await page.click('#muse-sc-full');
+      await page.waitForSelector('.muse-sc-full');
+      await expect(
+        page.evaluate(() => document.documentElement.classList.contains('muse-sc-locked'))
+      ).resolves.toBe(true);
+      // The bar on top; the points beside the picture on a wide screen.
+      const bar = await page.locator('.muse-sc-full-bar').boundingBox();
+      const stage = await page.locator('#muse-sc-stage').boundingBox();
+      const side = await page.locator('#muse-sc-side').boundingBox();
+      expect(bar.y).toBeLessThanOrEqual(1);
+      expect(stage.y).toBeGreaterThanOrEqual(bar.y + bar.height - 1);
+      expect(stage.y + stage.height).toBeGreaterThanOrEqual(899);
+      expect(side.x).toBeGreaterThanOrEqual(stage.x + stage.width - 1);
+      await expect(page.locator('.muse-sc-full-title').innerText()).resolves.toBe('Ground floor');
+      // The picture fits the stage whole, in its own shape, centred.
+      const canvas = await page.locator('#muse-sc-canvas').boundingBox();
+      near(canvas.width / canvas.height, 4 / 3);
+      const fitsWidth = Math.abs(canvas.width - stage.width) < 2;
+      const fitsHeight = Math.abs(canvas.height - stage.height) < 2;
+      expect(fitsWidth || fitsHeight).toBe(true);
+      near((canvas.x + canvas.width / 2 - stage.x) / stage.width, 0.5);
+      near((canvas.y + canvas.height / 2 - stage.y) / stage.height, 0.5);
+      // A pin's card opens beside it, not over it.
+      const pin = await page.locator('.muse-sc-pin[data-id="p1"]').boundingBox();
+      await page.mouse.click(pin.x + pin.width / 2, pin.y + pin.height / 2);
+      await page.waitForSelector('#muse-sc-pop:not(.hidden)');
+      await expect(page.locator('#muse-sc-pop .muse-sc-card-name').innerText()).resolves.toContain(
+        'Hall door'
+      );
+      const pop = await page.locator('#muse-sc-pop').boundingBox();
+      expect(pop.x).toBeGreaterThanOrEqual(pin.x + pin.width - 1);
+      await expect(page.locator('#muse-sc-card').isVisible()).resolves.toBe(false);
+      // Editing there: "Add point" and a tap places one where it was tapped.
+      await page.click('#muse-sc-full-edit');
+      await page.click('#muse-sc-full-add');
+      await expect(page.locator('#muse-sc-hint').isVisible()).resolves.toBe(true);
+      // (Up and left, clear of the card beside the first pin.)
+      await page.mouse.click(canvas.x + canvas.width * 0.1, canvas.y + canvas.height * 0.15);
+      await page.waitForSelector('#muse-sc-pop #muse-sc-p-name');
+      const placed = (await schematic(page, 'sc_ground')).points[2];
+      near(placed.x, 0.1);
+      near(placed.y, 0.15);
+      await page.fill('#muse-sc-p-name', 'Well');
+      await page.click('#muse-sc-p-save');
+      await page.waitForFunction(() =>
+        document.querySelector('#muse-sc-pop .muse-sc-card-name')?.textContent.includes('Well')
+      );
+      expect((await schematic(page, 'sc_ground')).points[2].name).toBe('Well');
+      // Escape leaves it, and the page scrolls again.
+      await page.keyboard.press('Escape');
+      await page.waitForSelector('.muse-sc-full', { state: 'detached' });
+      await expect(
+        page.evaluate(() => document.documentElement.classList.contains('muse-sc-locked'))
+      ).resolves.toBe(false);
+      await expect(page.locator('#muse-sc-card').isVisible()).resolves.toBe(true);
+    });
+  });
+
+  test('full screen on a phone: the points are a panel over the picture, and Close leaves it', async () => {
+    await withKeep(PHONE, '#/p/p_keep/e/el_keep', async (page) => {
+      await page.waitForSelector('.muse-sc-pin');
+      await page.locator('#muse-sc-stage').scrollIntoViewIfNeeded();
+      await page.tap('#muse-sc-full');
+      await page.waitForSelector('.muse-sc-full');
+      // Closed at first, so the picture has the whole width.
+      await expect(page.locator('#muse-sc-side').isVisible()).resolves.toBe(false);
+      const stage = await page.locator('#muse-sc-stage').boundingBox();
+      expect(stage.width).toBeGreaterThan(385);
+      await page.tap('#muse-sc-full-points');
+      await expect(page.locator('#muse-sc-side').isVisible()).resolves.toBe(true);
+      // Picking a row puts the panel away and shows the card.
+      await page.tap('.muse-sc-row[data-id="p2"]');
+      await expect(page.locator('#muse-sc-side').isVisible()).resolves.toBe(false);
+      await expect(page.locator('#muse-sc-pop').isVisible()).resolves.toBe(true);
+      await page.tap('#muse-sc-full-close');
+      await page.waitForSelector('.muse-sc-full', { state: 'detached' });
+      await expect(lit(page, '.muse-sc-row')).resolves.toEqual([false, true]);
     });
   });
 
@@ -2465,6 +2677,199 @@ describe('schematics (M-202)', () => {
         page.locator('#muse-sc-stage').getAttribute('data-scale').then(Number)
       ).resolves.toBeGreaterThan(2);
     });
+  });
+});
+
+describe('the calendar (M-301)', () => {
+  const CAL_PROJECT = {
+    'muse_projects/p_cal': {
+      owner: 'ann',
+      title: 'The Realms',
+      short: '',
+      summary: '',
+      cover: null,
+      updatedAt: 1,
+      fields: { character: [{ key: 'born_ab', label: 'Born', kind: 'date' }] },
+    },
+    'muse_projects/p_cal/elements/el_vey': {
+      type: 'character',
+      name: 'Captain Vey',
+      aliases: [],
+      bio: '',
+      fields: {},
+      images: [],
+      primary: null,
+      mentions: [],
+      classes: [],
+      appearance: '',
+      residence: null,
+      shard: '0',
+      retired: false,
+    },
+    'muse_projects/p_cal/index/0': {
+      entries: {
+        el_vey: { type: 'character', name: 'Captain Vey', aliases: [], primary: null, classes: [] },
+      },
+      last: 'el_vey',
+    },
+  };
+
+  const run = (name, fn) =>
+    Object.entries(SCREENS).forEach(([screen, options]) =>
+      test(`${name} (${screen})`, async () => {
+        if (!browser) {
+          console.warn(`Skipped "${name}": Playwright's Chromium isn't installed here.`);
+          return;
+        }
+        const { context, page, errors } = await open(options, {
+          hash: '#/p/p_cal',
+          extra: CAL_PROJECT,
+        });
+        try {
+          await page.waitForSelector('#muse-project:not(.hidden)');
+          await fn(page);
+          expect(errors).toEqual([]);
+          const overflow = await page.evaluate(
+            () => document.documentElement.scrollWidth - document.documentElement.clientWidth
+          );
+          expect(overflow).toBeLessThanOrEqual(0);
+        } finally {
+          await context.close();
+        }
+      })
+    );
+
+  const label = (page, text) => page.locator(`[aria-label="${text}"]`);
+  const fact = (page) => page.locator('.muse-fact[data-key="born_ab"] dd').innerText();
+  const born = async (page) =>
+    (await stored(page))['muse_projects/p_cal/elements/el_vey'].fields.born_ab;
+  const openVey = async (page) => {
+    await page.evaluate(() => {
+      window.location.hash = '#/p/p_cal/e/el_vey';
+    });
+    await page.waitForSelector('#muse-element:not(.hidden)');
+  };
+  const pick = async (page, { year, era, month, day }) => {
+    await page.click('#muse-e-edit');
+    await label(page, 'Born: year').fill(String(year));
+    await label(page, 'Born: era').selectOption(String(era));
+    await label(page, 'Born: month').selectOption(String(month));
+    await label(page, 'Born: day').fill(String(day));
+  };
+
+  run('made with two eras and a festival day; a date picked, shown, and flagged when a month is shortened', async (page) => {
+    // Until it has its own, the project writes dates in the Gregorian.
+    await expect(page.locator('#muse-p-calendar-line').innerText()).resolves.toMatch(
+      /Gregorian.*3 March 1492 CE/
+    );
+    await page.click('#muse-p-calendar-open');
+    await page.waitForSelector('#muse-calendar:not(.hidden)');
+    await expect(page.locator('#muse-cal-example').innerText()).resolves.toMatch(
+      /3 March 1492 CE/
+    );
+
+    // A blank start: three months, the second a festival day outside the week.
+    await page.click('#muse-cal-blank');
+    await expect(page.locator('#muse-cal-year').innerText()).resolves.toMatch(/years only/);
+    for (const [i, [name, days]] of [
+      ['Hammer', 30],
+      ['Midwinter', 1],
+      ['Alturiak', 30],
+    ].entries()) {
+      await page.click('#muse-cal-month-add');
+      await label(page, `Month ${i + 1}: name`).fill(name);
+      await label(page, `Month ${i + 1}: days`).fill(String(days));
+    }
+    await page
+      .locator('#muse-cal-months .muse-cal-row[data-month="2"] .muse-check input')
+      .check();
+    for (const w of ['Sul', 'Mol', 'Zor']) {
+      await page.click('#muse-cal-weekday-add');
+      const rows = page.locator('#muse-cal-weekdays .muse-cal-row input');
+      await rows.last().fill(w);
+    }
+    // Two eras: one counting backward to the second.
+    await page.click('#muse-cal-era-add');
+    await label(page, 'Era 1: name').fill('Before the Founding');
+    await label(page, 'Era 1: short name').fill('B.F.');
+    await label(page, 'Era 1: the running year it starts').fill('-1000');
+    await page.locator('#muse-cal-eras .muse-cal-row').first().locator('.muse-check input').check();
+    await page.click('#muse-cal-era-add');
+    await label(page, 'Era 2: name').fill('Third Age');
+    await label(page, 'Era 2: short name').fill('T.A.');
+    await label(page, 'Era 2: the running year it starts').fill('1');
+    await expect(page.locator('#muse-cal-year').innerText()).resolves.toBe('A year of 61 days.');
+    await expect(page.locator('#muse-cal-example').innerText()).resolves.toMatch(
+      /“3 Alturiak 1492 T\.A\.”, “Alturiak 1492 T\.A\.” and “c\. 1492 T\.A\.”\. That day is a Zor\./
+    );
+    // The pattern: picked from those offered, each shown as it writes.
+    const offered = await page.locator('#muse-cal-format-pick option').allInnerTexts();
+    expect(offered).toEqual(
+      expect.arrayContaining(['the 3rd of Alturiak, 1492 T.A.', '1492-03-03'])
+    );
+    await page.click('#muse-cal-save');
+    await expect(page.locator('#muse-cal-done').innerText()).resolves.toBe('Calendar saved.');
+    const cal = (await stored(page))['muse_projects/p_cal'].calendar;
+    expect(cal.months.map((m) => [m.name, m.days, m.outsideWeek])).toEqual([
+      ['Hammer', 30, false],
+      ['Midwinter', 1, true],
+      ['Alturiak', 30, false],
+    ]);
+    expect(cal.eras).toEqual([
+      { name: 'Before the Founding', short: 'B.F.', start: -1000, backward: true },
+      { name: 'Third Age', short: 'T.A.', start: 1, backward: false },
+    ]);
+    expect(cal.weekdays).toEqual(['Sul', 'Mol', 'Zor']);
+
+    // A character's date field, picked in it: the festival day, 200 B.F.
+    await openVey(page);
+    await pick(page, { year: 200, era: 0, month: 2, day: 1 });
+    await expect(page.locator('.muse-date-shown').innerText()).resolves.toBe(
+      'Shows as “1 Midwinter 200 B.F.”'
+    );
+    await page.click('#muse-e-save');
+    await page.waitForSelector('#muse-e-read:not(.hidden)');
+    await expect(fact(page)).resolves.toBe('1 Midwinter 200 B.F.');
+    expect(await born(page)).toEqual({ year: -199, month: 2, day: 1 });
+
+    // Then the 30th of Alturiak, about 1492 T.A.
+    await pick(page, { year: 1492, era: 1, month: 3, day: 30 });
+    await label(page, 'Born: hour').fill('6');
+    await label(page, 'Born: minute').fill('5');
+    await page.locator('.muse-date-time .muse-check input').check();
+    await page.click('#muse-e-save');
+    await page.waitForSelector('#muse-e-read:not(.hidden)');
+    await expect(fact(page)).resolves.toBe('c. 30 Alturiak 1492 T.A., 06:05');
+    expect(await born(page)).toEqual({ year: 1492, month: 3, day: 30, hour: 6, minute: 5, circa: true });
+
+    // Alturiak shortened to 28 days: the date keeps its numbers, flagged
+    // where it shows and listed on the calendar's page (CA9).
+    await page.evaluate(() => {
+      window.location.hash = '#/p/p_cal/calendar';
+    });
+    await page.waitForSelector('#muse-calendar:not(.hidden)');
+    await expect(page.locator('#muse-cal-misfits').isHidden()).resolves.toBe(true);
+    await label(page, 'Month 3: days').fill('28');
+    await page.click('#muse-cal-save');
+    await page.waitForSelector('#muse-cal-misfits:not(.hidden)');
+    await expect(page.locator('#muse-cal-misfit-list li').innerText()).resolves.toMatch(
+      /Captain Vey — Born: c\. 30 Alturiak 1492 T\.A\., 06:05\. Alturiak has 28 days, not 30\./
+    );
+    await page.click('#muse-cal-misfit-list a');
+    await page.waitForSelector('#muse-element:not(.hidden)');
+    await expect(fact(page)).resolves.toMatch(/30 Alturiak 1492 T\.A\., 06:05 ⚠ Doesn’t fit/);
+    // Saved unchanged, it is kept; the picker says what is wrong.
+    await page.click('#muse-e-edit');
+    await expect(page.locator('.muse-date-shown').innerText()).resolves.toBe(
+      '⚠ Alturiak has 28 days, not 30.'
+    );
+    await page.click('#muse-e-save');
+    await page.waitForSelector('#muse-e-read:not(.hidden)');
+    expect((await born(page)).day).toBe(30);
+    // Changed, it must fit.
+    await pick(page, { year: 1492, era: 1, month: 3, day: 29 });
+    await page.click('#muse-e-save');
+    await expect(page.locator('#muse-e-form-error').innerText()).resolves.toMatch(/28 days, not 29/);
   });
 });
 
