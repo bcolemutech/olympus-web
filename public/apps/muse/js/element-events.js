@@ -4,17 +4,27 @@
   // The events on an element's page (planning/the-muse.md §3 EV3, TV1; M-302
   // / #923), from the index's timelines alone (D13): an epoch's parts, in date
   // order, and every element's events and epochs, in date order: those
-  // related to it, or in a lane linked to it. Each hidden when empty. The
-  // timeline view that each would open comes with M-303; for now each opens
-  // its own page.
+  // related to it, or in a lane linked to it. Each hidden when empty. Each
+  // opens the timeline there (M-303): narrowed to what concerns this element,
+  // with that event picked; and "On the timeline" opens it narrowed so.
 
   var Muse = window.Muse;
   var state = Muse.state;
   var T = Muse.timeline;
 
+  function timelineHash(pick) {
+    return (
+      '#/p/' +
+      encodeURIComponent(state.project.id) +
+      '/timeline/' +
+      encodeURIComponent(state.element.id) +
+      (pick ? '/' + encodeURIComponent(pick) : '')
+    );
+  }
+
   function row(entry, id, own, note) {
     var a = Muse.el('a', 'muse-el-row');
-    a.href = '#/p/' + encodeURIComponent(state.project.id) + '/e/' + encodeURIComponent(id);
+    a.href = timelineHash(id);
     a.dataset.id = id;
     a.appendChild(Muse.el('span', 'muse-el-row-name', entry.name));
     var cal = Muse.calendar.of(state.project);
@@ -73,6 +83,12 @@
       });
       fill('muse-e-parts', 'muse-ep-list', me.type === 'epoch' ? parts.sort(compare) : []);
       fill('muse-e-events', 'muse-ev-list', events.sort(compare));
+      // The timeline, narrowed to it: when it has a mark of its own, or
+      // anything to show there; at its own mark when it has one.
+      var mine = (entries[me.id] && entries[me.id].timeline) || [];
+      var link = Muse.$('muse-e-timeline');
+      link.href = timelineHash(T.ownOf(mine) ? me.id : null);
+      Muse.show(link, !me.retired && (mine.length > 0 || parts.length > 0 || events.length > 0));
       return Promise.resolve();
     },
   };

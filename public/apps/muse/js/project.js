@@ -166,6 +166,7 @@
       Muse.calendar.write(cal, Muse.calendar.example(cal)) +
       '”.';
     Muse.$('muse-p-calendar-open').href = '#/p/' + encodeURIComponent(p.id) + '/calendar';
+    Muse.$('muse-p-timeline-open').href = '#/p/' + encodeURIComponent(p.id) + '/timeline';
   }
 
   function draw() {
