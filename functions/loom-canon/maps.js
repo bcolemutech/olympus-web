@@ -234,7 +234,10 @@ const sameCorner = (a, b) => Math.abs(a[0] - b[0]) < 1e-6 && Math.abs(a[1] - b[1
  * that blocks the way and hides (a pillar, a statue), 'low' for something
  * that blocks the way only, or a closed wall round it (a table, the bar, a
  * pit's rail), 'difficult' for ground that costs more (rubble); or null.
- * Hidden things are left out.
+ * Hidden things are left out. A closed wall fills its area only when it is
+ * an obstacle (it has a `name` or `height`, or `blocksSight: false`, as the
+ * converted obstacles do); a bare closed run is a frame round the map or a
+ * room, which blocks crossing its line and not the squares inside (#931).
  */
 function blockerAt(map, cell) {
   const g = mapPaths.geometryOf(map);
@@ -257,6 +260,7 @@ function blockerAt(map, cell) {
   }
   for (const { item, lines } of c.walls) {
     if (!shown(item) || item.blocksMove === false) continue;
+    if (!item.name && item.height === undefined && item.blocksSight !== false) continue;
     const ring = lines.find(
       (l) => l.length >= 4 && isPair(l[0]) && sameCorner(l[0], l[l.length - 1])
     );
