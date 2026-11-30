@@ -15,7 +15,10 @@
   //             just a year, a month or a day (TL1), with a time and "c."
   //             (M-301, D12); `year` the running year. Given as numbers or as
   //             text in the project's form, read and written by its calendar
-  //             (./calendar.js).
+  //             (./calendar.js). Its definition may add `timeline: {
+  //             significance, ends }` (EV5, M-302): the date is on the
+  //             timeline, at that significance (1–5), and `ends` names the
+  //             date field it closes (Died ends Born), so the pair is one bar.
   //   element   an element's id; `options` may name the types it can be
   //   choice    one of `options`, a list of words
   //
@@ -33,7 +36,7 @@
       ? window.Muse.calendar
       : require('./calendar.js');
 
-  var TYPES = ['character', 'faction', 'location', 'object', 'concept'];
+  var TYPES = ['character', 'faction', 'location', 'object', 'concept', 'event', 'epoch'];
   var KINDS = [
     { id: 'text', name: 'Text' },
     { id: 'number', name: 'Number' },
@@ -45,6 +48,7 @@
     return k.id;
   });
   var LIMITS = { perType: 30, label: 60, options: 50, option: 100, text: 10000, key: 40 };
+  var SIGNIFICANCE = { min: 1, max: 5, normal: 3 };
   var KEY = /^[a-z][a-z0-9_]{0,39}$/;
 
   function isPlainObject(value) {
@@ -108,6 +112,33 @@
         return { error: 'The field "' + label + '" has no kind we know.' };
       }
       var clean = { key: key, label: label, kind: def.kind };
+      if (def.kind === 'date' && isPlainObject(def.timeline)) {
+        var significance = Number(
+          def.timeline.significance === undefined || def.timeline.significance === null
+            ? SIGNIFICANCE.normal
+            : def.timeline.significance
+        );
+        if (
+          !isFinite(significance) ||
+          Math.floor(significance) !== significance ||
+          significance < SIGNIFICANCE.min ||
+          significance > SIGNIFICANCE.max
+        ) {
+          return {
+            error:
+              'The field "' +
+              label +
+              '": significance is a whole number from ' +
+              SIGNIFICANCE.min +
+              ' to ' +
+              SIGNIFICANCE.max +
+              '.',
+          };
+        }
+        clean.timeline = { significance: significance, ends: def.timeline.ends || null };
+      } else if (def.timeline !== undefined && def.timeline !== null) {
+        return { error: 'Only a date field can be on the timeline ("' + label + '").' };
+      }
       if (def.kind === 'choice') {
         var options = checkOptions(def.options);
         if (options.error) return { error: 'The field "' + label + '": ' + options.error };
@@ -127,6 +158,41 @@
         });
       }
       out.push(clean);
+    }
+    var ended = {};
+    for (var e = 0; e < out.length; e++) {
+      var closer = out[e];
+      if (!closer.timeline || !closer.timeline.ends) continue;
+      var target = out.filter(function (d) {
+        return d.key === closer.timeline.ends;
+      })[0];
+      if (!target || target === closer) {
+        return { error: 'The field "' + closer.label + '" ends a field that isn’t there.' };
+      }
+      if (!target.timeline) {
+        return {
+          error:
+            'The field "' +
+            closer.label +
+            '" can only end a field that is on the timeline ("' +
+            target.label +
+            '" isn’t).',
+        };
+      }
+      if (target.timeline.ends) {
+        return {
+          error:
+            'The field "' +
+            closer.label +
+            '" can’t end "' +
+            target.label +
+            '", which ends another.',
+        };
+      }
+      if (ended[target.key]) {
+        return { error: 'Two fields end "' + target.label + '"; only one can.' };
+      }
+      ended[target.key] = true;
     }
     return { value: out };
   }
@@ -322,6 +388,8 @@
     checkValue: checkValue,
     checkValues: checkValues,
     clean: clean,
+    sameValue: sameValue,
+    SIGNIFICANCE: SIGNIFICANCE,
     format: format,
     formatDate: formatDate,
   };

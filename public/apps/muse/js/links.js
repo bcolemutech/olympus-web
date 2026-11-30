@@ -1,4 +1,4 @@
-/* global module, window */
+/* global module, window, require */
 (function () {
   'use strict';
 
@@ -11,7 +11,9 @@
   //     description  a few words on it (plain text)
   //     ends         [a, b], for the query "every relationship of X"
   //     createdAt, updatedAt
-  //   The time on the timeline (`when`) comes with M-300.
+  //     when         a date or a range (M-302, EV6): "married in 1201", "allies
+  //                  1190–1210"; the end of a range may be open. Not drawn on the
+  //                  timeline.
   //
   //   @-links        [Name](muse:el/<id>) in a Markdown text, or a class's
   //                  [Name](muse:cl/<id>) (M-201, D5). An element keeps
@@ -24,6 +26,16 @@
   //
   // Checks take raw input and give back { value } or { error }; plans are
   // lists of writes, { op, path, data }, as in ./model.js.
+
+  var calendar =
+    typeof window !== 'undefined' && window.Muse && window.Muse.calendar
+      ? window.Muse.calendar
+      : require('./calendar.js');
+
+  var timeline =
+    typeof window !== 'undefined' && window.Muse && window.Muse.timeline
+      ? window.Muse.timeline
+      : require('./timeline.js');
 
   var LIMITS = { kind: 100, description: 1000, mentions: 1000, query: 200 };
   // The server's time in a plan; ./model.js uses this same object, and the
@@ -43,9 +55,12 @@
 
   // ── Relationships (EL3) ─────────────────────────
 
-  // Checks a relationship's words. `input`: { aToB, bToA?, description? };
-  // a blank `bToA` means the same from both sides ("friend of").
-  function checkKinds(input) {
+  // Checks a relationship's words. `input`: { aToB, bToA?, description?,
+  // when? }; a blank `bToA` means the same from both sides ("friend of"). Its
+  // time (EV6), when given, is a date or a range, as numbers, { from, to } or
+  // text in the project's form (`context.calendar`); an empty one clears it,
+  // and `context.kept` is the time stored now, accepted as it is (CA9).
+  function checkKinds(input, context) {
     var aToB = tidy(input && input.aToB);
     if (!aToB) return { error: 'Say what the first is to the second, like “mother of”.' };
     var bToA = tidy(input && input.bToA) || aToB;
@@ -60,11 +75,23 @@
     if (description.length > LIMITS.description) {
       return { error: 'A description is at most ' + LIMITS.description + ' characters.' };
     }
-    return { value: { aToB: aToB, bToA: bToA, description: description } };
+    var value = { aToB: aToB, bToA: bToA, description: description };
+    if (input && input.when !== undefined) {
+      var when = timeline.checkWhen(
+        (context && context.calendar) || calendar.gregorian(),
+        input.when,
+        'any',
+        context && context.kept
+      );
+      if (when.error) return { error: 'The time: ' + when.error };
+      value.when = when.value;
+    }
+    return { value: value };
   }
 
   // A new relationship from `a` to `b`: `elementType(id)` gives a live
-  // element's type, or null. Gives { value: { a, b, aToB, bToA, description } }.
+  // element's type, or null. Gives { value: { a, b, aToB, bToA, description,
+  // when? } }.
   function checkRelationship(input, context) {
     var elementType = (context && context.elementType) || function () {};
     var a = tidy(input && input.a);
@@ -74,16 +101,19 @@
     if (!elementType(a) || !elementType(b)) {
       return { error: 'Both elements must be in this project, and not retired.' };
     }
-    var kinds = checkKinds(input);
+    var kinds = checkKinds(input, context);
     if (kinds.error) return kinds;
     return {
-      value: {
-        a: a,
-        b: b,
-        aToB: kinds.value.aToB,
-        bToA: kinds.value.bToA,
-        description: kinds.value.description,
-      },
+      value: Object.assign(
+        {
+          a: a,
+          b: b,
+          aToB: kinds.value.aToB,
+          bToA: kinds.value.bToA,
+          description: kinds.value.description,
+        },
+        kinds.value.when ? { when: kinds.value.when } : {}
+      ),
     };
   }
 
@@ -98,6 +128,7 @@
         kind: relationship.aToB,
         back: relationship.bToA,
         description: relationship.description || '',
+        when: relationship.when || null,
       };
     }
     if (relationship.b === id) {
@@ -107,6 +138,7 @@
         kind: relationship.bToA,
         back: relationship.aToB,
         description: relationship.description || '',
+        when: relationship.when || null,
       };
     }
     return null;
@@ -119,39 +151,31 @@
   }
 
   function planRelate(projectId, id, checked) {
-    return [
-      {
-        op: 'set',
-        path: relationshipPath(projectId, id),
-        data: {
-          a: checked.a,
-          b: checked.b,
-          aToB: checked.aToB,
-          bToA: checked.bToA,
-          description: checked.description,
-          ends: [checked.a, checked.b],
-          createdAt: NOW,
-          updatedAt: NOW,
-        },
-      },
-    ];
+    var data = {
+      a: checked.a,
+      b: checked.b,
+      aToB: checked.aToB,
+      bToA: checked.bToA,
+      description: checked.description,
+      ends: [checked.a, checked.b],
+      createdAt: NOW,
+      updatedAt: NOW,
+    };
+    if (checked.when) data.when = checked.when;
+    return [{ op: 'set', path: relationshipPath(projectId, id), data: data }];
   }
 
-  // Words and description only: the ends are fixed. `changes`: { aToB, bToA,
-  // description } (checkKinds' value).
+  // Words, description and time only: the ends are fixed. `changes`: { aToB,
+  // bToA, description, when? } (checkKinds' value); a `when` of null clears it.
   function planRelationshipUpdate(projectId, id, changes) {
-    return [
-      {
-        op: 'update',
-        path: relationshipPath(projectId, id),
-        data: {
-          aToB: changes.aToB,
-          bToA: changes.bToA,
-          description: changes.description,
-          updatedAt: NOW,
-        },
-      },
-    ];
+    var data = {
+      aToB: changes.aToB,
+      bToA: changes.bToA,
+      description: changes.description,
+      updatedAt: NOW,
+    };
+    if (changes.when !== undefined) data.when = changes.when;
+    return [{ op: 'update', path: relationshipPath(projectId, id), data: data }];
   }
 
   function planUnrelate(projectId, id) {

@@ -125,9 +125,15 @@ describe('the owner, through the page’s plans', () => {
   test('makes each type of element with its index line', async () => {
     const ann = db('ann');
     let index = model.readIndex([]);
-    const types = ['character', 'faction', 'location', 'object', 'concept'];
+    const types = ['character', 'faction', 'location', 'object', 'concept', 'event', 'epoch'];
     for (const type of types) {
-      const writes = model.planCreate('p1', `el_${type}`, type, checked(type, { name: type }), index);
+      const writes = model.planCreate(
+        'p1',
+        `el_${type}`,
+        type,
+        checked(type, { name: type }),
+        index
+      );
       await assertSucceeds(commit(ann, writes));
       model.applyToIndex(index, writes);
     }
@@ -139,6 +145,7 @@ describe('the owner, through the page’s plans', () => {
       aliases: [],
       primary: null,
       classes: [],
+      timeline: [],
       shard: '0',
     });
   });
@@ -204,7 +211,9 @@ describe('the owner, through the page’s plans', () => {
       const checked = model.checkPhotos(next);
       return commit(ann, model.planUpdate('p1', now, checked.value));
     };
-    await assertSucceeds(photos(model.addPhotos({ images: [], primary: null }, ['img_a', 'img_b'])));
+    await assertSucceeds(
+      photos(model.addPhotos({ images: [], primary: null }, ['img_a', 'img_b']))
+    );
     let peter = await current(ann, 'p1', 'el_peter');
     expect([peter.images, peter.primary]).toEqual([['img_a', 'img_b'], 'img_a']);
     expect((await readIndex(ann, 'p1')).entries.el_peter.primary).toBe('img_a');
@@ -226,7 +235,11 @@ describe('the owner, through the page’s plans', () => {
     const now = await current(ann, 'p1', 'el_peter');
     const write = (data, entry) =>
       commit(ann, [
-        { op: 'update', path: 'muse_projects/p1/elements/el_peter', data: { ...data, updatedAt: model.NOW } },
+        {
+          op: 'update',
+          path: 'muse_projects/p1/elements/el_peter',
+          data: { ...data, updatedAt: model.NOW },
+        },
         {
           op: 'merge',
           path: 'muse_projects/p1/index/0',
@@ -241,7 +254,9 @@ describe('the owner, through the page’s plans', () => {
       write({ images: Array.from({ length: 201 }, (_, i) => `img_${i}`), primary: null }, {})
     );
     // One of them is fine.
-    await assertSucceeds(write({ images: ['img_a', 'img_b'], primary: 'img_b' }, { primary: 'img_b' }));
+    await assertSucceeds(
+      write({ images: ['img_a', 'img_b'], primary: 'img_b' }, { primary: 'img_b' })
+    );
   });
 
   test('sets the project’s custom fields by type', async () => {
@@ -306,7 +321,9 @@ describe('the element and its line move together', () => {
         { entries: { el_peter: entry }, last },
         { merge: true }
       );
-    await assertFails(line({ type: 'character', name: 'Someone else', aliases: [], primary: null }));
+    await assertFails(
+      line({ type: 'character', name: 'Someone else', aliases: [], primary: null })
+    );
     await assertFails(line({ type: 'faction', name: 'Peter', aliases: [], primary: null }));
     await assertFails(line({ type: 'character', name: 'Peter', aliases: ['Pete'], primary: null }));
     await assertFails(
@@ -353,7 +370,9 @@ describe('the element and its line move together', () => {
     const ref = doc(ann, 'muse_projects', 'p1', 'elements', 'el_peter');
     await assertFails(updateDoc(ref, { type: 'faction', updatedAt: serverTimestamp() }));
     await assertFails(updateDoc(ref, { shard: '1', updatedAt: serverTimestamp() }));
-    await assertFails(updateDoc(ref, { createdAt: serverTimestamp(), updatedAt: serverTimestamp() }));
+    await assertFails(
+      updateDoc(ref, { createdAt: serverTimestamp(), updatedAt: serverTimestamp() })
+    );
     await assertFails(updateDoc(ref, { bio: 'No time' }));
   });
 
@@ -404,7 +423,10 @@ describe('badly shaped elements are refused', () => {
         delete writes[0].data[overrides.type === 'faction' ? 'appearance' : 'residence'];
       }
       // Its line matches it, so only the shape is wrong.
-      writes[1] = { ...writes[1], data: { entries: { el_x: model.entryOf(writes[0].data) }, last: 'el_x' } };
+      writes[1] = {
+        ...writes[1],
+        data: { entries: { el_x: model.entryOf(writes[0].data) }, last: 'el_x' },
+      };
       if (overrides.shard) writes[1].path = writes[1].path.replace(/\/0$/, `/${overrides.shard}`);
       await assertFails(commit(ann, writes));
     });
@@ -417,7 +439,11 @@ describe('badly shaped elements are refused', () => {
     await assertFails(
       updateDoc(ref, {
         fields: {
-          character: Array.from({ length: 31 }, (_, i) => ({ key: `f${i}`, label: 'F', kind: 'text' })),
+          character: Array.from({ length: 31 }, (_, i) => ({
+            key: `f${i}`,
+            label: 'F',
+            kind: 'text',
+          })),
         },
         updatedAt: serverTimestamp(),
       })
@@ -438,7 +464,13 @@ describe('everyone else is refused', () => {
     await assertFails(
       commit(
         bob,
-        model.planCreate('p1', 'el_bob', 'object', checked('object', { name: 'Bob’s' }), model.readIndex([]))
+        model.planCreate(
+          'p1',
+          'el_bob',
+          'object',
+          checked('object', { name: 'Bob’s' }),
+          model.readIndex([])
+        )
       )
     );
     await assertFails(deleteDoc(doc(bob, 'muse_projects', 'p1', 'elements', 'el_peter')));
@@ -454,5 +486,214 @@ describe('everyone else is refused', () => {
   test('a signed-out visitor is refused', async () => {
     const anon = testEnv.unauthenticatedContext().firestore();
     await assertFails(getDoc(doc(anon, 'muse_projects', 'p1', 'elements', 'el_peter')));
+  });
+});
+
+// ── Events and epochs (M-302 / #923) ─────────────
+
+describe('events and epochs', () => {
+  beforeEach(() => seedProject('p1', 'ann'));
+
+  const SIEGE = {
+    name: 'The Siege',
+    when: { year: 1195, month: 3 },
+    significance: 4,
+    lane: 'lwar',
+  };
+  const WAR = { name: 'The War', when: '1190 – ongoing', significance: 5 };
+
+  const made = (type, input, id = 'el_x') =>
+    model.planCreate(
+      'p1',
+      id,
+      type,
+      model.checkElement(type, input, {
+        elementType: (other) => (other === 'el_war' ? 'epoch' : null),
+      }).value,
+      model.readIndex([])
+    );
+
+  // A write of an element and its line, as the page makes it.
+  const withLine = (writes, change) => {
+    Object.assign(writes[0].data, change);
+    writes[1] = {
+      ...writes[1],
+      data: { entries: { el_x: model.entryOf(writes[0].data) }, last: 'el_x' },
+    };
+    return writes;
+  };
+
+  test('are made with a date or range, significance, lane and epoch, and their line', async () => {
+    const ann = db('ann');
+    await assertSucceeds(commit(ann, made('epoch', WAR, 'el_war')));
+    await assertSucceeds(commit(ann, made('event', { ...SIEGE, partOf: 'el_war' }, 'el_siege')));
+    const siege = await current(ann, 'p1', 'el_siege');
+    expect(siege.when).toEqual({ year: 1195, month: 3 });
+    expect(siege.significance).toBe(4);
+    expect(siege.lane).toBe('lwar');
+    const index = await readIndex(ann, 'p1');
+    expect(index.entries.el_siege.timeline).toEqual(siege.timeline);
+    expect(index.entries.el_war.timeline[0].when).toEqual({
+      from: { year: 1190 },
+      to: null,
+    });
+  });
+
+  test('an event without a date is allowed; so is a range for an event, with its end', async () => {
+    const ann = db('ann');
+    await assertSucceeds(commit(ann, made('event', { name: 'Someday' }, 'el_a')));
+    await assertSucceeds(
+      commit(
+        ann,
+        made('event', { name: 'A siege', when: { from: { year: 1 }, to: { year: 2 } } }, 'el_b')
+      )
+    );
+  });
+
+  const bad = {
+    'a date that is text': (w) => withLine(w, { when: '1195' }),
+    'a date with a text year': (w) => withLine(w, { when: { year: '1195' } }),
+    'a day without its month': (w) => withLine(w, { when: { year: 1195, day: 3 } }),
+    'a month of zero': (w) => withLine(w, { when: { year: 1195, month: 0 } }),
+    'a minute without its hour': (w) =>
+      withLine(w, { when: { year: 1195, month: 1, day: 1, minute: 5 } }),
+    'a date with a part it doesn’t know': (w) => withLine(w, { when: { year: 1195, era: 'T.A.' } }),
+    'a range with no end key': (w) => withLine(w, { when: { from: { year: 1 } } }),
+    'an event’s range with an open end': (w) =>
+      withLine(w, { when: { from: { year: 1 }, to: null } }),
+    'a significance of 0': (w) => withLine(w, { significance: 0 }),
+    'a significance of 6': (w) => withLine(w, { significance: 6 }),
+    'a significance that is text': (w) => withLine(w, { significance: 'high' }),
+    'a significance that is not whole': (w) => withLine(w, { significance: 2.5 }),
+    'a lane that is a number': (w) => withLine(w, { lane: 7 }),
+    'a lane that is empty': (w) => withLine(w, { lane: '' }),
+    'a lane id too long': (w) => withLine(w, { lane: 'l'.repeat(41) }),
+    'an epoch that is itself': (w) => withLine(w, { partOf: 'el_x' }),
+    'an epoch that is a number': (w) => withLine(w, { partOf: 3 }),
+  };
+
+  Object.entries(bad).forEach(([name, change]) => {
+    test(`refuses ${name}`, async () => {
+      await assertFails(commit(db('ann'), change(made('event', SIEGE))));
+    });
+  });
+
+  test('refuses an epoch whose date is not a range', async () => {
+    const writes = made('epoch', WAR);
+    await assertFails(commit(db('ann'), withLine(writes, { when: { year: 1190 } })));
+  });
+
+  test('other types have no date, significance, lane or epoch', async () => {
+    for (const change of [
+      { when: { year: 1 } },
+      { significance: 3 },
+      { lane: 'lwar' },
+      { partOf: 'el_war' },
+    ]) {
+      const writes = made('character', { name: 'Peter' });
+      await assertFails(commit(db('ann'), withLine(writes, change)));
+    }
+  });
+
+  test('a line whose timeline disagrees with its element is refused', async () => {
+    const ann = db('ann');
+    const writes = made('event', SIEGE);
+    const entry = model.entryOf(writes[0].data);
+    for (const timeline of [
+      [],
+      [{ ...entry.timeline[0], significance: 1 }],
+      [{ ...entry.timeline[0], when: { year: 1196 } }],
+      [{ ...entry.timeline[0], lane: null }],
+      [entry.timeline[0], entry.timeline[0]],
+    ]) {
+      const wrong = made('event', SIEGE);
+      wrong[1] = {
+        ...wrong[1],
+        data: { entries: { el_x: { ...entry, timeline } }, last: 'el_x' },
+      };
+      await assertFails(commit(ann, wrong));
+    }
+    // And the element’s own timeline must say what its fields say.
+    const lying = made('event', SIEGE);
+    lying[0].data.timeline = [{ ...entry.timeline[0], significance: 1 }];
+    lying[1] = {
+      ...lying[1],
+      data: { entries: { el_x: model.entryOf(lying[0].data) }, last: 'el_x' },
+    };
+    await assertFails(commit(ann, lying));
+    await assertSucceeds(commit(ann, made('event', SIEGE)));
+  });
+
+  test('a timeline of marks is a list of at most 31', async () => {
+    const writes = made('character', { name: 'Peter' });
+    const mark = { key: 'born', when: { year: 1 }, significance: 3, lane: null, partOf: null };
+    await assertFails(
+      commit(db('ann'), withLine(made('character', { name: 'Peter' }), { timeline: 'x' }))
+    );
+    await assertFails(
+      commit(db('ann'), withLine(writes, { timeline: Array.from({ length: 32 }, () => mark) }))
+    );
+    await assertSucceeds(
+      commit(
+        db('ann'),
+        withLine(made('character', { name: 'Peter' }), {
+          timeline: Array.from({ length: 31 }, () => mark),
+        })
+      )
+    );
+  });
+
+  test('a change to an event writes its element and line together, and keeps its type', async () => {
+    const ann = db('ann');
+    await assertSucceeds(commit(ann, made('event', SIEGE)));
+    const now = await current(ann, 'p1', 'el_x');
+    const checkedChange = model.checkElement(
+      'event',
+      { significance: 2, lane: null },
+      { current: now }
+    );
+    await assertSucceeds(commit(ann, model.planUpdate('p1', now, checkedChange.value)));
+    const after = await current(ann, 'p1', 'el_x');
+    expect(after.significance).toBe(2);
+    expect((await readIndex(ann, 'p1')).entries.el_x.timeline[0].significance).toBe(2);
+    await assertFails(
+      updateDoc(doc(ann, 'muse_projects', 'p1', 'elements', 'el_x'), {
+        type: 'epoch',
+        updatedAt: serverTimestamp(),
+      })
+    );
+  });
+
+  test('the project keeps lanes (at most 50) and field definitions for both types', async () => {
+    const ref = doc(db('ann'), 'muse_projects', 'p1');
+    const lanes = (n) =>
+      Array.from({ length: n }, (_, i) => ({ id: `l${i}`, name: `Lane ${i}`, element: null }));
+    await assertSucceeds(updateDoc(ref, { lanes: lanes(50), updatedAt: serverTimestamp() }));
+    await assertFails(updateDoc(ref, { lanes: lanes(51), updatedAt: serverTimestamp() }));
+    await assertFails(updateDoc(ref, { lanes: 'x', updatedAt: serverTimestamp() }));
+    await assertSucceeds(
+      updateDoc(ref, {
+        fields: {
+          event: [{ key: 'toll', label: 'Toll', kind: 'number' }],
+          epoch: [
+            {
+              key: 'born',
+              label: 'Began',
+              kind: 'date',
+              timeline: { significance: 3, ends: null },
+            },
+          ],
+        },
+        updatedAt: serverTimestamp(),
+      })
+    );
+    await assertFails(
+      updateDoc(ref, {
+        fields: {
+          event: Array.from({ length: 31 }, (_, i) => ({ key: `f${i}`, label: 'F', kind: 'text' })),
+        },
+        updatedAt: serverTimestamp(),
+      })
+    );
   });
 });

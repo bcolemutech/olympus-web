@@ -7,22 +7,29 @@
   // change, retire and bring one back with the index kept in step.
   //
   //   muse_projects/{p}/elements/{id}
-  //     type       character, faction, location, object or concept (fixed)
+  //     type       character, faction, location, object, concept, event or epoch
+  //                (fixed)
   //     name, aliases, bio (Markdown), fields (EL2, by key; ./fields.js)
   //     images, primary (M-104)
   //     mentions   the ids its bio and appearance link to ([Name](muse:el/id)),
   //                worked out on every save (M-103, ./links.js)
   //     appearance (Markdown), residence (a location's id): characters only
   //     classes    the ids of its classes, at most 50 (M-201, ./classes.js)
+  //     when, significance, lane, partOf: events and epochs only (M-302, EV1–EV4,
+  //                ./timeline.js): a date or a range, 1–5, a lane's id or null, and
+  //                the epoch it is part of or null
+  //     timeline   what it puts on the timeline (M-302, D13), worked out on every
+  //                save and copied to its index line
   //     shard      the index document that lists it (fixed)
   //     retired    a retired element keeps its page but leaves the index
   //     createdAt, updatedAt
   //
   //   muse_projects/{p}/index/{shard}
-  //     entries    { <id>: { type, name, aliases, primary, classes } }, at most
-  //                SHARD_SIZE; the page loads every shard once, for lists,
+  //     entries    { <id>: { type, name, aliases, primary, classes, timeline } },
+  //                at most SHARD_SIZE; the page loads every shard once, for lists,
   //                search and links; `classes` (M-201, D3) lets a list be
-  //                filtered by a class from the index alone
+  //                filtered by a class from the index alone, and `timeline`
+  //                (M-302, D13) draws the timeline from it
   //     last       the id this write changed: the rules check that entry
   //                against the element written in the same batch, and the
   //                element against its entry, so neither moves alone
@@ -53,7 +60,18 @@
       ? window.Muse.classes
       : require('./classes.js');
 
+  var calendar =
+    typeof window !== 'undefined' && window.Muse && window.Muse.calendar
+      ? window.Muse.calendar
+      : require('./calendar.js');
+
+  var timeline =
+    typeof window !== 'undefined' && window.Muse && window.Muse.timeline
+      ? window.Muse.timeline
+      : require('./timeline.js');
+
   var TYPES = fields.TYPES;
+  var TIMED = ['event', 'epoch']; // the types that have a date of their own (EV1)
   var LIMITS = {
     name: 200,
     aliases: 20,
@@ -79,7 +97,12 @@
       aliases: (element.aliases || []).slice(),
       primary: element.primary === undefined ? null : element.primary,
       classes: (element.classes || []).slice(),
+      timeline: copy(element.timeline || []),
     };
+  }
+
+  function copy(value) {
+    return JSON.parse(JSON.stringify(value));
   }
 
   // A name and its aliases, trimmed; aliases without repeats or the name.
@@ -121,9 +144,10 @@
   }
 
   // Checks what an element of `type` is to hold. `input` may have any of
-  // name, aliases, bio, fields (raw, by key), appearance, residence and
-  // classes; what it leaves out is taken from `context.current` (the element
-  // now), except classes, which are checked only when given.
+  // name, aliases, bio, fields (raw, by key), appearance, residence, classes
+  // and, for an event or epoch, when, significance, lane and partOf; what it
+  // leaves out is taken from `context.current` (the element now), except
+  // classes, which are checked only when given.
   // `context`:
   //   defs              the type's field definitions (the project's)
   //   elementType(id)   the type of a live element, or null
@@ -132,6 +156,9 @@
   //                     classes are given
   //   calendar          the project's calendar (./calendar.js), which reads
   //                     its dates and which a date changed must fit (CA9)
+  //   lanes             the project's lanes, which a lane must be one of
+  //   parentOf(id)      the epoch a live element is part of, or null, to keep
+  //                     an epoch from being part of itself or its own parts
   // Gives back { value } (the element's own fields, cleaned) or { error }.
   function checkElement(type, input, context) {
     context = context || {};
@@ -192,9 +219,57 @@
       if (held.error) return held;
       out.classes = held.value;
     }
+    // An event's or epoch's own date, significance, lane and epoch (M-302).
+    if (TIMED.indexOf(type) !== -1) {
+      var own = checkOwn(type, input, context, current, has);
+      if (own.error) return own;
+      Object.assign(out, own.value);
+    } else if (has('when') || has('significance') || has('lane') || has('partOf')) {
+      return { error: 'Only events and epochs have a date, significance, lane and epoch.' };
+    }
+    // What it puts on the timeline (D13), copied to its index line.
+    out.timeline = timeline.itemsOf(Object.assign({ type: type }, out), context.defs || []);
     // The elements its texts link to (EL6), kept in step with every save.
     out.mentions = links.mentionsOf(out.bio, out.appearance || '');
     return { value: out };
+  }
+
+  // An event's or epoch's when, significance, lane and partOf.
+  function checkOwn(type, input, context, current, has) {
+    var cal = context.calendar || calendar.gregorian();
+    var pick = function (key) {
+      return has(key) ? input[key] : current[key];
+    };
+    var when = timeline.checkWhen(
+      cal,
+      pick('when'),
+      type === 'epoch' ? 'epoch' : 'event',
+      current.when
+    );
+    if (when.error) return { error: 'The date: ' + when.error };
+    var significance = timeline.checkSignificance(pick('significance'));
+    if (significance.error) return significance;
+    var lane = pick('lane');
+    lane = lane === undefined || lane === null ? '' : String(lane).trim();
+    if (lane && lane !== current.lane && context.lanes && !timeline.laneIn(context.lanes, lane)) {
+      return { error: 'That lane isn’t one of the project’s.' };
+    }
+    var partOf = pick('partOf');
+    partOf = partOf === undefined || partOf === null ? '' : String(partOf).trim();
+    if (partOf && partOf !== current.partOf) {
+      var kind = context.elementType ? context.elementType(partOf) : null;
+      if (kind !== 'epoch') return { error: 'An element is part of an epoch in this project.' };
+      var cycle = timeline.checkPartOf(current.id || null, partOf, context.parentOf);
+      if (cycle.error) return cycle;
+    }
+    return {
+      value: {
+        when: when.value,
+        significance: significance.value,
+        lane: lane || null,
+        partOf: partOf || null,
+      },
+    };
   }
 
   // ── Photo libraries (IM1; M-104) ────────────────
@@ -358,6 +433,7 @@
       primary: null,
       mentions: checked.mentions || [],
       classes: checked.classes || [],
+      timeline: checked.timeline || [],
       shard: shard,
       retired: false,
       createdAt: NOW,
@@ -366,6 +442,12 @@
     if (type === 'character') {
       element.appearance = checked.appearance || '';
       element.residence = checked.residence || null;
+    }
+    if (TIMED.indexOf(type) !== -1) {
+      element.when = checked.when || null;
+      element.significance = checked.significance || timeline.SIGNIFICANCE.normal;
+      element.lane = checked.lane || null;
+      element.partOf = checked.partOf || null;
     }
     return [
       { op: 'set', path: projectPath(projectId) + '/elements/' + id, data: element },
@@ -417,6 +499,7 @@
 
   var api = {
     TYPES: TYPES,
+    TIMED: TIMED,
     LIMITS: LIMITS,
     SHARD_SIZE: SHARD_SIZE,
     NOW: NOW,

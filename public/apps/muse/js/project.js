@@ -299,6 +299,7 @@
       return Muse.project.load(id).then(function (found) {
         if (!found) return false;
         Muse.fieldEditor.reset();
+        Muse.lanes.show();
         editHead(false);
         editSummary(false);
         confirmDelete(false);

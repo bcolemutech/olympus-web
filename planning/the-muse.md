@@ -1,6 +1,6 @@
 # The Muse — Design Document v0.1
 
-**Status:** Decided 2026-11-20. Epics M-100 (#888), M-200 (#895), M-300 (#896), M-400 (#897) and M-500 (#898) filed. **M-100 shipped 2026-11-23** (M-101 to M-107, #889–#894 and #906). **M-200 shipped 2026-11-25** (M-201 to M-203, #914–#916). **M-300's details decided 2026-11-25** (§3, "M-300 details"), its sub-issues M-301 to M-304 filed as #922–#925 (§7); M-301 built 2026-11-26. The later epics' sub-issues are filed when each is next.
+**Status:** Decided 2026-11-20. Epics M-100 (#888), M-200 (#895), M-300 (#896), M-400 (#897) and M-500 (#898) filed. **M-100 shipped 2026-11-23** (M-101 to M-107, #889–#894 and #906). **M-200 shipped 2026-11-25** (M-201 to M-203, #914–#916). **M-300's details decided 2026-11-25** (§3, "M-300 details"), its sub-issues M-301 to M-304 filed as #922–#925 (§7); M-301 built 2026-11-26, M-302 built 2026-11-28. The later epics' sub-issues are filed when each is next.
 **Project:** Olympus (`olympus-dfa00`)
 **Phase:** The Muse, its own app and phase (milestone #27), prefix **M-**, label `muse`. From idea #873.
 **Depends on:** the Image Studio (L-700, [`the-image-studio.md`](./the-image-studio.md)), the MCP host (MCP Initiative 1, [`initiative-1-mcp-foundation.md`](./initiative-1-mcp-foundation.md)).
@@ -386,6 +386,22 @@ All under `muse_projects/{projectId}`. Owner only: rules check `resource.data.ow
 - **A new date must fit the calendar; a stored one is kept as it is** (CA9): saving an element unchanged keeps a date that no longer fits, flagged "Doesn’t fit the calendar" where it shows and in the picker, and listed on the Calendar page (which reads the live elements of the types with date fields), and `get_calendar` lists them as `misfits`.
 - **The rules bound the calendar,** as they do `fields`: its keys, its lists' sizes, the hours, minutes and first weekday as whole numbers in range, and the pattern's length; the plans check each part.
 - **The Calendar page** is `#/p/<id>/calendar`, opened from the project's Settings, where a line says how dates are written. Months, weekdays, seasons and eras are rows with ↑ ↓ and Remove (no dragging); the example under "How dates are written" follows the draft as it is typed.
+
+**Decided while building M-302 (2026-11-28):**
+
+- **An element's `timeline` is a list of marks** `{ key, when, significance, lane, partOf }`, worked out by `timeline.js` `itemsOf` (shared with the server, D11) and copied to its index line, at most 31.
+  - An event's or epoch's own mark comes first, with `key` null; it exists only when `when` is set, so an event with no date puts nothing on the timeline.
+  - A date field marked "on the timeline" adds a mark under its own key, with no lane or epoch (M-303 places it in a lane linked to the element, if one is).
+  - A field that ends another makes one bar, `{ from, to }`, under the first's key and at the first's significance, when both are set and the first is not after the second; with only one set, or the pair out of order, each is a point.
+  - A field can end only a marked date field that ends nothing, and no two end the same one (one level, no chains): `fields.js` refuses the rest, and the field editor offers only what is allowed.
+- **`when` is read by its type:** an event's is a date or a range with its end (a siege of six days); an epoch's is a range, its end possibly open, and a lone date given for one is where it starts and still goes; a relationship's is either, and its end may be open. Text with a range word (`–`, `-`, `to`, `until`, with spaces) is a range; "ongoing" ends it open. A new date must fit the calendar, a stored one is kept (CA9), and an event's or epoch's dates that no longer fit are listed with the fields' on the Calendar page and in `get_calendar`; a relationship's are flagged where shown only.
+- **Where dates fall:** a date left out of a part is read at its start or its end as the end needs ("1492" is all of that year), so a range ending in 1492 includes March 1492. `timeline` lists what overlaps a range, an open end overlapping everything after it, in date order, by lane in the project's order, then those in none.
+- **Lanes have ids of their own** (`l` and a few letters), so renaming one keeps its events. The page saves the lanes and then puts each event of a removed lane in none, one at a time; the connector does it in batches. An event whose lane has gone from the project is read as in none either way. The connector's `set_lanes` keeps a lane given with no id by its name.
+- **The rules check what they can:** the shapes of `when`, `significance`, `lane`, `partOf` and the marks' count, that only events and epochs have them, that an event's own mark agrees with them, and that the line equals the element's `timeline`. They can't check that a lane is the project's, that a range runs forward or that an epoch isn't in its own parts; the page and the connector do (`timeline.js`).
+- **A relationship's `when` is stored only when set;** an update writes it (null clears it) only when the form or call gives it.
+- **Marking a date field brings the elements of its type up to date,** by the page (a few at a time, saved as the element is, so each is touched) and the connector (in batches, without a new version or time), rather than waiting for each element's next save; an element's own save always writes its line anew.
+- **An element's page lists its events** from the index alone: those related to it by a relationship, or in a lane linked to it, and an epoch's parts apart, each in date order with its type, date and significance. They open the element's page; the timeline view they would open is M-303's.
+- **Events and epochs are in every list of the five:** custom fields, classifications (CL1), photos (studio kinds `scene` and `other`), the project's sections and the connector's `type`.
 
 ### Later epics (planned; filed when next)
 

@@ -235,11 +235,14 @@ describe('elements', () => {
       aliases: ['The Drowned King'],
       primary: IMG,
       classes: [],
+      timeline: [],
     });
     // Its page, as Claude reads it.
     expect(peter).toMatchObject({
       residence: { id: sea.id, name: 'The Sunken City' },
-      photos: [{ id: IMG, title: 'King Peter', link: `https://example.com/${IMG}.png`, primary: true }],
+      photos: [
+        { id: IMG, title: 'King Peter', link: `https://example.com/${IMG}.png`, primary: true },
+      ],
       fields: [{ key, label: 'Born', kind: 'date', value: { year: 312 }, shown: '312 CE' }],
       mentions: [{ id: sea.id, name: 'The Sunken City' }],
       page: `${CANONICAL}/apps/muse/#/p/${project.id}/e/${peter.id}`,
@@ -315,7 +318,11 @@ describe('elements', () => {
     expect(live.elements.map((e) => e.name)).toEqual(['King Peter']);
     const retired = await call(ann, 'list_elements', { projectId: project.id, retired: true });
     expect(retired.elements.map((e) => e.name)).toEqual(['Marta']);
-    await call(ann, 'retire_element', { projectId: project.id, elementId: marta.id, restore: true });
+    await call(ann, 'retire_element', {
+      projectId: project.id,
+      elementId: marta.id,
+      restore: true,
+    });
     expect((await indexOf(project.id))[marta.id].name).toBe('Marta');
   });
 
@@ -349,7 +356,12 @@ describe('elements', () => {
     });
     expect(done.fields).toEqual([
       { key, label: 'Born in', kind: 'date' },
-      { key: expect.stringMatching(/^temper_/), label: 'Temper', kind: 'choice', options: ['Calm', 'Fiery'] },
+      {
+        key: expect.stringMatching(/^temper_/),
+        label: 'Temper',
+        kind: 'choice',
+        options: ['Calm', 'Fiery'],
+      },
     ]);
     await call(ann, 'update_project', { projectId: project.id, summary: 'A drowned court.' });
     const kept = await versionsOf(project.id, `muse_projects/${project.id}`);
@@ -365,22 +377,23 @@ describe('elements', () => {
   });
 });
 
-describe('the calendar (M-301)', () => {
-  const HARPTOS = {
-    start: 'blank',
-    months: [
-      { name: 'Hammer', short: 'Ham', days: 30 },
-      { name: 'Midwinter', days: 1, outsideWeek: true },
-      { name: 'Alturiak', days: 30 },
-    ],
-    weekdays: ['One', 'Two', 'Three', 'Four', 'Five', 'Six', 'Seven', 'Eight', 'Nine', 'Ten'],
-    eras: [
-      { name: 'Before the Founding', short: 'B.F.', start: -1000, backward: true },
-      { name: 'Third Age', short: 'T.A.', start: 1 },
-    ],
-    format: '{d} {M} {y} {E}',
-  };
+// A calendar like the Forgotten Realms' (M-301).
+const HARPTOS = {
+  start: 'blank',
+  months: [
+    { name: 'Hammer', short: 'Ham', days: 30 },
+    { name: 'Midwinter', days: 1, outsideWeek: true },
+    { name: 'Alturiak', days: 30 },
+  ],
+  weekdays: ['One', 'Two', 'Three', 'Four', 'Five', 'Six', 'Seven', 'Eight', 'Nine', 'Ten'],
+  eras: [
+    { name: 'Before the Founding', short: 'B.F.', start: -1000, backward: true },
+    { name: 'Third Age', short: 'T.A.', start: 1 },
+  ],
+  format: '{d} {M} {y} {E}',
+};
 
+describe('the calendar (M-301)', () => {
   test('a project uses the Gregorian until it has a calendar', async () => {
     const { project } = await court();
     const read = await call(ann, 'get_calendar', { projectId: project.id });
@@ -435,7 +448,11 @@ describe('the calendar (M-301)', () => {
       })
     ).rejects.toThrow('Midwinter has 1 day, not 2.');
     await expect(
-      call(ann, 'update_element', { projectId: project.id, elementId: peter.id, fields: { Born: '3 Hamer 5' } })
+      call(ann, 'update_element', {
+        projectId: project.id,
+        elementId: peter.id,
+        fields: { Born: '3 Hamer 5' },
+      })
     ).rejects.toThrow('not a month or an era');
   });
 
@@ -467,9 +484,444 @@ describe('the calendar (M-301)', () => {
     // Saving it unchanged keeps it; refused: a calendar of the wrong shape.
     await call(ann, 'update_element', { projectId: project.id, elementId: peter.id, bio: 'Old.' });
     await expect(
-      call(ann, 'set_calendar', { projectId: project.id, eras: [{ name: 'Night', start: 1, backward: true }] })
+      call(ann, 'set_calendar', {
+        projectId: project.id,
+        eras: [{ name: 'Night', start: 1, backward: true }],
+      })
     ).rejects.toThrow('must follow');
     await expect(call(ann, 'set_calendar', { projectId: project.id })).rejects.toThrow('Say what');
+  });
+});
+
+describe('events, epochs and the timeline (M-302 / #923)', () => {
+  // A war as an epoch, with two battles as its parts in two lanes, and a
+  // minor skirmish no one will remember.
+  async function war() {
+    const project = await call(ann, 'create_project', { title: 'The Border War' });
+    const made = await call(ann, 'set_lanes', {
+      projectId: project.id,
+      lanes: [{ name: 'North front' }, { name: 'South front' }],
+    });
+    const [north, south] = made.lanes;
+    const epoch = await call(ann, 'create_element', {
+      projectId: project.id,
+      type: 'epoch',
+      name: 'The Border War',
+      when: '1190 – 1210',
+      significance: 5,
+    });
+    const ford = await call(ann, 'create_element', {
+      projectId: project.id,
+      type: 'event',
+      name: 'Battle of the Ford',
+      when: '1195',
+      significance: 4,
+      lane: north.id,
+      partOf: 'The Border War',
+    });
+    const mill = await call(ann, 'create_element', {
+      projectId: project.id,
+      type: 'event',
+      name: 'Skirmish at the Mill',
+      when: '1197',
+      significance: 1,
+      lane: 'South front',
+      partOf: epoch.id,
+    });
+    return { project, north, south, epoch, ford, mill };
+  }
+
+  const idOf = (made) => made.id;
+  const stored = async (project, id) => await doc(`muse_projects/${project.id}/elements/${id}`);
+  const lineOf = async (project, id) => (await indexOf(project.id))[id];
+
+  test('a war with two battles in two lanes; timeline lists the war and the major battle at significance 4', async () => {
+    const { project, north, epoch, ford, mill } = await war();
+    const warId = idOf(epoch);
+
+    // Each is stored with its date, significance, lane and epoch, and its line agrees.
+    const fordDoc = await stored(project, idOf(ford));
+    expect(fordDoc).toMatchObject({
+      type: 'event',
+      when: { year: 1195 },
+      significance: 4,
+      lane: north.id,
+      partOf: warId,
+    });
+    expect((await lineOf(project, idOf(ford))).timeline).toEqual(fordDoc.timeline);
+    expect((await lineOf(project, warId)).timeline[0]).toMatchObject({
+      key: null,
+      when: { from: { year: 1190 }, to: { year: 1210 } },
+      significance: 5,
+    });
+
+    // At significance 4 only the war and the Ford, by lane (the war in none).
+    const high = await call(ann, 'timeline', { projectId: project.id, significance: 4 });
+    const names = high.lanes.flatMap((l) => l.items.map((i) => i.element.name));
+    expect(names.sort()).toEqual(['Battle of the Ford', 'The Border War']);
+    expect(high.lanes.map((l) => (l.lane ? l.lane.name : null))).toEqual(['North front', null]);
+    expect(high.lanes[0].items[0]).toMatchObject({
+      element: { name: 'Battle of the Ford', type: 'event' },
+      significance: 4,
+      partOf: { name: 'The Border War' },
+    });
+    expect(high.lanes[0].items[0].when).toContain('1195');
+
+    // Everything, in order; the mill is there at the bottom of the scale.
+    const all = await call(ann, 'timeline', { projectId: project.id });
+    expect(all.count).toBe(3);
+    expect(all.lanes.flatMap((l) => l.items.map((i) => i.element.name))).toContain(
+      'Skirmish at the Mill'
+    );
+    void mill;
+
+    // A range: 1196 on has the war (it runs to 1210) and the mill, not the Ford.
+    const later = await call(ann, 'timeline', { projectId: project.id, from: '1196' });
+    expect(later.lanes.flatMap((l) => l.items.map((i) => i.element.name)).sort()).toEqual([
+      'Skirmish at the Mill',
+      'The Border War',
+    ]);
+    // Only one lane.
+    const only = await call(ann, 'timeline', { projectId: project.id, lane: 'South front' });
+    expect(only.lanes).toHaveLength(1);
+    expect(only.lanes[0].items.map((i) => i.element.name)).toEqual(['Skirmish at the Mill']);
+  });
+
+  test('the epoch lists its parts; a lane’s element lists its events; a relationship’s time shows on both', async () => {
+    const { project, north, epoch, ford } = await war();
+    const warId = idOf(epoch);
+    const peter = await call(ann, 'create_element', {
+      projectId: project.id,
+      type: 'character',
+      name: 'Peter',
+    });
+    const marta = await call(ann, 'create_element', {
+      projectId: project.id,
+      type: 'character',
+      name: 'Marta',
+    });
+    // Peter fought at the Ford (a relationship), and has a lane of his own.
+    await call(ann, 'set_relationship', {
+      projectId: project.id,
+      a: idOf(peter),
+      b: idOf(ford),
+      aToB: 'fought at',
+      bToA: 'was fought by',
+    });
+    await call(ann, 'set_lanes', {
+      projectId: project.id,
+      lanes: [{ id: north.id, name: 'North front', element: idOf(marta) }, { name: 'South front' }],
+    });
+
+    const epochPage = await call(ann, 'get_element', { projectId: project.id, elementId: warId });
+    expect(epochPage.parts.map((p) => p.name)).toEqual([
+      'Battle of the Ford',
+      'Skirmish at the Mill',
+    ]);
+    expect(epochPage.when.shown).toContain('1190');
+    expect(epochPage.significance).toBe(5);
+
+    const peterPage = await call(ann, 'get_element', {
+      projectId: project.id,
+      elementId: idOf(peter),
+    });
+    expect(peterPage.events.map((e) => [e.name, e.via])).toEqual([
+      ['Battle of the Ford', ['related']],
+    ]);
+    // Marta has none related, but the North front is linked to her.
+    const martaPage = await call(ann, 'get_element', {
+      projectId: project.id,
+      elementId: idOf(marta),
+    });
+    expect(martaPage.events.map((e) => [e.name, e.via[0]])).toEqual([
+      ['Battle of the Ford', 'in its lane “North front”'],
+    ]);
+
+    // A relationship with a range, shown from both sides, then cleared.
+    const rel = (
+      await call(ann, 'set_relationship', {
+        projectId: project.id,
+        a: idOf(peter),
+        b: idOf(marta),
+        aToB: 'ally of',
+        when: '1190 – 1210',
+      })
+    ).relationship;
+    expect(rel.at).toEqual({ from: { year: 1190 }, to: { year: 1210 } });
+    for (const [mine, theirs] of [
+      [idOf(peter), 'Marta'],
+      [idOf(marta), 'Peter'],
+    ]) {
+      const page = await call(ann, 'get_element', { projectId: project.id, elementId: mine });
+      const row = page.relationships.find((r) => r.other.name === theirs);
+      expect(row.when).toContain('1190');
+      expect(row.at.to).toEqual({ year: 1210 });
+    }
+    await call(ann, 'set_relationship', {
+      projectId: project.id,
+      relationshipId: rel.id,
+      when: { from: { year: 1190 }, to: null },
+    });
+    const open = (
+      await call(ann, 'list_relationships', { projectId: project.id, elementId: idOf(marta) })
+    ).relationships.find((r) => r.other.name === 'Peter');
+    expect(open.when).toMatch(/ongoing/);
+    await call(ann, 'set_relationship', {
+      projectId: project.id,
+      relationshipId: rel.id,
+      when: null,
+    });
+    const cleared = (
+      await call(ann, 'list_relationships', { projectId: project.id, elementId: idOf(marta) })
+    ).relationships.find((r) => r.other.name === 'Peter');
+    expect(cleared).not.toHaveProperty('when');
+  });
+
+  test('a lane removed leaves its events in none, and a lane can be named instead of its id', async () => {
+    const { project, north, south, ford } = await war();
+    const kept = await call(ann, 'set_lanes', {
+      projectId: project.id,
+      lanes: [{ name: 'south front' }],
+    });
+    expect(kept.removed).toBe(1);
+    expect(kept.eventsLeftInNone).toBe(1);
+    expect(kept.lanes).toHaveLength(1);
+    // Named, not given by id: it is the same lane (its id kept), renamed as written.
+    expect(kept.lanes[0]).toMatchObject({ id: south.id, name: 'south front' });
+    expect((await stored(project, idOf(ford))).lane).toBeNull();
+    expect((await lineOf(project, idOf(ford))).timeline[0].lane).toBeNull();
+    expect(
+      (await call(ann, 'get_project', { projectId: project.id })).lanes.map((l) => l.id)
+    ).not.toContain(north.id);
+    // A lane that isn't there is refused.
+    await expect(
+      call(ann, 'update_element', {
+        projectId: project.id,
+        elementId: idOf(ford),
+        lane: 'North front',
+      })
+    ).rejects.toThrow(/No lane "North front"/);
+    // A version of the project was kept before the lanes changed.
+    const versions = await db.collection(`muse_projects/${project.id}/versions`).get();
+    expect(versions.docs.length).toBeGreaterThanOrEqual(1);
+  });
+
+  test('refusals: an epoch in itself or its own part, an open event, an event as an epoch, a bad significance', async () => {
+    const { project, epoch, ford } = await war();
+    const sub = await call(ann, 'create_element', {
+      projectId: project.id,
+      type: 'epoch',
+      name: 'The Winter Campaign',
+      when: '1200 – 1201',
+      partOf: idOf(epoch),
+    });
+    await expect(
+      call(ann, 'update_element', {
+        projectId: project.id,
+        elementId: idOf(epoch),
+        partOf: idOf(epoch),
+      })
+    ).rejects.toThrow(/itself/);
+    await expect(
+      call(ann, 'update_element', {
+        projectId: project.id,
+        elementId: idOf(epoch),
+        partOf: idOf(sub),
+      })
+    ).rejects.toThrow(/own parts/);
+    await expect(
+      call(ann, 'create_element', {
+        projectId: project.id,
+        type: 'event',
+        name: 'A siege',
+        when: { from: { year: 1190 }, to: null },
+      })
+    ).rejects.toThrow(/last date/);
+    await expect(
+      call(ann, 'update_element', {
+        projectId: project.id,
+        elementId: idOf(ford),
+        partOf: idOf(ford),
+      })
+    ).rejects.toThrow(/epoch/);
+    await expect(
+      call(ann, 'create_element', {
+        projectId: project.id,
+        type: 'event',
+        name: 'X',
+        significance: 9,
+      })
+    ).rejects.toThrow();
+    await expect(
+      call(ann, 'create_element', {
+        projectId: project.id,
+        type: 'character',
+        name: 'X',
+        when: '1200',
+      })
+    ).rejects.toThrow(/Only events and epochs/);
+    await expect(
+      call(ann, 'create_element', {
+        projectId: project.id,
+        type: 'event',
+        name: 'X',
+        when: '31 February 1200',
+      })
+    ).rejects.toThrow(/February/);
+    // A change keeps a version of the event first, and the new date is read back.
+    const done = await call(ann, 'update_element', {
+      projectId: project.id,
+      elementId: idOf(ford),
+      when: '3 March 1195',
+      significance: 5,
+    });
+    expect(done.version.id).toBeTruthy();
+    expect(done.element.when.value).toEqual({ year: 1195, month: 3, day: 3 });
+    expect(done.element.significance).toBe(5);
+    expect((await lineOf(project, idOf(ford))).timeline[0].significance).toBe(5);
+  });
+
+  test('a date field on the timeline, and one that ends it, make a life one bar; existing characters follow', async () => {
+    const project = await call(ann, 'create_project', { title: 'Lives' });
+    const first = await call(ann, 'set_fields', {
+      projectId: project.id,
+      type: 'character',
+      fields: [
+        { label: 'Born', kind: 'date' },
+        { label: 'Died', kind: 'date' },
+      ],
+    });
+    const peter = await call(ann, 'create_element', {
+      projectId: project.id,
+      type: 'character',
+      name: 'Peter',
+      fields: { Born: '1 March 1200', Died: '5 May 1250' },
+    });
+    // Nothing is marked yet.
+    expect((await lineOf(project, idOf(peter))).timeline).toEqual([]);
+    expect((await call(ann, 'timeline', { projectId: project.id })).count).toBe(0);
+
+    const marked = await call(ann, 'set_fields', {
+      projectId: project.id,
+      type: 'character',
+      fields: [
+        { key: first.fields[0].key, label: 'Born', kind: 'date', timeline: { significance: 2 } },
+        {
+          key: first.fields[1].key,
+          label: 'Died',
+          kind: 'date',
+          timeline: { significance: 2, ends: 'Born' },
+        },
+      ],
+    });
+    expect(marked.fields[1].timeline).toEqual({ significance: 2, ends: first.fields[0].key });
+    expect(marked.timelinesUpdated).toBe(1);
+
+    const line = (await lineOf(project, idOf(peter))).timeline;
+    expect(line).toHaveLength(1);
+    expect(line[0]).toMatchObject({ key: first.fields[0].key, significance: 2 });
+    expect(line[0].when.from).toEqual({ year: 1200, month: 3, day: 1 });
+    expect(line[0].when.to).toEqual({ year: 1250, month: 5, day: 5 });
+
+    const view = await call(ann, 'timeline', { projectId: project.id });
+    expect(view.lanes[0].items).toEqual([
+      expect.objectContaining({ field: 'Born', significance: 2 }),
+    ]);
+    expect(view.lanes[0].items[0].when).toContain('–');
+    const page = await call(ann, 'get_element', { projectId: project.id, elementId: idOf(peter) });
+    expect(page.onTheTimeline).toHaveLength(1);
+
+    // A field can't end one that isn't on the timeline, or itself.
+    await expect(
+      call(ann, 'set_fields', {
+        projectId: project.id,
+        type: 'character',
+        fields: [
+          { key: first.fields[0].key, label: 'Born', kind: 'date' },
+          { key: first.fields[1].key, label: 'Died', kind: 'date', timeline: { ends: 'Born' } },
+        ],
+      })
+    ).rejects.toThrow(/on the timeline/);
+    // A birth alone is a point; unmarking takes it off.
+    await call(ann, 'set_fields', {
+      projectId: project.id,
+      type: 'character',
+      fields: [
+        { key: first.fields[0].key, label: 'Born', kind: 'date' },
+        { key: first.fields[1].key, label: 'Died', kind: 'date' },
+      ],
+    });
+    expect((await lineOf(project, idOf(peter))).timeline).toEqual([]);
+  });
+
+  test('an event’s date that no longer fits the calendar is kept, flagged and listed (CA9)', async () => {
+    const project = await call(ann, 'create_project', { title: 'Shifting' });
+    await call(ann, 'set_calendar', { projectId: project.id, ...HARPTOS });
+    const siege = await call(ann, 'create_element', {
+      projectId: project.id,
+      type: 'event',
+      name: 'The Siege',
+      when: '30 Alturiak 1492 T.A.',
+    });
+    const months = HARPTOS.months.map((m) => (m.name === 'Alturiak' ? { ...m, days: 28 } : m));
+    const set = await call(ann, 'set_calendar', { projectId: project.id, months });
+    expect(set.misfits).toEqual([
+      {
+        element: { id: siege.id, name: 'The Siege', type: 'event' },
+        field: 'When',
+        value: { year: 1492, month: 3, day: 30 },
+        shown: '30 Alturiak 1492 T.A.',
+        why: 'Alturiak has 28 days, not 30.',
+      },
+    ]);
+    const read = await call(ann, 'get_element', { projectId: project.id, elementId: siege.id });
+    expect(read.misfit).toBe('Alturiak has 28 days, not 30.');
+    // Saved unchanged it is kept; a new date that doesn't fit is refused.
+    const kept = await call(ann, 'update_element', {
+      projectId: project.id,
+      elementId: siege.id,
+      significance: 4,
+    });
+    expect(kept.element.when.value).toEqual({ year: 1492, month: 3, day: 30 });
+    await expect(
+      call(ann, 'update_element', {
+        projectId: project.id,
+        elementId: siege.id,
+        when: '29 Alturiak 1492 T.A.',
+      })
+    ).rejects.toThrow(/28 days/);
+  });
+
+  test('events and epochs take custom fields and classes like the other types; get_project counts them', async () => {
+    const project = await call(ann, 'create_project', { title: 'Typed' });
+    await call(ann, 'set_fields', {
+      projectId: project.id,
+      type: 'event',
+      fields: [{ label: 'Toll', kind: 'number' }],
+    });
+    await call(ann, 'create_classification', {
+      projectId: project.id,
+      type: 'event',
+      name: 'Kinds of event',
+    });
+    const battle = await call(ann, 'create_class', {
+      projectId: project.id,
+      classificationId: 'Kinds of event',
+      name: 'Battle',
+    });
+    const siege = await call(ann, 'create_element', {
+      projectId: project.id,
+      type: 'event',
+      name: 'Siege of the Brass City',
+      fields: { Toll: 120 },
+      classes: [battle.id],
+    });
+    expect(siege.fields[0]).toMatchObject({ label: 'Toll', value: 120 });
+    expect(siege.classes).toHaveLength(1);
+    const counts = (await call(ann, 'get_project', { projectId: project.id })).counts;
+    expect(counts).toMatchObject({ event: 1, epoch: 0, character: 0 });
+    const listed = await call(ann, 'list_elements', { projectId: project.id, type: 'event' });
+    expect(listed.elements.map((e) => e.name)).toEqual(['Siege of the Brass City']);
   });
 });
 
@@ -488,7 +940,9 @@ describe('lookups', () => {
     expect(marks.map(([s, e]) => text.slice(s, e))).toEqual(['sailors', 'Éstuary']);
     // "bells" is in the city's bio only; a phrase must be found whole.
     expect(
-      (await call(ann, 'search', { projectId: project.id, query: 'bells' })).results.map((r) => r.name)
+      (await call(ann, 'search', { projectId: project.id, query: 'bells' })).results.map(
+        (r) => r.name
+      )
     ).toEqual(['The Sunken City']);
     expect(
       (await call(ann, 'search', { projectId: project.id, query: '"bells estuary"' })).results
@@ -523,7 +977,9 @@ describe('lookups', () => {
   test('find_elements matches names and aliases as the page does', async () => {
     const { project } = await court();
     const found = await call(ann, 'find_elements', { projectId: project.id, query: 'widow' });
-    expect(found.elements).toEqual([expect.objectContaining({ name: 'Marta', matched: 'The Widow' })]);
+    expect(found.elements).toEqual([
+      expect.objectContaining({ name: 'Marta', matched: 'The Widow' }),
+    ]);
   });
 
   test('the page’s search box gets the same answers from museSearch', async () => {
@@ -568,9 +1024,9 @@ describe('the studio’s tools', () => {
     const generate = tools.find((t) => t.name === 'studio_generate');
     expect(Object.keys(generate.inputSchema.properties)).not.toContain('from');
     expect(Object.keys(generate.inputSchema.properties)).toContain('element');
-    expect(Object.keys(tools.find((t) => t.name === 'studio_find').inputSchema.properties)).not.toContain(
-      'worldId'
-    );
+    expect(
+      Object.keys(tools.find((t) => t.name === 'studio_find').inputSchema.properties)
+    ).not.toContain('worldId');
 
     const { project, peter } = await court();
     const done = await call(ann, 'studio_generate', {
@@ -609,7 +1065,11 @@ describe('access', () => {
         jsonrpc: '2.0',
         id: 1,
         method: 'initialize',
-        params: { protocolVersion: '2025-03-26', capabilities: {}, clientInfo: { name: 't', version: '0' } },
+        params: {
+          protocolVersion: '2025-03-26',
+          capabilities: {},
+          clientInfo: { name: 't', version: '0' },
+        },
       }),
     });
     expect(res.status).toBe(403);
@@ -627,6 +1087,8 @@ describe('access', () => {
     ]) {
       await expect(call(bob, name, args)).rejects.toThrow('Project not found.');
     }
-    expect((await doc(`muse_projects/${project.id}/elements/${peter.id}`)).bio).toContain('Old Brass');
+    expect((await doc(`muse_projects/${project.id}/elements/${peter.id}`)).bio).toContain(
+      'Old Brass'
+    );
   });
 });

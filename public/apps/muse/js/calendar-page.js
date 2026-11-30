@@ -329,9 +329,13 @@
     var dated = Muse.TYPES.map(function (t) {
       return t.id;
     }).filter(function (type) {
-      return ((p.fields && p.fields[type]) || []).some(function (def) {
-        return def.kind === 'date';
-      });
+      return (
+        type === 'event' ||
+        type === 'epoch' ||
+        ((p.fields && p.fields[type]) || []).some(function (def) {
+          return def.kind === 'date';
+        })
+      );
     });
     var list = Muse.$('muse-cal-misfit-list');
     if (!dated.length) {
@@ -350,12 +354,22 @@
         var elements = snap.docs
           .map(function (doc) {
             var data = doc.data();
-            return { id: doc.id, type: data.type, name: data.name, fields: data.fields || {} };
+            return {
+              id: doc.id,
+              type: data.type,
+              name: data.name,
+              fields: data.fields || {},
+              when: data.when || null,
+            };
           })
           .filter(function (el) {
             return dated.indexOf(el.type) !== -1;
           });
-        var found = CAL.misfits(cal, p.fields, elements);
+        var found = CAL.misfits(cal, p.fields, elements)
+          .concat(Muse.timeline.whenMisfits(cal, elements))
+          .sort(function (a, b) {
+            return String(a.name).localeCompare(String(b.name)) || a.label.localeCompare(b.label);
+          });
         list.textContent = '';
         found.forEach(function (m) {
           var li = Muse.el('li', 'muse-cal-misfit');

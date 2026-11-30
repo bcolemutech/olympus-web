@@ -52,6 +52,29 @@
     list.appendChild(row);
   }
 
+  // An event's or epoch's own date, significance, lane and epoch (M-302).
+  function drawTimed(list) {
+    var e = element();
+    var cal = Muse.calendar.of(state.project);
+    if (e.when) fact(list, 'When', Muse.datePicker.shownWhen(cal, e.when), 'when');
+    fact(list, 'Significance', significanceText(e.significance), 'significance');
+    if (e.lane) {
+      var lane = Muse.timeline.laneIn(state.project.lanes, e.lane);
+      fact(
+        list,
+        'Lane',
+        lane ? lane.name : Muse.el('span', 'muse-gone', 'A lane that is gone'),
+        'lane'
+      );
+    }
+    if (e.partOf) fact(list, 'Part of', elementLink(e.partOf), 'partOf');
+  }
+
+  var SIGNIFICANCE_WORDS = ['Minor', 'Small', 'Ordinary', 'Major', 'Defining'];
+  function significanceText(n) {
+    return n + ' of 5 (' + (SIGNIFICANCE_WORDS[n - 1] || '') + ')';
+  }
+
   function drawFacts() {
     var e = element();
     var list = Muse.$('muse-e-facts');
@@ -59,6 +82,7 @@
     if (e.type === 'character' && e.residence) {
       fact(list, 'Residence', elementLink(e.residence), 'residence');
     }
+    if (e.type === 'event' || e.type === 'epoch') drawTimed(list);
     Muse.elements.defsFor(e.type).forEach(function (def) {
       var value = e.fields[def.key];
       if (value === undefined || value === null || value === '') return;
@@ -373,6 +397,106 @@
       });
   }
 
+  // The pickers for an event's or epoch's dates (M-302): an event has a date
+  // and may end it (a short range); an epoch starts, and ends or goes on.
+  var whenPickers = null;
+  var laneSelect = null;
+  var partSelect = null;
+
+  function buildTimed(body) {
+    var e = element();
+    var cal = Muse.calendar.of(state.project);
+    var span = e.when && Muse.timeline.isRange(e.when) ? e.when : null;
+    var group = Muse.el('fieldset', 'muse-e-fields muse-e-when');
+    group.appendChild(Muse.el('legend', 'muse-subheading', 'When'));
+    var epoch = e.type === 'epoch';
+    group.appendChild(Muse.el('span', 'muse-label', epoch ? 'Starts' : 'Date'));
+    var from = Muse.datePicker.make({
+      label: epoch ? 'Starts' : 'Date',
+      value: span ? span.from : e.when,
+      calendar: cal,
+    });
+    group.appendChild(from.node);
+    group.appendChild(
+      Muse.el('span', 'muse-label', epoch ? 'Ends (blank: still going)' : 'Ends (blank: one day)')
+    );
+    var to = Muse.datePicker.make({
+      label: 'Ends',
+      value: span ? span.to : null,
+      calendar: cal,
+    });
+    group.appendChild(to.node);
+    whenPickers = { from: from, to: to };
+    body.appendChild(group);
+
+    var significance = Muse.el('select', 'muse-input muse-select');
+    for (var n = 1; n <= 5; n++) {
+      var option = Muse.el('option', '', significanceText(n));
+      option.value = String(n);
+      significance.appendChild(option);
+    }
+    significance.value = String(e.significance || 3);
+    labelled(body, 'Significance', significance, 'muse-e-significance');
+
+    laneSelect = Muse.el('select', 'muse-input muse-select');
+    var none = Muse.el('option', '', '— No lane —');
+    none.value = '';
+    laneSelect.appendChild(none);
+    (state.project.lanes || []).forEach(function (lane) {
+      var o = Muse.el('option', '', lane.name);
+      o.value = lane.id;
+      laneSelect.appendChild(o);
+    });
+    if (e.lane && !Muse.timeline.laneIn(state.project.lanes, e.lane)) {
+      var gone = Muse.el('option', '', 'A lane that is gone');
+      gone.value = e.lane;
+      laneSelect.appendChild(gone);
+    }
+    laneSelect.value = e.lane || '';
+    labelled(body, 'Lane', laneSelect, 'muse-e-lane');
+
+    // Part of an epoch: not itself, nor one of its own parts (EV3).
+    partSelect = Muse.el('select', 'muse-input muse-select');
+    var noPart = Muse.el('option', '', '— Not part of an epoch —');
+    noPart.value = '';
+    partSelect.appendChild(noPart);
+    Muse.elements.listOf('epoch').forEach(function (entry) {
+      if (withinOwnParts(entry.id)) return;
+      var o = Muse.el('option', '', entry.name);
+      o.value = entry.id;
+      partSelect.appendChild(o);
+    });
+    if (e.partOf && !Muse.elements.nameOf(e.partOf)) {
+      var retired = Muse.el('option', '', 'A retired element');
+      retired.value = e.partOf;
+      partSelect.appendChild(retired);
+    }
+    partSelect.value = e.partOf || '';
+    labelled(body, 'Part of', partSelect, 'muse-e-partof');
+  }
+
+  // Whether `id` is this element or sits under it, through its parts.
+  function withinOwnParts(id) {
+    var own = element().id;
+    var seen = {};
+    for (var at = id; at && !seen[at]; at = Muse.elements.parentOf(at)) {
+      if (at === own) return true;
+      seen[at] = true;
+    }
+    return false;
+  }
+
+  // What the form's pickers hold, as an event's or epoch's `when`.
+  function readWhen() {
+    var e = element();
+    var from = whenPickers.from.read();
+    var to = whenPickers.to.read();
+    if (!from && !to) return null;
+    if (!from) throw new Error('Pick when it ' + (e.type === 'epoch' ? 'starts' : 'happens') + '.');
+    if (e.type === 'epoch') return { from: from, to: to };
+    return to ? { from: from, to: to } : from;
+  }
+
   function buildForm() {
     var e = element();
     var body = Muse.$('muse-e-form-body');
@@ -390,6 +514,7 @@
     if (e.type === 'character') {
       labelled(body, 'Residence', elementSelect(['location'], e.residence), 'muse-e-residence');
     }
+    if (e.type === 'event' || e.type === 'epoch') buildTimed(body);
 
     var defs = Muse.elements.defsFor(e.type);
     if (defs.length) {
@@ -434,6 +559,12 @@
       input.appearance = Muse.$('muse-e-appearance-input').value;
       input.residence = Muse.$('muse-e-residence').value || null;
     }
+    if (e.type === 'event' || e.type === 'epoch') {
+      input.when = readWhen();
+      input.significance = Muse.$('muse-e-significance').value;
+      input.lane = laneSelect.value || null;
+      input.partOf = partSelect.value || null;
+    }
     if (Muse.$('muse-e-classes-input')) input.classes = picked.slice();
     return input;
   }
@@ -456,6 +587,7 @@
     return Muse.elements.get(state.project.id, e.id).then(function (fresh) {
       if (fresh) state.element = fresh;
       draw();
+      return Muse.elementEvents.show();
     });
   }
 
@@ -464,8 +596,16 @@
     var button = Muse.$('muse-e-save');
     button.disabled = true;
     Muse.say(Muse.$('muse-e-form-error'), '');
+    var input;
+    try {
+      input = readForm();
+    } catch (err) {
+      Muse.say(Muse.$('muse-e-form-error'), err.message);
+      button.disabled = false;
+      return;
+    }
     Muse.elements
-      .update(state.project.id, element(), readForm())
+      .update(state.project.id, element(), input)
       .then(reload)
       .then(function () {
         edit(false);
@@ -544,7 +684,7 @@
           // Its relationships, and the elements that link to it.
           // Its schematics and where it is marked (M-202).
           return Promise.all([
-            Muse.relationships.show(),
+            Muse.relationships.show().then(Muse.elementEvents.show),
             Muse.mentioned.show(),
             Muse.schematicPage.show(opts),
           ]).then(function () {

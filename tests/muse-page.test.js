@@ -644,6 +644,8 @@ describe('the home page', () => {
       'Locations 0',
       'Objects 0',
       'Concepts 0',
+      'Events 0',
+      'Epochs 0',
     ]);
     // Back home, it is listed first.
     await page.click('.muse-back');
@@ -871,6 +873,7 @@ describe('elements (M-102)', () => {
       aliases: ['Peter', 'The Drowned King'],
       primary: null,
       classes: [],
+      timeline: [],
     });
     await expect(page.evaluate(() => window.__batches)).resolves.toBe(2);
 
@@ -1526,59 +1529,64 @@ describe('photo libraries (M-104)', () => {
     expect((await peter(page)).primary).toBe('img_old');
   });
 
-  each('photos open for looking at: a tap shows one large, and Edit photos shows the rest', async (page) => {
-    await openPeter(page);
-    await page.evaluate(() => {
-      const path = 'muse_projects/p_court/elements/el_peter';
-      window.__store.set('studio_images/img_two', {
-        ...window.__store.get('studio_images/img_old'),
-        id: 'img_two',
-        title: 'Peter at court',
+  each(
+    'photos open for looking at: a tap shows one large, and Edit photos shows the rest',
+    async (page) => {
+      await openPeter(page);
+      await page.evaluate(() => {
+        const path = 'muse_projects/p_court/elements/el_peter';
+        window.__store.set('studio_images/img_two', {
+          ...window.__store.get('studio_images/img_old'),
+          id: 'img_two',
+          title: 'Peter at court',
+        });
+        window.__store.set(path, {
+          ...window.__store.get(path),
+          images: ['img_old', 'img_two'],
+          primary: 'img_old',
+        });
+        window.location.hash = '#/p/p_court/t/character';
       });
-      window.__store.set(path, {
-        ...window.__store.get(path),
-        images: ['img_old', 'img_two'],
-        primary: 'img_old',
-      });
-      window.location.hash = '#/p/p_court/t/character';
-    });
-    await page.waitForSelector('#muse-type:not(.hidden)');
-    await page.evaluate(() => (window.location.hash = '#/p/p_court/e/el_peter'));
-    await settled(page, 2);
-    const visible = (selector) => page.locator(selector).isVisible();
-    // No buttons on the photos, and nothing to add with.
-    await expect(page.locator('.muse-photo-btn').count()).resolves.toBe(0);
-    await expect(visible('#muse-e-photos-add')).resolves.toBe(false);
-    await expect(page.locator('#muse-e-photos-edit').textContent()).resolves.toMatch(/Edit photos/);
-    // A tap shows the second large; the primary stays the first.
-    const large = () => page.locator('#muse-e-photo-main img').getAttribute('alt');
-    await page.waitForSelector('#muse-e-photo-main img');
-    const primaryTitle = await large();
-    await page.click('.muse-photo[data-id="img_two"] .muse-photo-view');
-    await page.waitForFunction(
-      () => document.querySelector('#muse-e-photo-main img')?.alt === 'Peter at court'
-    );
-    await expect(
-      page.locator('.muse-photo[data-id="img_two"]').getAttribute('class')
-    ).resolves.toMatch(/muse-photo-viewing/);
-    expect((await peter(page)).primary).toBe('img_old');
-    // Editing shows the buttons and adding, and the primary large again.
-    await page.click('#muse-e-photos-edit');
-    await expect(visible('#muse-e-photos-add')).resolves.toBe(true);
-    await expect(visible(tile('img_two', 'make-primary'))).resolves.toBe(true);
-    await expect(visible(tile('img_old', 'remove'))).resolves.toBe(true);
-    await expect(large()).resolves.toBe(primaryTitle);
-    await page.click('#muse-e-photos-edit');
-    await expect(page.locator('.muse-photo-btn').count()).resolves.toBe(0);
-    await expect(visible('#muse-e-photos-add')).resolves.toBe(false);
-    // With one photo, reading shows it alone, without the strip.
-    await page.click('#muse-e-photos-edit');
-    await page.click(tile('img_two', 'remove'));
-    await settled(page, 1);
-    await page.click('#muse-e-photos-edit');
-    await expect(visible('#muse-e-photo-strip')).resolves.toBe(false);
-    await expect(visible('#muse-e-photo-main')).resolves.toBe(true);
-  });
+      await page.waitForSelector('#muse-type:not(.hidden)');
+      await page.evaluate(() => (window.location.hash = '#/p/p_court/e/el_peter'));
+      await settled(page, 2);
+      const visible = (selector) => page.locator(selector).isVisible();
+      // No buttons on the photos, and nothing to add with.
+      await expect(page.locator('.muse-photo-btn').count()).resolves.toBe(0);
+      await expect(visible('#muse-e-photos-add')).resolves.toBe(false);
+      await expect(page.locator('#muse-e-photos-edit').textContent()).resolves.toMatch(
+        /Edit photos/
+      );
+      // A tap shows the second large; the primary stays the first.
+      const large = () => page.locator('#muse-e-photo-main img').getAttribute('alt');
+      await page.waitForSelector('#muse-e-photo-main img');
+      const primaryTitle = await large();
+      await page.click('.muse-photo[data-id="img_two"] .muse-photo-view');
+      await page.waitForFunction(
+        () => document.querySelector('#muse-e-photo-main img')?.alt === 'Peter at court'
+      );
+      await expect(
+        page.locator('.muse-photo[data-id="img_two"]').getAttribute('class')
+      ).resolves.toMatch(/muse-photo-viewing/);
+      expect((await peter(page)).primary).toBe('img_old');
+      // Editing shows the buttons and adding, and the primary large again.
+      await page.click('#muse-e-photos-edit');
+      await expect(visible('#muse-e-photos-add')).resolves.toBe(true);
+      await expect(visible(tile('img_two', 'make-primary'))).resolves.toBe(true);
+      await expect(visible(tile('img_old', 'remove'))).resolves.toBe(true);
+      await expect(large()).resolves.toBe(primaryTitle);
+      await page.click('#muse-e-photos-edit');
+      await expect(page.locator('.muse-photo-btn').count()).resolves.toBe(0);
+      await expect(visible('#muse-e-photos-add')).resolves.toBe(false);
+      // With one photo, reading shows it alone, without the strip.
+      await page.click('#muse-e-photos-edit');
+      await page.click(tile('img_two', 'remove'));
+      await settled(page, 1);
+      await page.click('#muse-e-photos-edit');
+      await expect(visible('#muse-e-photo-strip')).resolves.toBe(false);
+      await expect(visible('#muse-e-photo-main')).resolves.toBe(true);
+    }
+  );
 
   each('a file that is not an image is refused before anything is sent', async (page) => {
     await openPeter(page);
@@ -2521,7 +2529,9 @@ describe('schematics (M-202)', () => {
         '#muse-e-sc-versions',
       ];
       for (const selector of editOnly) await expect(visible(selector)).resolves.toBe(false);
-      await expect(page.locator('#muse-e-sc-edit').innerText()).resolves.toMatch(/edit schematics/i);
+      await expect(page.locator('#muse-e-sc-edit').innerText()).resolves.toMatch(
+        /edit schematics/i
+      );
       // The picture has the card's width, unless that would make it taller
       // than 70% of the screen; the points are below it.
       const open = await page.locator('#muse-e-sc-open').boundingBox();
@@ -2757,119 +2767,526 @@ describe('the calendar (M-301)', () => {
     await label(page, 'Born: day').fill(String(day));
   };
 
-  run('made with two eras and a festival day; a date picked, shown, and flagged when a month is shortened', async (page) => {
-    // Until it has its own, the project writes dates in the Gregorian.
-    await expect(page.locator('#muse-p-calendar-line').innerText()).resolves.toMatch(
-      /Gregorian.*3 March 1492 CE/
-    );
-    await page.click('#muse-p-calendar-open');
-    await page.waitForSelector('#muse-calendar:not(.hidden)');
-    await expect(page.locator('#muse-cal-example').innerText()).resolves.toMatch(
-      /3 March 1492 CE/
-    );
+  run(
+    'made with two eras and a festival day; a date picked, shown, and flagged when a month is shortened',
+    async (page) => {
+      // Until it has its own, the project writes dates in the Gregorian.
+      await expect(page.locator('#muse-p-calendar-line').innerText()).resolves.toMatch(
+        /Gregorian.*3 March 1492 CE/
+      );
+      await page.click('#muse-p-calendar-open');
+      await page.waitForSelector('#muse-calendar:not(.hidden)');
+      await expect(page.locator('#muse-cal-example').innerText()).resolves.toMatch(
+        /3 March 1492 CE/
+      );
 
-    // A blank start: three months, the second a festival day outside the week.
-    await page.click('#muse-cal-blank');
-    await expect(page.locator('#muse-cal-year').innerText()).resolves.toMatch(/years only/);
-    for (const [i, [name, days]] of [
-      ['Hammer', 30],
-      ['Midwinter', 1],
-      ['Alturiak', 30],
-    ].entries()) {
-      await page.click('#muse-cal-month-add');
-      await label(page, `Month ${i + 1}: name`).fill(name);
-      await label(page, `Month ${i + 1}: days`).fill(String(days));
+      // A blank start: three months, the second a festival day outside the week.
+      await page.click('#muse-cal-blank');
+      await expect(page.locator('#muse-cal-year').innerText()).resolves.toMatch(/years only/);
+      for (const [i, [name, days]] of [
+        ['Hammer', 30],
+        ['Midwinter', 1],
+        ['Alturiak', 30],
+      ].entries()) {
+        await page.click('#muse-cal-month-add');
+        await label(page, `Month ${i + 1}: name`).fill(name);
+        await label(page, `Month ${i + 1}: days`).fill(String(days));
+      }
+      await page
+        .locator('#muse-cal-months .muse-cal-row[data-month="2"] .muse-check input')
+        .check();
+      for (const w of ['Sul', 'Mol', 'Zor']) {
+        await page.click('#muse-cal-weekday-add');
+        const rows = page.locator('#muse-cal-weekdays .muse-cal-row input');
+        await rows.last().fill(w);
+      }
+      // Two eras: one counting backward to the second.
+      await page.click('#muse-cal-era-add');
+      await label(page, 'Era 1: name').fill('Before the Founding');
+      await label(page, 'Era 1: short name').fill('B.F.');
+      await label(page, 'Era 1: the running year it starts').fill('-1000');
+      await page
+        .locator('#muse-cal-eras .muse-cal-row')
+        .first()
+        .locator('.muse-check input')
+        .check();
+      await page.click('#muse-cal-era-add');
+      await label(page, 'Era 2: name').fill('Third Age');
+      await label(page, 'Era 2: short name').fill('T.A.');
+      await label(page, 'Era 2: the running year it starts').fill('1');
+      await expect(page.locator('#muse-cal-year').innerText()).resolves.toBe('A year of 61 days.');
+      await expect(page.locator('#muse-cal-example').innerText()).resolves.toMatch(
+        /“3 Alturiak 1492 T\.A\.”, “Alturiak 1492 T\.A\.” and “c\. 1492 T\.A\.”\. That day is a Zor\./
+      );
+      // The pattern: picked from those offered, each shown as it writes.
+      const offered = await page.locator('#muse-cal-format-pick option').allInnerTexts();
+      expect(offered).toEqual(
+        expect.arrayContaining(['the 3rd of Alturiak, 1492 T.A.', '1492-03-03'])
+      );
+      await page.click('#muse-cal-save');
+      await expect(page.locator('#muse-cal-done').innerText()).resolves.toBe('Calendar saved.');
+      const cal = (await stored(page))['muse_projects/p_cal'].calendar;
+      expect(cal.months.map((m) => [m.name, m.days, m.outsideWeek])).toEqual([
+        ['Hammer', 30, false],
+        ['Midwinter', 1, true],
+        ['Alturiak', 30, false],
+      ]);
+      expect(cal.eras).toEqual([
+        { name: 'Before the Founding', short: 'B.F.', start: -1000, backward: true },
+        { name: 'Third Age', short: 'T.A.', start: 1, backward: false },
+      ]);
+      expect(cal.weekdays).toEqual(['Sul', 'Mol', 'Zor']);
+
+      // A character's date field, picked in it: the festival day, 200 B.F.
+      await openVey(page);
+      await pick(page, { year: 200, era: 0, month: 2, day: 1 });
+      await expect(page.locator('.muse-date-shown').innerText()).resolves.toBe(
+        'Shows as “1 Midwinter 200 B.F.”'
+      );
+      await page.click('#muse-e-save');
+      await page.waitForSelector('#muse-e-read:not(.hidden)');
+      await expect(fact(page)).resolves.toBe('1 Midwinter 200 B.F.');
+      expect(await born(page)).toEqual({ year: -199, month: 2, day: 1 });
+
+      // Then the 30th of Alturiak, about 1492 T.A.
+      await pick(page, { year: 1492, era: 1, month: 3, day: 30 });
+      await label(page, 'Born: hour').fill('6');
+      await label(page, 'Born: minute').fill('5');
+      await page.locator('.muse-date-time .muse-check input').check();
+      await page.click('#muse-e-save');
+      await page.waitForSelector('#muse-e-read:not(.hidden)');
+      await expect(fact(page)).resolves.toBe('c. 30 Alturiak 1492 T.A., 06:05');
+      expect(await born(page)).toEqual({
+        year: 1492,
+        month: 3,
+        day: 30,
+        hour: 6,
+        minute: 5,
+        circa: true,
+      });
+
+      // Alturiak shortened to 28 days: the date keeps its numbers, flagged
+      // where it shows and listed on the calendar's page (CA9).
+      await page.evaluate(() => {
+        window.location.hash = '#/p/p_cal/calendar';
+      });
+      await page.waitForSelector('#muse-calendar:not(.hidden)');
+      await expect(page.locator('#muse-cal-misfits').isHidden()).resolves.toBe(true);
+      await label(page, 'Month 3: days').fill('28');
+      await page.click('#muse-cal-save');
+      await page.waitForSelector('#muse-cal-misfits:not(.hidden)');
+      await expect(page.locator('#muse-cal-misfit-list li').innerText()).resolves.toMatch(
+        /Captain Vey — Born: c\. 30 Alturiak 1492 T\.A\., 06:05\. Alturiak has 28 days, not 30\./
+      );
+      await page.click('#muse-cal-misfit-list a');
+      await page.waitForSelector('#muse-element:not(.hidden)');
+      await expect(fact(page)).resolves.toMatch(/30 Alturiak 1492 T\.A\., 06:05 ⚠ Doesn’t fit/);
+      // Saved unchanged, it is kept; the picker says what is wrong.
+      await page.click('#muse-e-edit');
+      await expect(page.locator('.muse-date-shown').innerText()).resolves.toBe(
+        '⚠ Alturiak has 28 days, not 30.'
+      );
+      await page.click('#muse-e-save');
+      await page.waitForSelector('#muse-e-read:not(.hidden)');
+      expect((await born(page)).day).toBe(30);
+      // Changed, it must fit.
+      await pick(page, { year: 1492, era: 1, month: 3, day: 29 });
+      await page.click('#muse-e-save');
+      await expect(page.locator('#muse-e-form-error').innerText()).resolves.toMatch(
+        /28 days, not 29/
+      );
     }
-    await page
-      .locator('#muse-cal-months .muse-cal-row[data-month="2"] .muse-check input')
-      .check();
-    for (const w of ['Sul', 'Mol', 'Zor']) {
-      await page.click('#muse-cal-weekday-add');
-      const rows = page.locator('#muse-cal-weekdays .muse-cal-row input');
-      await rows.last().fill(w);
+  );
+});
+
+describe('events, epochs and lanes (M-302)', () => {
+  const own = (when, significance, lane = null, partOf = null) => ({
+    key: null,
+    when,
+    significance,
+    lane,
+    partOf,
+  });
+  const blank = {
+    aliases: [],
+    bio: '',
+    fields: {},
+    images: [],
+    primary: null,
+    mentions: [],
+    classes: [],
+    shard: '0',
+    retired: false,
+  };
+  const WAR = { from: { year: 1190 }, to: { year: 1210 } };
+  const RAID = { year: 1192, month: 5, day: 1 };
+  const WAR_PROJECT = {
+    'muse_projects/p_war': {
+      owner: 'ann',
+      title: 'The Border War',
+      short: '',
+      summary: '',
+      cover: null,
+      updatedAt: 1,
+      lanes: [
+        { id: 'lnorth', name: 'North front', element: null },
+        { id: 'lpeter', name: 'Peter’s own', element: 'el_peter' },
+      ],
+      fields: { character: [{ key: 'born_ab', label: 'Born', kind: 'date' }] },
+    },
+    'muse_projects/p_war/elements/el_war': {
+      ...blank,
+      type: 'epoch',
+      name: 'The Border War',
+      when: WAR,
+      significance: 5,
+      lane: null,
+      partOf: null,
+      timeline: [own(WAR, 5)],
+    },
+    'muse_projects/p_war/elements/el_raid': {
+      ...blank,
+      type: 'event',
+      name: 'The Raid on Dunmere',
+      when: RAID,
+      significance: 2,
+      lane: 'lnorth',
+      partOf: null,
+      timeline: [own(RAID, 2, 'lnorth')],
+    },
+    'muse_projects/p_war/elements/el_peter': {
+      ...blank,
+      type: 'character',
+      name: 'King Peter',
+      fields: { born_ab: { year: 1150 } },
+      appearance: '',
+      residence: null,
+      timeline: [],
+    },
+    'muse_projects/p_war/index/0': {
+      entries: {
+        el_war: {
+          type: 'epoch',
+          name: 'The Border War',
+          aliases: [],
+          primary: null,
+          classes: [],
+          timeline: [own(WAR, 5)],
+        },
+        el_raid: {
+          type: 'event',
+          name: 'The Raid on Dunmere',
+          aliases: [],
+          primary: null,
+          classes: [],
+          timeline: [own(RAID, 2, 'lnorth')],
+        },
+        el_peter: {
+          type: 'character',
+          name: 'King Peter',
+          aliases: [],
+          primary: null,
+          classes: [],
+          timeline: [],
+        },
+      },
+      last: 'el_peter',
+    },
+  };
+
+  const run = (name, fn) =>
+    Object.entries(SCREENS).forEach(([screen, options]) =>
+      test(`${name} (${screen})`, async () => {
+        if (!browser) {
+          console.warn(`Skipped "${name}": Playwright's Chromium isn't installed here.`);
+          return;
+        }
+        const { context, page, errors } = await open(options, {
+          hash: '#/p/p_war',
+          extra: WAR_PROJECT,
+        });
+        try {
+          await page.waitForSelector('#muse-project:not(.hidden)');
+          await fn(page);
+          expect(errors).toEqual([]);
+          const overflow = await page.evaluate(
+            () => document.documentElement.scrollWidth - document.documentElement.clientWidth
+          );
+          expect(overflow).toBeLessThanOrEqual(0);
+        } finally {
+          await context.close();
+        }
+      })
+    );
+
+  const go = async (page, hash, waitFor = '#muse-element:not(.hidden)') => {
+    await page.evaluate((h) => {
+      window.location.hash = h;
+    }, hash);
+    await page.waitForSelector(waitFor);
+  };
+  const aria = (page, text) => page.locator(`[aria-label="${text}"]`);
+  const doc = async (page, path) => (await stored(page))[path];
+  const texts = async (locator) =>
+    (await locator.allInnerTexts()).map((t) => t.replace(/\s+/g, ' ').trim());
+
+  run(
+    'an event made with a date, lane and epoch is listed on its epoch and on a related character, and a relationship’s time shows on both',
+    async (page) => {
+      // The home has a tile for each new type.
+      const tiles = await texts(page.locator('.muse-section-tile'));
+      expect(tiles.slice(-2)).toEqual(['Events 1', 'Epochs 1']);
+
+      // A new event, by its name; then its date, significance, lane and epoch.
+      await go(page, '#/p/p_war/t/event', '#muse-type:not(.hidden)');
+      await page.click('#muse-t-new-open');
+      await page.fill('#muse-t-new-name', 'Battle of the Ford');
+      await page.click('#muse-t-new-btn');
+      await page.waitForSelector('#muse-element:not(.hidden)');
+      await page.click('#muse-e-edit');
+      await aria(page, 'Date: year').fill('1195');
+      await aria(page, 'Date: month').selectOption('3');
+      await aria(page, 'Date: day').fill('4');
+      await page.selectOption('#muse-e-significance', '4');
+      await page.selectOption('#muse-e-lane', 'lnorth');
+      // An event can't be part of itself, nor an epoch be offered that it can't be in.
+      await expect(texts(page.locator('#muse-e-partof option'))).resolves.toEqual([
+        '— Not part of an epoch —',
+        'The Border War',
+      ]);
+      await page.selectOption('#muse-e-partof', 'el_war');
+      await page.click('#muse-e-save');
+      await page.waitForSelector('#muse-e-form.hidden', { state: 'attached' });
+
+      const facts = await texts(page.locator('.muse-fact'));
+      expect(facts).toEqual([
+        'When 4 March 1195 CE',
+        'Significance 4 of 5 (Major)',
+        'Lane North front',
+        'Part of The Border War',
+      ]);
+      const all = await stored(page);
+      const [ford, made] = Object.entries(all).find(([, d]) => d.name === 'Battle of the Ford');
+      void made;
+      const fordId = ford.split('/').pop();
+      const fordDoc = all[ford];
+      expect(fordDoc).toMatchObject({
+        type: 'event',
+        when: { year: 1195, month: 3, day: 4 },
+        significance: 4,
+        lane: 'lnorth',
+        partOf: 'el_war',
+      });
+      // Its line agrees with it (D13).
+      const line = all['muse_projects/p_war/index/0'].entries[fordId];
+      expect(line.timeline).toEqual(fordDoc.timeline);
+      expect(line.timeline[0]).toEqual(
+        own({ year: 1195, month: 3, day: 4 }, 4, 'lnorth', 'el_war')
+      );
+
+      // The epoch lists its parts in date order: the Ford, not the raid (no epoch).
+      await go(page, '#/p/p_war/e/el_war');
+      await page.waitForSelector('#muse-e-parts:not(.hidden)');
+      expect(await texts(page.locator('#muse-ep-list .muse-el-row'))).toEqual([
+        'Battle of the Ford Event · 4 March 1195 CE · 4 of 5',
+      ]);
+      // An element with nothing related lists no events.
+      await expect(page.locator('#muse-e-events').isHidden()).resolves.toBe(true);
+
+      // A relationship from the character to the Ford, with a time.
+      await go(page, '#/p/p_war/e/el_peter');
+      await page.click('#muse-r-add');
+      await page.fill('#muse-r-other', 'Battle of');
+      await page.click('#muse-r-form .muse-suggest-row');
+      await page.fill('#muse-r-kind', 'fought at');
+      await page.fill('#muse-r-back', 'was fought by');
+      // A range needs its start.
+      await aria(page, 'Until: year').fill('1196');
+      await page.click('#muse-r-save');
+      await expect(page.locator('#muse-r-form-error').innerText()).resolves.toMatch(/starts/);
+      await aria(page, 'From: year').fill('1195');
+      await aria(page, 'From: month').selectOption('3');
+      await page.click('#muse-r-save');
+      await page.waitForSelector('#muse-r-form.hidden', { state: 'attached' });
+      expect(await texts(page.locator('.muse-rel-when'))).toEqual(['March 1195 CE – 1196 CE']);
+      // He now lists the event he's related to, and (linked lane) the one in his own lane.
+      expect(await texts(page.locator('#muse-ev-list .muse-el-row'))).toEqual([
+        'Battle of the Ford Event · 4 March 1195 CE · 4 of 5 · related',
+      ]);
+      // The Ford's page shows the relationship's time too.
+      await go(page, '#/p/p_war/e/' + fordId);
+      expect(await texts(page.locator('.muse-rel-when'))).toEqual(['March 1195 CE – 1196 CE']);
+      expect(await texts(page.locator('.muse-rel'))).toEqual([
+        expect.stringMatching(/^was fought by King Peter/),
+      ]);
+      const rel = Object.entries(await stored(page)).find(([p]) => /relationships\/auto/.test(p));
+      expect(rel[1].when).toEqual({ from: { year: 1195, month: 3 }, to: { year: 1196 } });
+
+      // Edited: made open ("still going"), then cleared.
+      await page.click('.muse-rel .muse-btn:has-text("Edit")');
+      await aria(page, 'Until: year').fill('');
+      await page.check('#muse-r-going');
+      await page.click('#muse-r-save');
+      await page.waitForSelector('#muse-r-form.hidden', { state: 'attached' });
+      expect(await texts(page.locator('.muse-rel-when'))).toEqual(['March 1195 CE – ongoing']);
+      await page.click('.muse-rel .muse-btn:has-text("Edit")');
+      await aria(page, 'From: year').fill('');
+      await aria(page, 'From: month').selectOption('');
+      await page.uncheck('#muse-r-going');
+      await page.click('#muse-r-save');
+      await page.waitForSelector('#muse-r-form.hidden', { state: 'attached' });
+      await expect(page.locator('.muse-rel-when').count()).resolves.toBe(0);
     }
-    // Two eras: one counting backward to the second.
-    await page.click('#muse-cal-era-add');
-    await label(page, 'Era 1: name').fill('Before the Founding');
-    await label(page, 'Era 1: short name').fill('B.F.');
-    await label(page, 'Era 1: the running year it starts').fill('-1000');
-    await page.locator('#muse-cal-eras .muse-cal-row').first().locator('.muse-check input').check();
-    await page.click('#muse-cal-era-add');
-    await label(page, 'Era 2: name').fill('Third Age');
-    await label(page, 'Era 2: short name').fill('T.A.');
-    await label(page, 'Era 2: the running year it starts').fill('1');
-    await expect(page.locator('#muse-cal-year').innerText()).resolves.toBe('A year of 61 days.');
-    await expect(page.locator('#muse-cal-example').innerText()).resolves.toMatch(
-      /“3 Alturiak 1492 T\.A\.”, “Alturiak 1492 T\.A\.” and “c\. 1492 T\.A\.”\. That day is a Zor\./
-    );
-    // The pattern: picked from those offered, each shown as it writes.
-    const offered = await page.locator('#muse-cal-format-pick option').allInnerTexts();
-    expect(offered).toEqual(
-      expect.arrayContaining(['the 3rd of Alturiak, 1492 T.A.', '1492-03-03'])
-    );
-    await page.click('#muse-cal-save');
-    await expect(page.locator('#muse-cal-done').innerText()).resolves.toBe('Calendar saved.');
-    const cal = (await stored(page))['muse_projects/p_cal'].calendar;
-    expect(cal.months.map((m) => [m.name, m.days, m.outsideWeek])).toEqual([
-      ['Hammer', 30, false],
-      ['Midwinter', 1, true],
-      ['Alturiak', 30, false],
-    ]);
-    expect(cal.eras).toEqual([
-      { name: 'Before the Founding', short: 'B.F.', start: -1000, backward: true },
-      { name: 'Third Age', short: 'T.A.', start: 1, backward: false },
-    ]);
-    expect(cal.weekdays).toEqual(['Sul', 'Mol', 'Zor']);
+  );
 
-    // A character's date field, picked in it: the festival day, 200 B.F.
-    await openVey(page);
-    await pick(page, { year: 200, era: 0, month: 2, day: 1 });
-    await expect(page.locator('.muse-date-shown').innerText()).resolves.toBe(
-      'Shows as “1 Midwinter 200 B.F.”'
-    );
-    await page.click('#muse-e-save');
-    await page.waitForSelector('#muse-e-read:not(.hidden)');
-    await expect(fact(page)).resolves.toBe('1 Midwinter 200 B.F.');
-    expect(await born(page)).toEqual({ year: -199, month: 2, day: 1 });
+  run(
+    'an epoch can’t be part of itself or of its own part; its end can be left open',
+    async (page) => {
+      await go(page, '#/p/p_war/e/el_war');
+      await page.click('#muse-e-edit');
+      // Not offered itself.
+      await expect(texts(page.locator('#muse-e-partof option'))).resolves.toEqual([
+        '— Not part of an epoch —',
+      ]);
+      await page.click('#muse-e-cancel');
+      // A sub-epoch of the war, made by name, whose parent can't then be it.
+      await go(page, '#/p/p_war/t/epoch', '#muse-type:not(.hidden)');
+      await page.click('#muse-t-new-open');
+      await page.fill('#muse-t-new-name', 'The Winter Campaign');
+      await page.click('#muse-t-new-btn');
+      await page.waitForSelector('#muse-element:not(.hidden)');
+      await page.click('#muse-e-edit');
+      await aria(page, 'Starts: year').fill('1200');
+      await page.selectOption('#muse-e-partof', 'el_war');
+      await page.click('#muse-e-save');
+      await page.waitForSelector('#muse-e-form.hidden', { state: 'attached' });
+      const facts = await texts(page.locator('.muse-fact'));
+      expect(facts[0]).toMatch(/^When 1200 CE – ongoing/);
+      // The war can no longer be part of the Winter Campaign.
+      await go(page, '#/p/p_war/e/el_war');
+      await page.click('#muse-e-edit');
+      await expect(texts(page.locator('#muse-e-partof option'))).resolves.toEqual([
+        '— Not part of an epoch —',
+      ]);
+      // An end before the start is refused.
+      await aria(page, 'Ends: year').fill('1100');
+      await page.click('#muse-e-save');
+      await expect(page.locator('#muse-e-form-error').innerText()).resolves.toMatch(
+        /before it starts/
+      );
+    }
+  );
 
-    // Then the 30th of Alturiak, about 1492 T.A.
-    await pick(page, { year: 1492, era: 1, month: 3, day: 30 });
-    await label(page, 'Born: hour').fill('6');
-    await label(page, 'Born: minute').fill('5');
-    await page.locator('.muse-date-time .muse-check input').check();
-    await page.click('#muse-e-save');
-    await page.waitForSelector('#muse-e-read:not(.hidden)');
-    await expect(fact(page)).resolves.toBe('c. 30 Alturiak 1492 T.A., 06:05');
-    expect(await born(page)).toEqual({ year: 1492, month: 3, day: 30, hour: 6, minute: 5, circa: true });
+  run(
+    'lanes are made, linked, ordered and removed; a removed lane leaves its events in none',
+    async (page) => {
+      expect(await page.locator('#muse-l-list .muse-l-row').count()).toBe(2);
+      await page.fill('#muse-l-new-name', 'South front');
+      await page.click('#muse-l-add');
+      await aria(page, 'Move South front up').click();
+      await page.selectOption('#muse-l-list .muse-l-row:nth-child(2) .muse-l-element', 'el_war');
+      // North front goes: the raid in it is left in none.
+      await aria(page, 'Remove North front').click();
+      await page.click('#muse-l-save');
+      await page.waitForFunction(() =>
+        /Lanes saved; 1 event is in no lane now/.test(
+          document.getElementById('muse-l-done').textContent
+        )
+      );
+      const lanes = (await doc(page, 'muse_projects/p_war')).lanes;
+      expect(lanes.map((l) => l.name)).toEqual(['South front', 'Peter’s own']);
+      expect(lanes[0].element).toBe('el_war');
+      expect(lanes[0].id).toMatch(/^l[a-z0-9]+$/);
+      expect((await doc(page, 'muse_projects/p_war/elements/el_raid')).lane).toBeNull();
+      const line = (await doc(page, 'muse_projects/p_war/index/0')).entries.el_raid;
+      expect(line.timeline[0].lane).toBeNull();
+      // A lane with no name is refused.
+      await page.fill('#muse-l-new-name', '   ');
+      await page.click('#muse-l-add');
+      await expect(page.locator('#muse-l-error').innerText()).resolves.toMatch(/needs a name/);
+    }
+  );
 
-    // Alturiak shortened to 28 days: the date keeps its numbers, flagged
-    // where it shows and listed on the calendar's page (CA9).
-    await page.evaluate(() => {
-      window.location.hash = '#/p/p_cal/calendar';
-    });
-    await page.waitForSelector('#muse-calendar:not(.hidden)');
-    await expect(page.locator('#muse-cal-misfits').isHidden()).resolves.toBe(true);
-    await label(page, 'Month 3: days').fill('28');
-    await page.click('#muse-cal-save');
-    await page.waitForSelector('#muse-cal-misfits:not(.hidden)');
-    await expect(page.locator('#muse-cal-misfit-list li').innerText()).resolves.toMatch(
-      /Captain Vey — Born: c\. 30 Alturiak 1492 T\.A\., 06:05\. Alturiak has 28 days, not 30\./
-    );
-    await page.click('#muse-cal-misfit-list a');
-    await page.waitForSelector('#muse-element:not(.hidden)');
-    await expect(fact(page)).resolves.toMatch(/30 Alturiak 1492 T\.A\., 06:05 ⚠ Doesn’t fit/);
-    // Saved unchanged, it is kept; the picker says what is wrong.
+  run('a lane linked to a character lists its events on his page', async (page) => {
+    // Put the raid in Peter's lane; his page lists it, "in Peter’s own".
+    await go(page, '#/p/p_war/e/el_raid');
     await page.click('#muse-e-edit');
-    await expect(page.locator('.muse-date-shown').innerText()).resolves.toBe(
-      '⚠ Alturiak has 28 days, not 30.'
-    );
+    await page.selectOption('#muse-e-lane', 'lpeter');
     await page.click('#muse-e-save');
-    await page.waitForSelector('#muse-e-read:not(.hidden)');
-    expect((await born(page)).day).toBe(30);
-    // Changed, it must fit.
-    await pick(page, { year: 1492, era: 1, month: 3, day: 29 });
-    await page.click('#muse-e-save');
-    await expect(page.locator('#muse-e-form-error').innerText()).resolves.toMatch(/28 days, not 29/);
+    await page.waitForSelector('#muse-e-form.hidden', { state: 'attached' });
+    await go(page, '#/p/p_war/e/el_peter');
+    expect(await texts(page.locator('#muse-ev-list .muse-el-row'))).toEqual([
+      'The Raid on Dunmere Event · 1 May 1192 CE · 2 of 5 · in Peter’s own',
+    ]);
+  });
+
+  run(
+    'a date field marked on the timeline, and one that ends it, make a life one bar; the characters follow',
+    async (page) => {
+      await page.click('[data-type="character"].muse-tab');
+      await page.fill('#muse-f-new-label', 'Died');
+      await page.selectOption('#muse-f-new-kind', 'date');
+      await page.click('#muse-f-add');
+      // Mark Born on the timeline at 3; then Died, which ends Born.
+      await aria(page, 'Born: on the timeline').check();
+      await aria(page, 'Born: significance').selectOption('3');
+      await aria(page, 'Died: on the timeline').check();
+      await aria(page, 'Died: the field it ends').selectOption({ label: 'Ends Born' });
+      // Born, ended by another, can't itself end one.
+      await expect(aria(page, 'Born: the field it ends').isDisabled()).resolves.toBe(true);
+      await page.click('#muse-f-save');
+      await page.waitForFunction(() =>
+        /timeline is up to date/.test(document.getElementById('muse-f-done').textContent)
+      );
+      const defs = (await doc(page, 'muse_projects/p_war')).fields.character;
+      expect(defs[0].timeline).toEqual({ significance: 3, ends: null });
+      expect(defs[1].timeline).toEqual({ significance: 3, ends: defs[0].key });
+      // Peter was born in 1150: a point, on his line and his document.
+      const line = (await doc(page, 'muse_projects/p_war/index/0')).entries.el_peter.timeline;
+      expect(line).toEqual([
+        { key: 'born_ab', when: { year: 1150 }, significance: 3, lane: null, partOf: null },
+      ]);
+      expect((await doc(page, 'muse_projects/p_war/elements/el_peter')).timeline).toEqual(line);
+      // Giving him a death makes one bar, written in the same save.
+      await go(page, '#/p/p_war/e/el_peter');
+      await page.click('#muse-e-edit');
+      await aria(page, 'Died: year').fill('1210');
+      await page.click('#muse-e-save');
+      await page.waitForSelector('#muse-e-form.hidden', { state: 'attached' });
+      const bar = (await doc(page, 'muse_projects/p_war/index/0')).entries.el_peter.timeline;
+      expect(bar).toEqual([
+        {
+          key: 'born_ab',
+          when: { from: { year: 1150 }, to: { year: 1210 } },
+          significance: 3,
+          lane: null,
+          partOf: null,
+        },
+      ]);
+    }
+  );
+
+  test('a phone reads an event’s page and its epoch’s parts', async () => {
+    if (!browser) return;
+    const { context, page, errors } = await open(PHONE, {
+      hash: '#/p/p_war/e/el_raid',
+      extra: WAR_PROJECT,
+    });
+    try {
+      await page.waitForSelector('#muse-element:not(.hidden)');
+      expect(await texts(page.locator('.muse-fact'))).toEqual([
+        'When 1 May 1192 CE',
+        'Significance 2 of 5 (Small)',
+        'Lane North front',
+      ]);
+      const overflow = await page.evaluate(
+        () => document.documentElement.scrollWidth - document.documentElement.clientWidth
+      );
+      expect(overflow).toBeLessThanOrEqual(0);
+      expect(errors).toEqual([]);
+    } finally {
+      await context.close();
+    }
   });
 });
 

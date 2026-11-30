@@ -4,8 +4,10 @@
   // Relationships on an element's page (planning/the-muse.md §3 EL3, EL4;
   // M-103 / #891): each one read from this element's side ("mother of Anne"
   // here, "daughter of Peter" on Anne's page), with its description; added,
-  // edited and removed from either element. A list, no graph yet (EL4); the
-  // time on the timeline comes with M-300.
+  // edited and removed from either element. A list, no graph yet (EL4). A
+  // relationship has a time (EV6, M-302): a date, or a range from a date to
+  // one or on (“married in 1201”, “allies 1190 – 1210”), shown with it on both
+  // elements and not drawn on the timeline.
   //
   // The words and the plans are in ./links.js; this draws them and does them.
 
@@ -16,6 +18,7 @@
   var rels = []; // this element's relationships, as stored: { id, a, b, aToB, bToA, description }
   var editing = null; // the relationship being edited; null when adding
   var chosen = null; // the other element picked in the form
+  var pickers = null; // the form's time: { from, to } date pickers, and 'going'
 
   function self() {
     return state.element;
@@ -38,6 +41,7 @@
       aToB: d.aToB || '',
       bToA: d.bToA || '',
       description: d.description || '',
+      when: d.when || null,
     };
   }
 
@@ -106,6 +110,11 @@
     actions.appendChild(remove);
     line.appendChild(actions);
     row.appendChild(line);
+    if (side.when) {
+      var time = Muse.el('p', 'muse-rel-when');
+      time.appendChild(Muse.datePicker.shownWhen(Muse.calendar.of(state.project), side.when));
+      row.appendChild(time);
+    }
     if (side.description) row.appendChild(Muse.el('p', 'muse-rel-desc', side.description));
     return row;
   }
@@ -154,6 +163,7 @@
       .then(function () {
         draw();
         closeForm();
+        return Muse.elementEvents.show();
       })
       .catch(function (err) {
         Muse.say(Muse.$('muse-r-error'), 'That didn’t work: ' + err.message);
@@ -189,8 +199,51 @@
     Muse.$('muse-r-kind').value = side ? side.kind : '';
     Muse.$('muse-r-back').value = side && side.back !== side.kind ? side.back : '';
     Muse.$('muse-r-desc').value = side ? side.description : '';
+    buildWhen(side ? side.when : null);
     labels();
     (side ? Muse.$('muse-r-kind') : other).focus();
+  }
+
+  // The relationship's time: from, until, and whether it goes on (EV6).
+  function buildWhen(when) {
+    var box = Muse.$('muse-r-when');
+    box.textContent = '';
+    var cal = Muse.calendar.of(state.project);
+    var range = when && Muse.timeline.isRange(when) ? when : null;
+    box.appendChild(Muse.el('span', 'muse-label', 'Time (optional): from'));
+    var from = Muse.datePicker.make({
+      label: 'From',
+      value: range ? range.from : when,
+      calendar: cal,
+    });
+    box.appendChild(from.node);
+    box.appendChild(Muse.el('span', 'muse-label', 'Until (blank: just then)'));
+    var to = Muse.datePicker.make({
+      label: 'Until',
+      value: range ? range.to : null,
+      calendar: cal,
+    });
+    box.appendChild(to.node);
+    var going = Muse.el('label', 'muse-check');
+    var tick = Muse.el('input');
+    tick.type = 'checkbox';
+    tick.id = 'muse-r-going';
+    tick.checked = !!range && range.to === null;
+    going.appendChild(tick);
+    going.appendChild(document.createTextNode(' Still going'));
+    box.appendChild(going);
+    pickers = { from: from, to: to, going: tick };
+  }
+
+  // The time the form holds: a date, a range (open when it still goes on),
+  // or null; throws what is missing.
+  function readWhen() {
+    var from = pickers.from.read();
+    var to = pickers.to.read();
+    if (!from && !to) return null;
+    if (!from) throw new Error('Pick when it starts.');
+    if (to) return { from: from, to: to };
+    return pickers.going.checked ? { from: from, to: null } : from;
   }
 
   // The two sentences' labels carry the names, so each reads as a sentence.
@@ -218,19 +271,30 @@
     var back = Muse.$('muse-r-back').value;
     var description = Muse.$('muse-r-desc').value;
     var plan;
+    var when;
+    try {
+      when = readWhen();
+    } catch (err) {
+      return Muse.say(error, err.message);
+    }
+    var cal = Muse.calendar.of(state.project);
     if (editing) {
-      var kinds = L.checkKinds({ aToB: kind, bToA: back, description: description });
+      var kinds = L.checkKinds(
+        { aToB: kind, bToA: back, description: description, when: when },
+        { calendar: cal, kept: editing.when }
+      );
       if (kinds.error) return Muse.say(error, kinds.error);
       var words = L.fromSide(editing, me.id, kinds.value.aToB, kinds.value.bToA);
       plan = L.planRelationshipUpdate(projectId(), editing.id, {
         aToB: words.aToB,
         bToA: words.bToA,
         description: kinds.value.description,
+        when: kinds.value.when,
       });
     } else {
       var checked = L.checkRelationship(
-        { a: me.id, b: chosen, aToB: kind, bToA: back, description: description },
-        { elementType: Muse.elements.typeOf }
+        { a: me.id, b: chosen, aToB: kind, bToA: back, description: description, when: when },
+        { elementType: Muse.elements.typeOf, calendar: cal }
       );
       if (checked.error) return Muse.say(error, checked.error);
       plan = L.planRelate(projectId(), collection().doc().id, checked.value);
@@ -243,6 +307,7 @@
       .then(function () {
         draw();
         closeForm();
+        return Muse.elementEvents.show();
       })
       .catch(function (err) {
         Muse.say(error, 'It couldn’t be saved: ' + err.message);
@@ -278,6 +343,12 @@
         chosen = null;
         labels();
       });
+    },
+
+    // The open element's relationships as stored, for the events it is
+    // related to (M-302).
+    current: function () {
+      return rels;
     },
 
     // Draws the open element's relationships.
