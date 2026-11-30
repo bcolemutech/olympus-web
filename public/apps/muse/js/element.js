@@ -21,6 +21,7 @@
   var C = Muse.classes;
   var versionBox = null;
   var picked = null; // the classes the open form would save
+  var editNext = null; // an element whose page opens with its form open (M-303)
 
   function element() {
     return state.element;
@@ -70,10 +71,7 @@
     if (e.partOf) fact(list, 'Part of', elementLink(e.partOf), 'partOf');
   }
 
-  var SIGNIFICANCE_WORDS = ['Minor', 'Small', 'Ordinary', 'Major', 'Defining'];
-  function significanceText(n) {
-    return n + ' of 5 (' + (SIGNIFICANCE_WORDS[n - 1] || '') + ')';
-  }
+  var significanceText = Muse.significanceText;
 
   function drawFacts() {
     var e = element();
@@ -636,6 +634,11 @@
   }
 
   Muse.element = {
+    // The next time this element's page opens, it opens for editing.
+    editOnOpen: function (id) {
+      editNext = id || null;
+    },
+
     init: function () {
       Muse.$('muse-e-edit').addEventListener('click', function () {
         edit(true);
@@ -681,6 +684,9 @@
           versionBox.reset();
           draw();
           Muse.gallery.show();
+          // Opened from the timeline's card by "Edit it" (M-303, D15).
+          if (editNext === e.id && !e.retired) edit(true);
+          editNext = null;
           // Its relationships, and the elements that link to it.
           // Its schematics and where it is marked (M-202).
           return Promise.all([
