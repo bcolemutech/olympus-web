@@ -10,11 +10,22 @@
   //   #/p/<id>/c/<class>  a class's page (M-201)
   //   #/p/<id>/s/<words>  every element whose text holds the words (M-106)
   //   #/p/<id>/calendar   the project's calendar (M-301)
+  //   #/p/<id>/timeline[/<element|->[/<pick>]]  its timeline (M-303)
   // and, inside a project, the search box in the header (M-103).
 
   var Muse = window.Muse;
   var state = Muse.state;
-  var VIEWS = ['home', 'project', 'type', 'element', 'class', 'text', 'calendar', 'missing'];
+  var VIEWS = [
+    'home',
+    'project',
+    'type',
+    'element',
+    'class',
+    'text',
+    'calendar',
+    'timeline',
+    'missing',
+  ];
 
   function view(name) {
     VIEWS.forEach(function (v) {
@@ -40,6 +51,17 @@
         view(ok ? 'calendar' : 'missing');
         Muse.search.sync(!!ok);
       });
+    }
+    var tl = /^#\/p\/([^/]+)\/timeline(?:\/([^/]+)(?:\/([^/]+))?)?\/?$/.exec(hash);
+    if (tl) {
+      var pick = tl[3] && decodeURIComponent(tl[3]);
+      return Muse.timelinePage
+        .show(decodeURIComponent(tl[1]), tl[2] && decodeURIComponent(tl[2]))
+        .then(function (ok) {
+          view(ok ? 'timeline' : 'missing');
+          Muse.search.sync(!!ok);
+          if (ok) Muse.timelinePage.opened(pick);
+        });
     }
     var m = /^#\/p\/([^/]+)(?:\/(t|e|c|s)\/([^/]+)(?:\/m\/([^/]+)(?:\/([^/]+))?)?)?\/?$/.exec(hash);
     if (m) {
@@ -109,6 +131,7 @@
         Muse.search.init();
         Muse.textSearch.init();
         Muse.calendarPage.init();
+        Muse.timelinePage.init();
         document.addEventListener('click', function (event) {
           // An element link in a text (muse:el/<id>) opens its page, and a
           // class link (muse:cl/<id>, M-201) the class's.

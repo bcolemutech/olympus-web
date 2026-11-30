@@ -84,6 +84,12 @@
       : '';
   };
 
+  // An event's or epoch's significance in words (M-302), 1 to 5.
+  var SIGNIFICANCE_WORDS = ['Minor', 'Small', 'Ordinary', 'Major', 'Defining'];
+  Muse.significanceText = function (n) {
+    return n + ' of 5 (' + (SIGNIFICANCE_WORDS[n - 1] || '') + ')';
+  };
+
   Muse.TYPE = {};
   Muse.TYPES.forEach(function (type) {
     Muse.TYPE[type.id] = type;

@@ -171,7 +171,11 @@
         </section>
 
         <section class="muse-card">
-          <h2 class="muse-heading">Sections</h2>
+          <div class="muse-bar">
+            <h2 class="muse-heading">Sections</h2>
+            <!-- The timeline (M-303; TV1) -->
+            <a class="muse-btn muse-btn-quiet" id="muse-p-timeline-open" href="#/">Timeline</a>
+          </div>
           <div class="muse-sections" id="muse-p-sections"></div>
         </section>
 
@@ -384,7 +388,13 @@
           <p class="muse-e-aliases hidden" id="muse-e-aliases"></p>
           <!-- Its classes, as paths (M-201; CL9) -->
           <p class="muse-e-classes hidden" id="muse-e-classes"></p>
-          <button type="button" class="muse-btn muse-btn-quiet" id="muse-e-edit">Edit</button>
+          <div class="muse-actions muse-e-head-actions">
+            <button type="button" class="muse-btn muse-btn-quiet" id="muse-e-edit">Edit</button>
+            <!-- What concerns it on the timeline (TV1; M-303) -->
+            <a class="muse-btn muse-btn-quiet hidden" id="muse-e-timeline" href="#/">
+              On the timeline
+            </a>
+          </div>
         </header>
 
         <!-- Photos (IM1; M-104): the primary large, the rest in a strip -->
@@ -838,6 +848,122 @@
         </section>
       </section>
 
+      <!-- ── The project's timeline (M-303; TV1–TV5, D14, D15) ── -->
+      <section class="hidden" id="muse-timeline">
+        <a class="muse-back" id="muse-tl-back" href="#/">&larr; Project</a>
+        <div class="muse-bar">
+          <h1 class="muse-t-title">Timeline</h1>
+          <button
+            type="button"
+            class="muse-btn muse-btn-quiet"
+            id="muse-tl-edit"
+            aria-pressed="false"
+          >
+            Edit
+          </button>
+        </div>
+
+        <!-- Narrowing it (TV3): lanes shown, a class, what concerns an element -->
+        <div class="muse-tl-filters">
+          <div class="muse-tl-lanes" id="muse-tl-lanes" role="group" aria-label="Lanes shown"></div>
+          <div class="muse-tl-pick hidden" id="muse-tl-class-wrap">
+            <label class="muse-label" for="muse-tl-class">Class</label>
+            <select class="muse-input muse-select" id="muse-tl-class"></select>
+          </div>
+          <div class="muse-tl-pick">
+            <label class="muse-label" for="muse-tl-concern">Only what concerns</label>
+            <select class="muse-input muse-select" id="muse-tl-concern"></select>
+          </div>
+        </div>
+        <p class="muse-hint muse-tl-edit-hint hidden" id="muse-tl-edit-hint">
+          Tap an empty place in a lane to add an event there, at that date. Dates are changed in
+          each event's form.
+        </p>
+
+        <!-- On a desktop and an iPad: time across, lanes as rows (TV2) -->
+        <div class="muse-tl-stage" id="muse-tl-stage">
+          <canvas
+            class="muse-tl-canvas"
+            id="muse-tl-canvas"
+            tabindex="0"
+            role="img"
+            aria-label="The timeline. Drag or use the arrow keys to move along it; pinch, the wheel, or + and − to zoom."
+          ></canvas>
+        </div>
+        <div class="muse-tl-under" id="muse-tl-under">
+          <p class="muse-hint muse-tl-showing" id="muse-tl-showing" role="status"></p>
+          <div class="muse-tl-zoom" role="group" aria-label="Zoom">
+            <button
+              type="button"
+              class="muse-btn muse-btn-quiet muse-btn-small"
+              id="muse-tl-in"
+              aria-label="Zoom in"
+            >
+              +
+            </button>
+            <button
+              type="button"
+              class="muse-btn muse-btn-quiet muse-btn-small"
+              id="muse-tl-out"
+              aria-label="Zoom out"
+            >
+              −
+            </button>
+            <button
+              type="button"
+              class="muse-btn muse-btn-quiet muse-btn-small"
+              id="muse-tl-all"
+              aria-label="Show the whole span"
+            >
+              All
+            </button>
+          </div>
+        </div>
+
+        <!-- The picked item's card -->
+        <section class="muse-card muse-tl-card hidden" id="muse-tl-card" aria-live="polite">
+          <div class="muse-tl-card-photo hidden" id="muse-tl-card-photo"></div>
+          <div class="muse-tl-card-text">
+            <p class="muse-e-type" id="muse-tl-card-type"></p>
+            <h2 class="muse-tl-card-name" id="muse-tl-card-name"></h2>
+            <p class="muse-tl-card-when" id="muse-tl-card-when"></p>
+            <p class="muse-hint" id="muse-tl-card-lane"></p>
+            <p class="muse-tl-card-lines hidden" id="muse-tl-card-lines"></p>
+            <div class="muse-actions">
+              <a class="muse-btn muse-btn-quiet" id="muse-tl-card-open" href="#/">Open its page</a>
+              <a class="muse-btn muse-btn-quiet hidden" id="muse-tl-card-edit" href="#/">Edit it</a>
+              <button type="button" class="muse-btn muse-btn-quiet" id="muse-tl-card-close">
+                Close
+              </button>
+            </div>
+          </div>
+        </section>
+
+        <!-- A new event, from a tap in a lane while editing (TV4) -->
+        <form class="muse-card muse-form muse-tl-new hidden" id="muse-tl-new-form" novalidate>
+          <h2 class="muse-heading">New event</h2>
+          <label class="muse-label" for="muse-tl-new-name">Name</label>
+          <input class="muse-input" id="muse-tl-new-name" maxlength="200" autocomplete="off" />
+          <span class="muse-label">Date</span>
+          <div id="muse-tl-new-date"></div>
+          <label class="muse-label" for="muse-tl-new-lane">Lane</label>
+          <select class="muse-input muse-select" id="muse-tl-new-lane"></select>
+          <label class="muse-label" for="muse-tl-new-significance">Significance</label>
+          <select class="muse-input muse-select" id="muse-tl-new-significance"></select>
+          <p class="muse-error hidden" id="muse-tl-new-error" role="alert"></p>
+          <div class="muse-actions">
+            <button type="submit" class="muse-btn" id="muse-tl-new-btn">Make it</button>
+            <button type="button" class="muse-btn muse-btn-quiet" id="muse-tl-new-cancel">
+              Cancel
+            </button>
+          </div>
+        </form>
+
+        <!-- On a phone: a list by date, under era and year headings (TV2) -->
+        <div class="muse-tl-list hidden" id="muse-tl-list"></div>
+        <p class="muse-empty hidden" id="muse-tl-empty"></p>
+      </section>
+
       <!-- ── A project or element that isn't there ── -->
       <section class="hidden" id="muse-missing">
         <a class="muse-back" href="#/">&larr; All projects</a>
@@ -853,6 +979,7 @@
     <script src="/apps/muse/js/markdown.js"></script>
     <script src="/apps/muse/js/calendar.js"></script>
     <script src="/apps/muse/js/timeline.js"></script>
+    <script src="/apps/muse/js/timeline-view.js"></script>
     <script src="/apps/muse/js/fields.js"></script>
     <script src="/apps/muse/js/links.js"></script>
     <script src="/apps/muse/js/classes.js"></script>
@@ -875,6 +1002,8 @@
     <script src="/apps/muse/js/lanes.js"></script>
     <script src="/apps/muse/js/date-picker.js"></script>
     <script src="/apps/muse/js/calendar-page.js"></script>
+    <script src="/apps/muse/js/timeline-draw.js"></script>
+    <script src="/apps/muse/js/timeline-page.js"></script>
     <script src="/apps/muse/js/type-list.js"></script>
     <script src="/apps/muse/js/relationships.js"></script>
     <script src="/apps/muse/js/element-events.js"></script>
