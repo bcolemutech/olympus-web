@@ -1,6 +1,6 @@
 # Sprawling Dungeons — Design Document v0.1
 
-**Status:** Decided 2026-12-01 (§3). Epic L-980 (#934) filed; built **after Phase 8** (TW1), so its stories (§6) are filed, and this design refreshed, when it is next.
+**Status:** Decided 2026-12-01 (§3). Epic L-980 (#934) filed; built **after Phase 7 is finished, Phase 8, and combat, experience and levelling up made solid** (TW1; the owner, 2026-12-01), so its stories (§6) are filed, and this design refreshed, when it is next.
 **Project:** Olympus (`olympus-dfa00`)
 **Epic:** L-980, Phase 10 — Levels and Vehicles (milestone #26). The dungeon epic of [`scenarios.md`](./scenarios.md) (G6, DG1).
 **Depends on:** Phase 8: L-750 NPC types, L-770 inventory, L-760 currency, L-780 businesses (their designs: [`npc-types.md`](./npc-types.md), [`inventory.md`](./inventory.md), [`currency.md`](./currency.md), [`businesses.md`](./businesses.md)); L-920 maps drawn from their data ([`maps-from-data.md`](./maps-from-data.md)); L-950 the isometric view; L-961 artwork maps shown flat ([`isometric-view.md`](./isometric-view.md)); bug #931.
