@@ -1,6 +1,6 @@
 # The Loom — Click Actions — Design Document v0.1
 
-**Status:** Decided (2026-10-11). The gap sheet (§3) is answered. Sub-issues are planned (§6) and are filed when this epic is next.
+**Status:** Decided (2026-10-11); **refreshed 2026-12-02** (§3.1), since L-926 objects and combat built the battle map's menu. Sub-issues L-741 to L-745 filed as #940–#944 (§6).
 **Project:** Olympus (`olympus-dfa00`)
 **Epic:** L-740 (#527)
 **Phase:** 7 — Map-first Loom ([`roadmap.md`](./roadmap.md) §4). Follows L-730 (X2).
@@ -54,6 +54,25 @@ Settled with the user through a questionnaire (2026-10-11), with follow-ups on s
 | **C10** | Custom actions over MCP    | **Yes:** on features, places and characters, with a rule for the GM. They count toward grading as content                                                                                                                                   |
 | **C11** | The GM's suggested actions | **Kept, and linked to the map:** hovering one lights its target. The user's note: this may be removed later if it reveals things that shouldn't be obvious                                                                                  |
 | **X1**  | Exit criterion             | **Changed:** without typing anything, the player walks to a character, talks to them, unlocks a door and enters a place (§5)                                                                                                                |
+
+### 3.1 Refreshed (2026-12-02)
+
+Built since by other epics:
+
+- **On a battle map** a click opens a menu with each item's AP cost (L-926, L-837): Move; Attack with each attack, with its reach or range and cover (L-828); Talk to someone wary (L-392); Use an object: open, search, unlock with its key or a check, and its own actions, like a lever's Pull (L-926); on yourself Stand up, Dodge, Withdraw and Ready.
+- **In town** a click on a place offers going there and Look; a click on the street offers walking there (L-662).
+- **Objects carry custom actions** already (`actions`, L-926), so C10 is built for objects.
+
+Answered:
+
+| ID      | Question                         | Decision                                                                                                                                                                                                   |
+| ------- | -------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **CK1** | Double-click (idea #876)         | **A click opens the menu; a double-click does its first action:** move, open or close a door, and out of reach walk to the nearest spot. Never an attack. On touch, a tap still opens the menu. Revises C7 |
+| **CK2** | The first actions still to build | **Look at anything** (free, described from canon) and **Enter** (a place's map from where you stand). Talking to anyone, and hover cards (C8), were not chosen                                             |
+| **CK3** | Conversations                    | **Talk stays light:** it says "talk to …" as typed play does. _The owner's note: conversations will get an epic of their own; keep Talk simple for now._ Replaces C2 and §4.5                              |
+| **CK4** | Custom actions                   | **On characters, places and features too,** with a rule for the GM, set over MCP and counted in grading, as objects' are (C10, §4.4)                                                                       |
+| **CK5** | Suggestions on the map           | **Hovering a suggestion lights its target;** a world can turn it off (C11, §4.6)                                                                                                                           |
+| **PL1** | The stories                      | **Refreshed to what's left** (§6), with a story testing L-730 and L-740 by hand                                                                                                                            |
 
 ---
 
@@ -129,14 +148,18 @@ Without typing anything, the player walks to a character, talks to them, unlocks
 
 ---
 
-## 6. Sub-issues (planned; filed when this epic is next)
+## 6. Sub-issues (refreshed and filed 2026-12-02)
 
-| ID    | Story                                                                                                                                            | Depends on   | Model  |
-| ----- | ------------------------------------------------------------------------------------------------------------------------------------------------ | ------------ | ------ |
-| L-741 | **The menu and registry:** every click opens a layered menu, categories, hidden-when-impossible, hover cards, target steps and pop-ups, keyboard | L-722        | Opus   |
-| L-742 | **Structured actions:** `look`, `talk`, `unlock`, `enter` on the server, with reach checks and the same turn rules; no INTERPRET                 | L-741        | Opus   |
-| L-743 | **Conversations:** conversation mode in the panel, `save.conversation`, suggested replies, ending                                                | L-742, L-735 | Sonnet |
-| L-744 | **Custom actions:** `actions` on things, `set_actions`, the `custom` verb, the GM's rule, grading criteria                                       | L-742, L-691 | Sonnet |
-| L-745 | **Suggestions on the map:** suggested actions carry targets, hover lights them, a world switch                                                   | L-741        | Sonnet |
+| ID    | Story                                                                                                                                                                                          | Issue | Depends on  | Model  |
+| ----- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----- | ----------- | ------ |
+| L-741 | **The menu on every map, and double-click:** a menu for every clickable thing on battle, town, region and world maps, from one registry (§4.1, §4.2); double-click does the first action (CK1) | #940  | —           | Opus   |
+| L-742 | **Look and Enter:** structured `look` (free, from canon) and `enter`, with reach checks and no INTERPRET (§4.3, CK2)                                                                           | #941  | L-741       | Opus   |
+| L-743 | **Custom actions on characters, places and features:** `actions` on them, `set_actions`, the `custom` verb, the GM's rule, grading (§4.4, §4.7, CK4)                                           | #942  | L-741       | Sonnet |
+| L-744 | **Suggestions on the map:** suggested actions carry targets; hovering one lights it; a world switch (§4.6, CK5)                                                                                | #943  | —           | Sonnet |
+| L-745 | **Testing Phase 7 by hand:** L-730's and L-740's stories played on a desktop and an iPad, and the phase's exit criterion                                                                       | #944  | L-731–L-744 | Sonnet |
 
-**Order:** L-741, then L-742. L-743, L-744 and L-745 can follow side by side.
+**Order:** L-741 first; L-742 and L-743 follow it; L-744 any time; L-745 last.
+
+The first plan's L-743 (conversations) is dropped for a conversations epic of its own (CK3). Talk to someone wary stays as L-392 built it.
+
+**Exit criterion, refreshed:** without typing anything, the player walks to a door by double-click, unlocks it, enters a place, looks at a character there and uses a custom action on them; a suggestion lights its target. (Talking without typing waits for the conversations epic.)
