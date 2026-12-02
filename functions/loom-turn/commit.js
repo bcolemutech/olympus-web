@@ -8,6 +8,7 @@ const { doorStatesOf } = require('./steps');
 const { look } = require('./seen');
 const { lookInTown } = require('./town-seen');
 const visits = require('./visits');
+const speakers = require('./speakers');
 const clock = require('../loom-canon/clock');
 const frames = require('../loom-canon/frames');
 const effects = require('../loom-canon/effects');
@@ -78,6 +79,10 @@ function usesOf(proposedAction, resolution, inFight) {
  *   inventedEntities: string[],
  *   suggestedActions: [{ text, verb?, target? }],
  *   discovered?: string[],   — places this turn revealed (./discovery.js)
+ *   speakers?: [{ characterId, from, to }], — who speaks which lines of
+ *                            `narration` (L-731; ./speakers.js): kept with the
+ *                            turn, and sent with each speaker's name and token
+ *   talkingTo?: string,      — the character the player talks to (L-731)
  * }} params
  * @returns {Promise<{ narration: string, stateSummary: string, suggestedActions: string[] }>}
  */
@@ -97,7 +102,12 @@ async function commitTurn(params) {
     suggestedActions,
     discovered = [],
     moment = null,
+    talkingTo = null,
   } = params;
+  // Spoken lines (L-731), checked against the narration they mark.
+  const spans = speakers.checkedSpans(narration, params.speakers);
+  const spoken = speakers.forPage(canonWorld, spans);
+  const talking = talkingTo ? speakers.personOf(canonWorld, talkingTo) : null;
 
   const { contractResult, nextIndex } = await db.runTransaction(async (transaction) => {
     const turnsQuery = saveRef.collection('loom_turns').orderBy('index', 'desc').limit(1);
@@ -255,6 +265,9 @@ async function commitTurn(params) {
       resolution: recorded,
       narration,
       entityRefs,
+      // Who speaks which lines, and whom the player talked to (L-731).
+      ...(spans.length ? { speakers: spans } : {}),
+      ...(talkingTo ? { talkingTo } : {}),
       createdAt: FieldValue.serverTimestamp(),
     });
 
@@ -285,6 +298,10 @@ async function commitTurn(params) {
         narration,
         stateSummary: save.recentSummary || '',
         suggestedActions: suggestedActions || [],
+        // Each spoken line's speaker, with their name and picture, and the
+        // one talked to, for their portrait at the top (L-731).
+        ...(spoken.length ? { speakers: spoken } : {}),
+        ...(talking ? { talking } : {}),
         // The die, for the panel's roll card (L-726); kept in the turn record too.
         ...(resolution.roll ? { roll: resolution.roll } : {}),
         // Everyone else's turns, to play out on the map (L-828; combat UI3).

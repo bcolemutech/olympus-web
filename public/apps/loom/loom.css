@@ -433,6 +433,54 @@
   opacity: 0;
 }
 
+/* A line a character speaks (L-731): their small portrait beside it. */
+.loom-speech {
+  color: var(--loom-text);
+}
+
+.loom-speech-face {
+  display: inline-flex;
+  margin-right: 0.3rem;
+  vertical-align: -0.4em;
+}
+
+.loom-speech-face .loom-token-circle {
+  box-shadow: 0 0 0 1px var(--loom-edge);
+}
+
+.loom-speech-face .loom-token-initials {
+  font-size: 0.6rem;
+}
+
+/* Talking to someone (L-731): their full portrait at the top of the turn. */
+.loom-talking {
+  position: relative;
+  margin: 0 0 0.6rem;
+  border: 1px solid var(--loom-edge);
+  border-radius: 10px;
+  overflow: hidden;
+  background: var(--loom-raised);
+}
+
+.loom-talking-image {
+  display: block;
+  width: 100%;
+  max-height: 16rem;
+  object-fit: contain;
+}
+
+.loom-talking-name {
+  position: absolute;
+  right: 0;
+  bottom: 0;
+  left: 0;
+  padding: 1.2rem 0.75rem 0.45rem;
+  background: linear-gradient(transparent, rgba(10, 14, 26, 0.9));
+  color: #ffe0b2;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+}
+
 /* A roll (L4): the die, what it was against, pass or fail; one line once read. */
 .loom-roll {
   display: flex;

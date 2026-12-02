@@ -26,6 +26,7 @@ const effects = require('../loom-canon/effects');
 const wary = require('../loom-modules/combat/wary');
 const advancement = require('../loom-modules/advancement');
 const earning = require('../loom-modules/advancement/earn');
+const speakers = require('./speakers');
 
 /**
  * Stage 4 — NARRATE (design doc §5).
@@ -125,8 +126,16 @@ function buildSystemInstruction(knownEntities, canonWorld) {
     'move, look, search, …), "target": the exact id from the known-entities list it is ' +
     'aimed at, if any }. Leave the list empty if nothing obvious suggests itself.\n\n' +
     momentInstruction(canonWorld) +
+    // Who speaks which lines (L-731; portraits PT3): their portrait shows
+    // beside each.
+    'When someone listed under WHO CAN SPEAK says something aloud in your narration, put ' +
+    'their words in double quotes, and list each such line in "speech", in the order the ' +
+    'lines come: { "characterId": their exact id from that list, "words": the spoken words ' +
+    'exactly as they are written in the narration, without the quote marks }. Only people on ' +
+    'that list can be given lines there; leave "speech" empty when none of them speaks.\n\n' +
     'Respond with ONLY a JSON object: { "narration": string, "inventedEntities": string[], ' +
-    '"suggestedActions": [{ "text": string, "verb": string, "target"?: string }]' +
+    '"suggestedActions": [{ "text": string, "verb": string, "target"?: string }], ' +
+    '"speech": [{ "characterId": string, "words": string }]' +
     (earnsMoments(canonWorld)
       ? ', "moment"?: { "id": string, "size": string, "name": string }'
       : '') +
@@ -836,6 +845,7 @@ function buildUserMessage(params) {
     timeSection,
     whereSection,
     sheetSection,
+    speakersSection,
   } = params;
   const rollSection = buildRollSection(resolution, canonWorld);
   const effectsSection = params.save
@@ -879,7 +889,35 @@ function buildUserMessage(params) {
     entitySections +
     (exitsSection ? '\n\n' + exitsSection : '') +
     (turnSection ? '\n\n' + turnSection : '') +
-    (sheetSection ? '\n\n' + sheetSection : '')
+    (sheetSection ? '\n\n' + sheetSection : '') +
+    (speakersSection ? '\n\n' + speakersSection : '')
+  );
+}
+
+/**
+ * The characters present this turn, who may be given spoken lines (L-731;
+ * PT3): those in the scene (`entityRefs`), and on a battle map the people in
+ * sight there, figures from stat blocks among them. Ids, in that order.
+ */
+function presentCharacters(canonWorld, entityRefs, position, view) {
+  const characters = canonWorld.characters || {};
+  const ids = (entityRefs || []).filter((id) => characters[id] && !characters[id].retired);
+  if (view) {
+    for (const { character } of peopleInSight(canonWorld, position, view.inSight)) {
+      if (!ids.includes(character.id)) ids.push(character.id);
+    }
+  }
+  return ids;
+}
+
+// The WHO CAN SPEAK list (L-731): the characters present, by id and name.
+function buildSpeakersSection(canonWorld, present) {
+  const characters = canonWorld.characters || {};
+  return (
+    'WHO CAN SPEAK (only these may be given lines in "speech"):\n' +
+    (present.length
+      ? present.map((id) => '- ' + id + ': ' + characters[id].name).join('\n')
+      : '(nobody here)')
   );
 }
 
@@ -910,6 +948,7 @@ function fallbackNarration(actionText, resolution) {
     narration: resolution.fallback || ('You ' + actionText + '. ' + constraintsText).trim(),
     inventedEntities: [],
     suggestedActions: [],
+    speakers: [],
   };
 }
 
@@ -996,6 +1035,8 @@ function resolveSceneEntityIds(canonWorld, save, proposedAction, hidden) {
  *   entityRefs: string[],
  *   inventedEntities: string[],
  *   suggestedActions: [{ text, verb?, target? }],
+ *   speakers: [{ characterId, from, to }],   — spoken lines (L-731; ./speakers.js)
+ *   talkingTo?: string,      — the character the player talks to, present
  * }>}
  */
 async function narrateResolution(params) {
@@ -1009,6 +1050,11 @@ async function narrateResolution(params) {
   const hidden = view ? outOfSight(canonWorld, position, view) : null;
   const entityRefs = resolveSceneEntityIds(canonWorld, save, proposedAction, hidden);
   const entityContexts = await retrieveContextForEntities({ saveRef, save, entityIds: entityRefs });
+  // Who may speak (L-731), and whom the player talks to: their full portrait.
+  const present = presentCharacters(canonWorld, entityRefs, position, view);
+  const talking = speakers.talkingTo(proposedAction, present);
+  const told = (answer) =>
+    Object.assign({ entityRefs }, talking ? { talkingTo: talking } : {}, answer);
 
   let raw;
   try {
@@ -1026,6 +1072,7 @@ async function narrateResolution(params) {
         timeSection: buildTimeSection(save, resolution),
         whereSection: buildWhereSection(canonWorld, position, save),
         sheetSection: buildSheetSection(save, canonWorld),
+        speakersSection: buildSpeakersSection(canonWorld, present),
         save,
       }),
       maxOutputTokens: MAX_OUTPUT_TOKENS,
@@ -1034,7 +1081,7 @@ async function narrateResolution(params) {
     });
   } catch (err) {
     console.error('narrateResolution: callGemini failed, falling back to constraint recap', err);
-    return Object.assign({ entityRefs }, fallbackNarration(actionText, resolution));
+    return told(fallbackNarration(actionText, resolution));
   }
 
   if (!isValidRawNarration(raw)) {
@@ -1042,23 +1089,26 @@ async function narrateResolution(params) {
       'narrateResolution: malformed model output, falling back to constraint recap',
       raw
     );
-    return Object.assign({ entityRefs }, fallbackNarration(actionText, resolution));
+    return told(fallbackNarration(actionText, resolution));
   }
 
-  return {
+  return told({
     narration: raw.narration,
-    entityRefs,
     inventedEntities: sanitizeStringArray(raw.inventedEntities),
     suggestedActions: sanitizeSuggestions(raw.suggestedActions, knownEntities),
     // The fate it chose for a player down (L-827), when asked.
     ...(Object.keys(FATE_WORDS).includes(raw.fate) ? { fate: raw.fate } : {}),
     // A story moment it named (L-842), for the rules to pay.
     ...(momentOf(raw.moment, canonWorld) ? { moment: momentOf(raw.moment, canonWorld) } : {}),
-  };
+    // Who speaks which lines (L-731): spans of the narration, present
+    // characters only.
+    speakers: speakers.spansOf(raw.narration, raw.speech, present),
+  });
 }
 
 module.exports = {
   narrateResolution,
+  presentCharacters,
   resolveSceneEntityIds,
   sanitizeSuggestions,
   buildWhereSection,

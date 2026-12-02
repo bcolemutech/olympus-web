@@ -22,6 +22,8 @@ const { lookAt, lookTargetOf } = require('./looking');
 const { planTownStep, walksTown, townPlanOf } = require('./town-steps');
 const { lookInTown, townRecordOf } = require('./town-seen');
 const { foundIn, knownWorld, UNKNOWN } = require('./town-found');
+// Spoken lines kept with their words when rules' lines go before them (L-731).
+const { relocate, withNarration } = require('./speakers');
 const clock = require('../loom-canon/clock');
 const maps = require('../loom-canon/maps');
 const mapDoors = require('../loom-canon/doors');
@@ -255,6 +257,9 @@ async function runTurnPipeline(params) {
           })
         : null;
     resolution2 = withFate(canonWorld, save, resolution, told);
+    const endNarration = [resolution2.constraints.join(' '), told && told.narration]
+      .filter(Boolean)
+      .join(' ');
     return commitTurn({
       db,
       saveRef,
@@ -264,9 +269,9 @@ async function runTurnPipeline(params) {
       actionText: 'end turn',
       proposedAction,
       resolution: resolution2,
-      narration: [resolution2.constraints.join(' '), told && told.narration]
-        .filter(Boolean)
-        .join(' '),
+      narration: endNarration,
+      // Its spoken lines (L-731), moved past the rules' lines before them.
+      speakers: told ? relocate(told.speakers, told.narration, endNarration) : [],
       entityRefs: told ? told.entityRefs : [],
       inventedEntities: told ? told.inventedEntities : [],
       suggestedActions: told ? told.suggestedActions : [],
@@ -467,8 +472,7 @@ async function runTurnPipeline(params) {
       });
       const lines = step.lines || [];
       return {
-        ...fell,
-        narration: [lines.join(' '), fell.narration].filter(Boolean).join(' '),
+        ...withNarration(fell, [lines.join(' '), fell.narration].filter(Boolean).join(' ')),
         step: {
           cell: step.cell,
           point: step.point || null,
@@ -487,8 +491,7 @@ async function runTurnPipeline(params) {
       });
       const lines = step.lines || [];
       return {
-        ...struck,
-        narration: [lines.join(' '), struck.narration].filter(Boolean).join(' '),
+        ...withNarration(struck, [lines.join(' '), struck.narration].filter(Boolean).join(' ')),
         step: {
           cell: step.cell,
           point: step.point || null,
@@ -514,8 +517,7 @@ async function runTurnPipeline(params) {
       });
       const lines = step.lines || [];
       return {
-        ...fought,
-        narration: [lines.join(' '), fought.narration].filter(Boolean).join(' '),
+        ...withNarration(fought, [lines.join(' '), fought.narration].filter(Boolean).join(' ')),
         step: {
           cell: step.cell,
           point: step.point || null,
@@ -550,10 +552,10 @@ async function runTurnPipeline(params) {
       action: { verb: 'leave', exit: step.exit.id, name: step.exit.name },
     });
     if (!step.reactionLines) return left;
-    return {
-      ...left,
-      narration: [step.reactionLines.join(' '), left.narration].filter(Boolean).join(' '),
-    };
+    return withNarration(
+      left,
+      [step.reactionLines.join(' '), left.narration].filter(Boolean).join(' ')
+    );
   }
 
   let actionText = params.actionText;
@@ -705,12 +707,10 @@ async function runTurnPipeline(params) {
   if (out) {
     const walked = await walkThere(params, out.target);
     if (!walked.step || !walked.step.left) return walked;
-    return {
-      ...walked,
-      narration: ['You make your way to ' + out.way.name + '.', walked.step.setOut]
-        .filter(Boolean)
-        .join(' '),
-    };
+    return withNarration(
+      walked,
+      ['You make your way to ' + out.way.name + '.', walked.step.setOut].filter(Boolean).join(' ')
+    );
   }
 
   const resolution = await adjudicateAction({
@@ -790,6 +790,9 @@ async function runTurnPipeline(params) {
     discovered: newlyDiscovered(canonWorld, save, resolution),
     // A story moment NARRATE named (L-842), paid once by the rules.
     moment: told.moment || null,
+    // Who speaks which lines, and whom the player talks to (L-731).
+    speakers: told.speakers,
+    talkingTo: told.talkingTo || null,
   });
   return withSuggestion(answer, { saveRef, canonWorld });
 }
@@ -958,8 +961,7 @@ async function townStep(params, target) {
       action: { verb: 'move', target: step.leave, enter: true },
     });
     return {
-      ...left,
-      narration: [lines.join(' '), left.narration].filter(Boolean).join(' '),
+      ...withNarration(left, [lines.join(' '), left.narration].filter(Boolean).join(' ')),
       // The setting out's own account, for a walk out told whole (#669).
       step: { ...answer.step, townPoint: null, left: step.leave, setOut: left.narration },
     };
@@ -971,8 +973,7 @@ async function townStep(params, target) {
     action: { verb: 'move', target: step.enter.id, enter: true },
   });
   return {
-    ...entered,
-    narration: [lines.join(' '), entered.narration].filter(Boolean).join(' '),
+    ...withNarration(entered, [lines.join(' '), entered.narration].filter(Boolean).join(' ')),
     step: { ...answer.step, townPoint: null, entered: step.enter.id },
   };
 }
@@ -1154,10 +1155,7 @@ async function confirmTurn(params, { save, saveRef, canonWorld }, pending) {
     proposed: pending.proposedAction,
     confirmed: true,
   });
-  return {
-    ...acted,
-    narration: lines.concat([acted.narration]).filter(Boolean).join(' '),
-  };
+  return withNarration(acted, lines.concat([acted.narration]).filter(Boolean).join(' '));
 }
 
 /**
@@ -1243,11 +1241,12 @@ async function walkThere(params, target) {
     next = { plan: true };
   }
   return {
-    ...answer,
-    narration:
+    ...withNarration(
+      answer,
       answer.step.entered || answer.step.left
         ? answer.narration
-        : lines.join(' ') || answer.narration,
+        : lines.join(' ') || answer.narration
+    ),
     step: { ...answer.step, turns: turns + 1 },
   };
 }

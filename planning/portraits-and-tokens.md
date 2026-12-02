@@ -1,6 +1,6 @@
 # The Loom — Portraits and Tokens — Design Document v0.1
 
-**Status:** Decided (2026-10-11); **refreshed 2026-12-02** (§3.1), since L-930 tokens and L-814 built most of it. Sub-issues L-731 to L-733 filed as #937–#939 (§6).
+**Status:** Decided (2026-10-11); **refreshed 2026-12-02** (§3.1), since L-930 tokens and L-814 built most of it. Sub-issues L-731 to L-733 filed as #937–#939 (§6); L-731 built 2026-12-02.
 **Project:** Olympus (`olympus-dfa00`)
 **Epic:** L-730 (#526)
 **Phase:** 7 — Map-first Loom ([`roadmap.md`](./roadmap.md) §4). Comes before L-740 (X2).
@@ -118,6 +118,7 @@ Answered:
 - **NARRATE marks speakers.** Its output gains a list of spans, `{ characterId, from, to }`, for lines a character speaks. Only characters present can be named.
 - **The panel** sets a small portrait beside each spoken line (P6). Lines with no speaker are plain narration.
 - **The cost:** a few output tokens a turn; no extra model call.
+- **Built (L-731, 2026-12-02):** the model gives each line's words (`speech: [{ characterId, words }]`), not offsets, since it can't count characters reliably; the rules find the words in its narration and keep the spans, quote marks included, moving them with their words when the rules' lines go before them. Present means in the scene, or on a battle map in sight (figures too). The full portrait shows for a speech verb (talk, ask, persuade…) aimed at someone present (`functions/loom-turn/speakers.js`).
 
 ### 4.6 The panels
 
