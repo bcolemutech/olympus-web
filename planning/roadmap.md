@@ -178,6 +178,10 @@ A world bible and manuscript app of its own, in the spirit of Campfire, from ide
 | **M-400 Versions and export** (#897)            | 📋 Planned; stories filed when next        |
 | **M-500 Manuscripts** (#898)                    | 📋 Planned; stories filed when next        |
 
+### The Palaestra (drafted 2026-12-02)
+
+A handicapped pool league app of its own: rolling round-robin leagues, races set from a Fargo-style rating each player carries across leagues, per-league tournaments, and an admin MCP connector. Design: [`the-palaestra-design.md`](./the-palaestra-design.md). Its gap sheet was answered 2026-12-02; its open questions (§15) are next, then epics P-100 to P-600 are filed. Doesn't touch the Loom.
+
 ### Not yet placed
 
 Ideas from earlier phases with no epic yet. Each needs a home before it is planned.
