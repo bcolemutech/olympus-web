@@ -137,6 +137,7 @@
       menuButtons: [], // buttons later epics add to the menu bar
       rules: false, // the rules reference is open (L-805)
       character: false, // the Character panel is open (L-814)
+      people: false, // the People panel is open (L-732)
       subdue: false, // attacks strike to knock out (L-828; combat DF4)
       faster: readFaster(), // foes' turns aren't played out (L-828; UI3)
     }),

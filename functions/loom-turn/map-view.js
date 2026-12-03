@@ -12,6 +12,7 @@ const { apOf, turnStateOf } = require('../loom-models');
 const { planOn, doorStatesOf, objectStatesOf, hasKey, pricesFor, viewPrices } = require('./steps');
 const { knownMap, artLink, drawnGeometry } = require('./known-map');
 const tokens = require('../loom-canon/tokens');
+const metPeople = require('./people');
 const sight = require('../loom-canon/sight');
 const levels = require('../loom-canon/levels');
 const realmBorders = require('../loom-canon/realm-borders');
@@ -59,7 +60,8 @@ const TOWN_SPAN = 1000; // town coordinates run 0–1000 each way (place.positio
  * world's game system for the rules reference (../loom-canon/checks.js rulesOf).
  * `character` is the character's sheet as the player reads it, for the
  * Character panel and the strip on the map (L-814; ../loom-canon/sheets.js
- * characterView), or null for a save without one. `fight` is the fight
+ * characterView), or null for a save without one. `met` is everyone the
+ * save has met, for the People panel (L-732; ./people.js viewOf). `fight` is the fight
  * the save is in (L-821; ../loom-modules/combat/play.js viewOf): the round,
  * whose turn, and everyone in it in order, or null. `combat` is what the
  * player fights with on a battle map (L-828), or null elsewhere. `wilds` is
@@ -190,6 +192,9 @@ function mapView(canonWorld, save, record, townRecord) {
     // Their own token (L-933): a portrait's link and crop, or their upload's
     // file to read as its owner; null with none (drawn as initials).
     token: tokens.forPlayer(save.character && save.character.token),
+    // Everyone the save has met, for the People panel (L-732): only those in
+    // `save.met`, never a word about anyone it hasn't.
+    met: metPeople.viewOf(canonWorld, save),
     // A level offered at the last long rest and not yet taken (L-845), with
     // the rules' own suggestion: the level-up form after a reload.
     levelUp: levelUpView(canonWorld, save),

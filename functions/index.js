@@ -929,7 +929,7 @@ exports.loomPlayTurn = onCall(async (request) => {
  *
  * Data: { worldId: string, saveId: string }
  * Returns: { worldId, name, here, places[], links[], town, battleMap, turn, time, rules,
- *            character, map }
+ *            character, met, map }
  */
 exports.loomGetMap = onCall(async (request) => {
   const uid = requireLoomAuth(request);

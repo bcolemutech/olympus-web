@@ -1,0 +1,49 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>The Loom's People panel, for tests</title>
+    <!--
+      The People panel (public/apps/loom/js/people.js; L-732 / #938) on the real
+      store and components (Preact, its hooks and htm at the page's versions,
+      from the tests' copy), with the menu bar stubbed: the button it adds is
+      kept in window.__menu. For headless Chrome (tests/loom-people-page.test.js).
+    -->
+    <link rel="stylesheet" href="/styles/app.css" />
+    <link rel="stylesheet" href="/apps/loom/loom.css" />
+    <style>
+      body {
+        margin: 0;
+        padding: 16px;
+        background: #0a0e1a;
+        color: #ece6d8;
+        font-family: system-ui, sans-serif;
+      }
+    </style>
+  </head>
+  <body>
+    <script src="/preact.umd.js"></script>
+    <script src="/preact-hooks.umd.js"></script>
+    <script src="/htm.umd.js"></script>
+    <script>
+      window.Loom = {};
+    </script>
+    <script src="/apps/loom/js/state.js"></script>
+    <script src="/apps/loom/js/ui.js"></script>
+    <script>
+      Loom.shell = {
+        addMenuButton(b) {
+          window.__menu = b;
+          const button = document.createElement('button');
+          button.id = 'loom-menu-' + b.id;
+          button.textContent = b.label;
+          button.addEventListener('click', b.onClick);
+          document.body.appendChild(button);
+        },
+      };
+    </script>
+    <script src="/apps/loom/js/token-picker.js"></script>
+    <script src="/apps/loom/js/people.js"></script>
+  </body>
+</html>
