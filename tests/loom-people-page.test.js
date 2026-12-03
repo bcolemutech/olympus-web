@@ -246,13 +246,13 @@ each('Escape goes back from a card, then shuts the panel; focus stays in it', as
   await page.click('[data-person="tam"]');
   await page.waitForSelector('#loom-person-card');
   // Focus moved to Back when the list's button went, so the key still reaches the panel.
-  expect(await page.evaluate(() => document.activeElement.id)).toBe('loom-person-back');
+  await page.waitForFunction(() => document.activeElement.id === 'loom-person-back');
 
   await page.keyboard.press('Escape');
   await page.waitForSelector('#loom-people-list');
   expect(await page.locator('#loom-person-card').count()).toBe(0);
   // Back on the list, focus is on the entry they came from.
-  expect(await page.evaluate(() => document.activeElement.dataset.person)).toBe('tam');
+  await page.waitForFunction(() => document.activeElement.dataset.person === 'tam');
 
   await page.keyboard.press('Escape');
   await page.waitForFunction(() => !document.getElementById('loom-people'));
