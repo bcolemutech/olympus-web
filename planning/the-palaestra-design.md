@@ -1,8 +1,8 @@
 # The Palaestra — Design Document v0.1
 
-**Status:** Draft. Gap sheet answered 2026-12-02 (§0); open questions in §15 still to be put to the owner. No epics filed yet.
+**Status:** Planned. Gap sheet answered 2026-12-02 and open questions 2026-12-03 (§0). Epics P-100 to P-500 filed 2026-12-03 (#951–#955); stories for P-100 and P-200 filed (§16), the rest filed when next.
 **Project:** Olympus (`olympus-dfa00`)
-**Phase:** The Palaestra, its own app and phase, prefix **P-**, label `palaestra` (milestone to be created).
+**Phase:** The Palaestra, its own app and phase, prefix **P-**, label `palaestra`, milestone #28 The Palaestra.
 **App:** `public/apps/palaestra/`, opened by a `palaestra` claim. **MCP connector:** `/mcp/palaestra`.
 **Depends on:** the MCP host (MCP Initiative 1, [`initiative-1-mcp-foundation.md`](./initiative-1-mcp-foundation.md)).
 
@@ -56,6 +56,30 @@ The Palaestra runs handicapped pool leagues: everyone plays everyone on a rollin
 - **PL4** — The admin MCP can read and write.
 - **PL5** — Named The Palaestra; MCP connector `palaestra`.
 
+### Open questions answered (2026-12-03)
+
+- **RA8** — Break-and-runs weigh **1.5 games** in the rating fit (`BR_WEIGHT` in static config), for the runner's win and the opponent's loss. Only live-scored matches record them; a quick result counts every game as 1. Other stats are never weighted. (Q1)
+- **RA9** — Decay half-life **365 days**, in static config; changing it is a recompute. (Q5)
+- **RA10** — Default seed **400** (Tier 4 Pike); the tier boundaries stay as in §4.3. (Q4)
+- **LG9** — Standings rank by **match wins, then points, then game win %**. Points stay as LG6 (2 a win, 1 a hill loss). This replaces LG6's sort. (Q2)
+- **LG10** — The sweep's choice per pairing is **suggested by a rule and changed by the admin**: the player more behind forfeits; equally behind, waive. (Q3)
+- **LG11** — A player leaving a league: their **unplayed pairings are waived, played results kept**. They leave the standings table and can be added back. (Q6)
+- **PL6** — A **platform `roles` claim** map (`{ palaestra: 'admin' }`), set by a new `setUserAppRole` callable in The Pantheon. (Q8)
+- **PL7** — **Palaestra admins invite**: `palaestraInvitePlayer` takes an email on a player record, makes the login as `inviteUser` does (Firebase's password-setup email) with the `palaestra` app only, and links the record; an existing Olympus user is given the app and linked. League admins may invite players in their leagues.
+- **PL8** — **No notifications in v1**; overdue pairings and tournament matches show in the app. Email or push is Idea #966. (Q7)
+- **PL9** — **Pool Powerups stays separate**; a side game in the live scorer is Idea #967. (Q9)
+- **PL10** — **The connector grows with each epic**: P-200 ships it with players, leagues, matches and standings; P-300 to P-500 add their tools. The P-600 epic is dropped.
+- **PL11** — **App admins only** may connect the connector; league admins use the app.
+
+### Decided in design (2026-12-03, not asked)
+
+- **D1** — **Reads.** Any `palaestra` user reads players (names, ratings, stats; no emails are stored). A league, its standings and pairings, its matches and its tournaments are read by its members (`memberUids[]` on the league, the linked players' users), its admins and app admins. The audit log is read by app admins, and by a league's admins for its entries. Every client write is denied.
+- **D2** — **Shared plans.** `config.js` and `race.js` are the same bytes in `public/apps/palaestra/js/` and `functions/palaestra/`, and a test fails if they differ, as for the Loom's shared files.
+- **D3** — **Corrections come with matches.** Editing and voiding a match, and the audit log's writes, are in P-200; the audit log's screen is in P-400.
+- **D4** — **Before cycles,** any pairing in a league may be played; P-400 adds cycles and due pairings.
+- **D5** — **Every epic ends with a story testing it by hand,** as the Muse's do. P-100's checks are folded into P-208.
+- **D6** — **Who records a match:** a user linked to one of its two players, a league admin of its league, or an app admin.
+
 ---
 
 ## 1. Goals and non-goals
@@ -72,7 +96,7 @@ The Palaestra runs handicapped pool leagues: everyone plays everyone on a rollin
 
 - Reporting to FargoRate or APA, or importing their ratings. Seeds can be typed in by hand.
 - Team play, money, or payouts.
-- Push notifications. Deferred; see Open questions.
+- Notifications. Deferred (PL8, Idea #966).
 
 ---
 
@@ -114,7 +138,7 @@ Bradley–Terry on the Fargo scale. For players A and B:
 P(A wins a game) = 1 / (1 + 2^(-(R_A - R_B) / 100))
 ```
 
-- **Input:** every non-voided, non-forfeit game from every league and tournament. A match scored 5–3 is 5 games won and 3 lost; no per-game detail is required.
+- **Input:** every non-voided, non-forfeit game from every league and tournament. A match scored 5–3 is 5 games won and 3 lost; no per-game detail is required. Where a match's games are recorded (the live scorer), a break-and-run weighs `BR_WEIGHT` = 1.5 games for the runner's win and the opponent's loss (RA8).
 - **Whole-history fit:** solve for the ratings that make all observed games most likely (weighted maximum likelihood, MM/Newton iterations). With hundreds of players this takes milliseconds.
 - **Recency decay:** a game's weight is `0.5^(ageDays / halfLifeDays)`. Default half-life is 365 days (Fargo uses about 3 years; a local league moves faster). Stored in static config.
 - **Prior / anchor:** each player has a weak Gaussian prior centred on their seed (σ = 150). This keeps ratings finite for 0-win players and pins the scale, since Bradley–Terry is otherwise shift-invariant.
@@ -122,7 +146,7 @@ P(A wins a game) = 1 / (1 + 2^(-(R_A - R_B) / 100))
 
 ### 4.2 Seeding and provisional ratings
 
-- Every player has a `seedRating`. The default comes from config (`DEFAULT_SEED = 450`, Tier 5 "Barracuda"). Admins can set it higher or lower at creation, or any time before the player is established.
+- Every player has a `seedRating`. The default comes from config (`DEFAULT_SEED = 400`, Tier 4 "Pike"; RA10). Admins can set it higher or lower at creation, or any time before the player is established.
 - **Displayed rating** blends the seed and the fit until the player has 30 games:
   ```
   w = max(0, 1 - games / 30)
@@ -145,7 +169,7 @@ P(A wins a game) = 1 / (1 + 2^(-(R_A - R_B) / 100))
 | 8    | Great White | 600–649 | Don't leave them a shot   |
 | 9    | Megalodon   | 650+    | Ancient, apex, unbeatable |
 
-The boundaries are on the Fargo scale. Since we don't import real Fargo ratings, they are only roughly comparable until seeds are calibrated (Open question 4).
+The boundaries are on the Fargo scale. Since we don't import real Fargo ratings, they are only roughly comparable until seeds are calibrated (RA10 kept them; revisit once there is play to judge by).
 
 ---
 
@@ -223,7 +247,7 @@ The game type is per match. Ratings are shared across game types.
 ### 7.2 Falling behind
 
 - **Behind count** per player = their pairings with `played < currentCycle − 1`. These show as **overdue** on the player's home screen, sorted first. The more someone is behind, the more of their list is flagged.
-- **Admin maintenance sweep** (not automatic): lists overdue pairings past `overdueThreshold` (default 2 cycles behind). For each one, the admin picks:
+- **Admin maintenance sweep** (not automatic): lists overdue pairings past `overdueThreshold` (default 2 cycles behind). Each row is preselected by a rule (LG10): the player more behind forfeits; if they are equally behind, waive. The admin can change any row to:
   - **Forfeit**: one player or both. The pairing counts as played.
   - **Waive / reset**: counts as played, with no result and no points.
   - **Leave**: do nothing.
@@ -242,9 +266,9 @@ The game type is per match. Ratings are shared across game types.
 | Other loss                                     | 0      |
 | Forfeit win / loss                             | 2 / 0  |
 
-Sorted by points, then match win %, then game win %. Columns: rank, player (tier icon), points, W–L, game W–L, behind count, rating. Players can see everyone's rating.
+Ranked by match wins, then points, then game win % (LG9). Columns: rank, player (tier icon), match wins, points, W–L, game W–L, behind count, rating. Players can see everyone's rating.
 
-Points totals reward playing, which fits the rolling format: catching up earns points. See Open question 2.
+Ranking by match wins rewards playing, which fits the rolling format: catching up earns wins. A player who has left the league (LG11) is left off the table.
 
 ---
 
@@ -275,11 +299,11 @@ Horizontally scrolling rounds with snap points, and a "My next match" pill at th
 
 Olympus today uses the `admin` (boolean) and `apps[]` claims. Palaestra needs app-level roles:
 
-- **Proposed platform extension:** a `roles` claim map, e.g. `{ palaestra: "admin" }`, set by a new `setUserAppRole` callable in The Pantheon. Reusable by future apps with roles.
+- **Platform extension (PL6):** a `roles` claim map, e.g. `{ palaestra: "admin" }`, set by a new `setUserAppRole` callable in The Pantheon. Reusable by future apps with roles.
 - **App admin** (`roles.palaestra == "admin"`): create leagues, manage all players, run tournaments, edit or void any match, use the MCP.
 - **League admin** (uid in `league.admins[]`): the same powers, but only within that league. Stored in Firestore, not in claims.
 - **Player** (`apps[]` contains `palaestra`): view leagues they belong to, record their own matches, use the live scorer.
-- **Players without logins:** admins create player records with `uid: null`. An invite link lets a person claim one; Olympus's `inviteUser` adds the `palaestra` app.
+- **Players without logins:** admins create player records with `uid: null`. An admin invites a person by email (`palaestraInvitePlayer`, PL7): the login is made with the `palaestra` app and linked to the record, or an existing user is linked.
 
 All writes go through callable Cloud Functions, which is the server-authority rule. Firestore rules allow reads only and deny client writes on `palaestra_*`.
 
@@ -296,7 +320,7 @@ palaestra_players/{playerId}
   /history/{matchId}  ratingBefore, ratingAfter, at
 
 palaestra_leagues/{leagueId}
-  name, status(active|archived), admins[], playerIds[],
+  name, status(active|archived), admins[], playerIds[], memberUids[],
   settings{ raceScale, raceMin, raceMax, breakFormat,
             advanceThreshold, overdueThreshold, cycleLimit|null, pointsScheme },
   currentCycle, createdAt
@@ -322,7 +346,7 @@ palaestra_tournaments/{tid}
 palaestra_audit/{id}  actor, action, target, before, after, at
 ```
 
-Static config (`/apps/palaestra/config.js` and `functions/palaestra/config.js`): tiers, `DEFAULT_SEED`, `PROVISIONAL_GAMES`, `HALF_LIFE_DAYS`, `PRIOR_SIGMA`, default league settings, round bonuses.
+Static config (`public/apps/palaestra/js/config.js` and `functions/palaestra/config.js`, the same bytes; D2): tiers, `DEFAULT_SEED` (400), `PROVISIONAL_GAMES` (30), `HALF_LIFE_DAYS` (365), `PRIOR_SIGMA` (150), `BR_WEIGHT` (1.5), default league settings, round bonuses.
 
 ---
 
@@ -331,6 +355,7 @@ Static config (`/apps/palaestra/config.js` and `functions/palaestra/config.js`):
 | Function                                                                              | Who             | Purpose                                           |
 | ------------------------------------------------------------------------------------- | --------------- | ------------------------------------------------- |
 | `palaestraCreatePlayer` / `UpdatePlayer` / `MergePlayers` / `LinkPlayerAccount`       | admin           | Player management, seeds, claiming                |
+| `palaestraInvitePlayer`                                                               | admin           | A login for a player record, by email (PL7)       |
 | `palaestraCreateLeague` / `UpdateLeague` / `SetLeaguePlayers` / `AdvanceCycle`        | admin           | League setup                                      |
 | `palaestraPreviewRace`                                                                | any             | Race and odds for two players, without locking    |
 | `palaestraFlipCoin`                                                                   | player in match | Server-side coin flip                             |
@@ -348,7 +373,7 @@ All return `{ success, message, data }`, matching the existing Olympus functions
 
 ## 12. Admin MCP (`/mcp/palaestra`)
 
-A connector on the existing MCP host (OAuth scope, audit log and rate limits as for the Muse). Requires the Palaestra admin role. Write tools call the same Cloud Function logic as the UI, so the MCP can never bypass validation.
+A connector on the existing MCP host (OAuth scope, audit log and rate limits as for the Muse). Requires the Palaestra app-admin role (PL11), checked at consent and on every call. Write tools call the same Cloud Function logic as the UI, so the MCP can never bypass validation. It ships in P-200 with the tools for players, leagues, matches and standings; P-300 to P-500 each add theirs (PL10).
 
 **Read**
 
@@ -405,29 +430,95 @@ Bulk-friendly: `create_player` and `add_players_to_league` accept arrays, so a l
 
 ---
 
-## 14. Epics (filed once §15 is answered)
+## 14. Epics (filed 2026-12-03)
 
-| Epic                          | Scope                                                                                                                               | Exit criteria                                                                                      |
-| ----------------------------- | ----------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------- |
-| **P-100 Foundations**         | App scaffold from `_template`, `apps.yaml` entry, `roles` claim + `setUserAppRole`, collections, rules + rules tests, static config | Admin and player roles gate the app correctly; rules tests pass in CI                              |
-| **P-200 MVP league**          | Player and league admin, rating engine + recompute, race calc, match start + quick result, standings, profiles                      | A league of 8+ players records 20 matches; ratings, races, and standings match hand-checked values |
-| **P-300 At the table**        | Live scorer, stat flags, lag/coin flip, game choice, offline queueing                                                               | A full match scored on a phone with Wi-Fi off mid-match, then synced correctly                     |
-| **P-400 Rolling round-robin** | Cycles, due/overdue, forfeits, maintenance sweep, audit log                                                                         | Cycle auto-advances at threshold; sweep forfeits change standings but not ratings                  |
-| **P-500 Tournaments**         | Setup, draw, byes, single/double elim, round bonuses, bracket UI, tournament forfeits                                               | 11-player double-elim runs to completion with byes and one withdrawal                              |
-| **P-600 Admin MCP**           | `/mcp/palaestra` read tools, then write tools                                                                                       | A league can be created, populated, and queried entirely from Claude                               |
+The connector grows with each epic (PL10), so the drafted P-600 is dropped.
 
-The MCP's read tools could move up to P-200 if Claude-driven setup is wanted sooner.
+| Epic                                     | Scope                                                                                                                                                               | Exit criteria                                                                                                           |
+| ---------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------- |
+| **P-100 Foundations** (#951)             | App scaffold from `_template`, `apps.yaml` entry, `roles` claim + `setUserAppRole`, collections, rules + rules tests, static config                                 | Admin and player roles gate the app correctly; rules tests pass in CI                                                   |
+| **P-200 The first league** (#952)        | Players and invites, leagues and pairings, rating engine + recompute, race calc, match start + quick result + corrections, standings, home, profiles, the connector | A league of 8+ players, set up from Claude, records 20 matches; ratings, races, and standings match hand-checked values |
+| **P-300 At the table** (#953)            | Lag/coin flip, game choice, live scorer, stat flags, offline queueing                                                                                               | A full match scored on a phone with Wi-Fi off mid-match, then synced correctly                                          |
+| **P-400 The rolling round-robin** (#954) | Cycles, due/overdue, forfeits, maintenance sweep, audit log screen, their connector tools                                                                           | Cycle auto-advances at threshold; sweep forfeits change standings but not ratings                                       |
+| **P-500 Tournaments** (#955)             | Setup, draw, byes, single/double elim, round bonuses, bracket UI, tournament forfeits, their connector tools                                                        | 11-player double-elim runs to completion with byes and one withdrawal                                                   |
 
 ---
 
-## 15. Open questions
+## 15. Open questions (answered 2026-12-03)
 
-1. **Weighted wins:** should break-and-runs (or 9-ball/10-ball breaks) count as more than one game in the rating fit? Default is no, matching Fargo. If yes, the weight becomes a static config value.
-2. **Points vs. activity:** total points favour players who play more. Should standings also show (or sort by) points per match?
-3. **Who takes a sweep forfeit:** admin choice per pairing (current design), or a rule such as "the player more behind forfeits"?
-4. **Seed calibration:** is the default seed of 450 and the tier boundaries right for this player pool? Revisit after the first 100 matches.
-5. **Decay half-life:** 365 days, or longer for a small, infrequent league?
-6. **Leaving a league:** keep the player's pairings as waived, or remove them? (Ratings are unaffected either way.)
-7. **Notifications:** remind players about overdue pairings and tournament calls, by email (existing infra) or push?
-8. **`roles` claim:** confirm the platform-level `roles` map, versus Palaestra-only roles stored in Firestore.
-9. **Pool Powerups:** should the existing `pool-powerups.jsx` handicap-card applet plug into Palaestra matches as an optional side game?
+All answered; the decisions are in §0.
+
+1. **Weighted wins:** break-and-runs weigh 1.5 games (RA8).
+2. **Points vs. activity:** standings rank by match wins, then points, then game win % (LG9).
+3. **Who takes a sweep forfeit:** suggested by a rule, chosen by the admin (LG10).
+4. **Seed calibration:** default seed 400; tiers unchanged (RA10).
+5. **Decay half-life:** 365 days, in config (RA9).
+6. **Leaving a league:** unplayed pairings waived, results kept (LG11).
+7. **Notifications:** none in v1 (PL8); Idea #966.
+8. **`roles` claim:** the platform `roles` map (PL6).
+9. **Pool Powerups:** left separate (PL9); Idea #967.
+
+---
+
+## 16. Sub-issues
+
+### P-100 (filed 2026-12-03)
+
+| ID    | Story                             | Issue | Depends on | Model  |
+| ----- | --------------------------------- | ----- | ---------- | ------ |
+| P-101 | The roles claim                   | #956  | —          | Sonnet |
+| P-102 | The app, its config and its rules | #957  | P-101      | Sonnet |
+
+### P-200 (filed 2026-12-03)
+
+| ID    | Story                        | Issue | Depends on   | Model  |
+| ----- | ---------------------------- | ----- | ------------ | ------ |
+| P-201 | Players and invites          | #958  | P-102        | Sonnet |
+| P-202 | Leagues and pairings         | #959  | P-201        | Sonnet |
+| P-203 | The rating engine            | #960  | P-201        | Opus   |
+| P-204 | Races                        | #961  | P-201, P-202 | Sonnet |
+| P-205 | Matches                      | #962  | P-202–P-204  | Opus   |
+| P-206 | Standings, home and profiles | #963  | P-205        | Opus   |
+| P-207 | The Palaestra connector      | #964  | P-201–P-206  | Opus   |
+| P-208 | Testing the epic by hand     | #965  | P-201–P-207  | Sonnet |
+
+### Later epics (planned; filed when next)
+
+**P-300 At the table** (#953)
+
+| ID    | Story                     | Depends on  | Model  |
+| ----- | ------------------------- | ----------- | ------ |
+| P-301 | The lag and the coin flip | P-200       | Sonnet |
+| P-302 | The live scorer           | P-301       | Opus   |
+| P-303 | Bad Wi-Fi                 | P-302       | Opus   |
+| P-304 | Testing the epic by hand  | P-301–P-303 | Sonnet |
+
+- **P-301:** `palaestraFlipCoin` (server RNG, kept on the match); the setup screen's Lag / Flip coin step; the winner chooses the game or the break; `breakFormat` (alternate or winner) sets who breaks after.
+- **P-302:** `palaestraRecordGame`; the two-halves scorer with race pips, the stat-flag sheet (break-and-run, on the break, scratch on the money ball, who broke), undo by toast, Finish at the race; per-game detail feeds RA8's weight and the profile's stats; `get_match` shows the games.
+- **P-303:** Firestore offline persistence for reads; scorer taps queued on the phone and retried in order, idempotent on the server; a "syncing" sign.
+
+**P-400 The rolling round-robin** (#954)
+
+| ID    | Story                    | Depends on  | Model  |
+| ----- | ------------------------ | ----------- | ------ |
+| P-401 | Cycles and due pairings  | P-200       | Opus   |
+| P-402 | Forfeits and the sweep   | P-401       | Sonnet |
+| P-403 | The audit log            | P-200       | Sonnet |
+| P-404 | Testing the epic by hand | P-401–P-403 | Sonnet |
+
+- **P-401:** `currentCycle`, due and one-cycle-ahead playability in `palaestraStartMatch`, auto-advance at `advanceThreshold`, `palaestraAdvanceCycle`, `cycleLimit`; behind counts in standings and overdue first on Home; connector `advance_cycle`.
+- **P-402:** `palaestraForfeit` (explicit), `palaestraOverdueReport` / `palaestraApplySweep` with LG10's suggestions; the Maintenance screen; forfeits in standings, never ratings; connector `record_forfeit`, `overdue_report`, `apply_sweep`.
+- **P-403:** the audit log screen, filterable by league, actor, action and date; connector `list_audit`.
+
+**P-500 Tournaments** (#955)
+
+| ID    | Story                      | Depends on  | Model  |
+| ----- | -------------------------- | ----------- | ------ |
+| P-501 | Brackets                   | P-200       | Opus   |
+| P-502 | Running a tournament       | P-501       | Opus   |
+| P-503 | The bracket view and setup | P-502       | Sonnet |
+| P-504 | Testing the epic by hand   | P-501–P-503 | Sonnet |
+
+- **P-501:** a pure bracket plan: single and double elimination for any field size, seeded shuffle and random byes, advancement, walkovers, the grand final and its reset.
+- **P-502:** `palaestraCreateTournament` / `SetEntrants` / `StartTournament` / `TournamentForfeit`; round bonuses in the race; a final match advances the bracket; connector `create_tournament`, `set_tournament_entrants`, `start_tournament`, `tournament_forfeit`, `get_tournament`.
+- **P-503:** the setup screen (entrants checklist, format, round bonuses, Start with a lock warning), the bracket view (§8.3) and "My next match" on Home.
