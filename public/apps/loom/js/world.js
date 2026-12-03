@@ -25,6 +25,12 @@
   //   card, its distance, time, ground crossed and how wild it is. A journey
   //   under way is drawn as the way still ahead, a tent at each camp made and
   //   the save's marker in the wilds, with Continue and Stop on the card.
+  // - You (L-733; planning/portraits-and-tokens.md PT5): the marker, at the
+  //   place you are in or in the wilds, is your token as the grid views draw
+  //   it (draw.js token(): your picture in its framed ring, else your
+  //   initials), standing on the spot, sized for the map's zoom. A click on
+  //   it is a click on the place, or in the wilds opens its card with
+  //   Continue and Stop.
 
   var Loom = window.Loom;
   var M = Loom.mapMath;
@@ -33,6 +39,12 @@
   var HIT_RADIUS = 18; // px around a pin that a click selects
   var ROUTE_HIT = 6; // px either side of a route
   var LABEL_ALL_SCALE = 1.2; // above this zoom, every place is labelled
+  // Your token (L-733): its radius in px, smallest with the whole map in view
+  // and growing 3 px a doubling of the zoom up to the largest, so it reads on
+  // a whole-world view and stays modest zoomed in, whatever the map's size.
+  var YOU_MIN = 11;
+  var YOU_MAX = 20;
+  var YOU_PER_DOUBLING = 3;
   // A realm's soft edge (R8): the widths of its strokes as fractions of the
   // map's space, centred on the border and clipped to the land, so only the
   // inner half shows; each lays its alpha over the one before.
@@ -55,6 +67,7 @@
     closed: 0x4b5563,
     closedEdge: 0x9ca3af,
     here: 0xffb74d,
+    you: 0xffffff,
     edge: 0x0a0e1a,
     selected: 0xffffff,
     label: 0xe0e0e0,
@@ -79,6 +92,7 @@
     labels: {}, // place id → its label
     preview: null, // the way across country being looked at (L-367): { to, plan, ... }
     trek: null, // what was drawn of it, in screen px, for tests
+    you: null, // where your token was drawn, in screen px, for tests (L-733)
   };
 
   // ── Data ──────────────────────────────────────────
@@ -157,6 +171,7 @@
     world.look = null;
     world.preview = null;
     world.trek = null;
+    world.you = null;
   }
 
   // The world's art, as a texture under the camera: its screen-sized copy
@@ -184,7 +199,10 @@
     var trek = new PIXI.Graphics(); // the way across country (L-367)
     var pins = new PIXI.Graphics();
     var labels = new PIXI.Container();
+    var you = Loom.draw.token(); // your token, over the pins and labels (L-733)
+    you.container.visible = false;
     container.addChild(backdrop, art, painted, realms, realmNames, routes, trek, pins, labels);
+    container.addChild(you.container);
     world.nodes = {
       backdrop: backdrop,
       art: art,
@@ -195,6 +213,7 @@
       trek: trek,
       pins: pins,
       labels: labels,
+      you: you,
     };
   }
 
@@ -478,24 +497,81 @@
       goalRing(g, goal.x, goal.y, COLOURS.journey);
       drawn.journey = { path: ahead, camps: camps, goal: goal };
     }
-    // Standing in the wilds: where, as the place you are in is ringed.
-    if (data.wild && !data.here) {
-      var m = screen(data.wild);
-      g.circle(m.x, m.y, 11).stroke({ width: 2, color: COLOURS.here });
-      // At a camp the ring holds the tent; elsewhere a dot marks the spot.
-      var atCamp = drawn.journey
-        ? drawn.journey.camps.some(function (c) {
-            return Math.hypot(c.x - m.x, c.y - m.y) < 3;
-          })
-        : false;
-      if (!atCamp) {
-        g.circle(m.x, m.y, 4.5)
-          .fill({ color: COLOURS.here })
-          .stroke({ width: 1.5, color: COLOURS.edge });
-      }
-      drawn.marker = m;
-    }
+    // Standing in the wilds: where. Your token stands there (drawYou); at a
+    // camp it stands over the tent.
+    if (data.wild && !data.here) drawn.marker = screen(data.wild);
     world.trek = drawn;
+  }
+
+  // ── You (L-733) ───────────────────────────────────
+
+  // Your token's radius in px at this zoom: by how far in the camera is from
+  // the whole map fitting the panel (map-math.js minScale).
+  function youRadius(view) {
+    var map = world.data && world.data.map;
+    var whole = map && map.width ? M.minScale(engine.size(), map) : 0;
+    var zoom = whole > 0 ? view.scale / whole : 1;
+    var r = YOU_MIN + YOU_PER_DOUBLING * Math.log2(Math.max(1, zoom));
+    return Math.min(YOU_MAX, r);
+  }
+
+  // Where you stand on this map, in map units, and how: at the place you are
+  // in, or in the wilds. Null when you aren't on it.
+  function youSpot() {
+    var data = world.data;
+    if (!data) return null;
+    if (data.here) {
+      var here = placeById(data.here);
+      return here && typeof here.x === 'number' ? { x: here.x, y: here.y, at: 'place' } : null;
+    }
+    return data.wild ? { x: data.wild.x, y: data.wild.y, at: 'wild' } : null;
+  }
+
+  // Your token, standing on the spot: your picture in its framed ring, else
+  // your initials (draw.js token()). What it drew is kept for tests.
+  function drawYou(n, data, view) {
+    var spot = youSpot();
+    n.you.container.visible = Boolean(spot);
+    if (!spot) {
+      world.you = null;
+      return;
+    }
+    var foot = M.toScreen(view, spot.x, spot.y);
+    var r = youRadius(view);
+    var save = Loom.store.get().save;
+    n.you.update({
+      x: foot.x,
+      y: foot.y,
+      radius: r,
+      name: save && save.characterName,
+      fill: COLOURS.you,
+      ring: COLOURS.here,
+      picture: data.token || null,
+      standing: true,
+      onLoad: function () {
+        engine.draw();
+      },
+    });
+    world.you = {
+      at: spot.at,
+      x: foot.x,
+      y: foot.y,
+      radius: r,
+      // The disc's middle, raised on its stem.
+      centre: { x: foot.x, y: foot.y - r * (Loom.draw.standHeight() - 1) },
+      pictured: n.you.pictured,
+    };
+  }
+
+  // Whether a point in the panel is on your token: its disc, or the stem and
+  // base under it.
+  function youAt(point, view) {
+    var spot = youSpot();
+    if (!spot) return false;
+    var foot = M.toScreen(view, spot.x, spot.y);
+    var r = youRadius(view);
+    var top = foot.y - r * Loom.draw.standHeight() - 3;
+    return Math.abs(point.x - foot.x) <= r + 3 && point.y >= top && point.y <= foot.y + 4;
   }
 
   function draw(container, view) {
@@ -585,6 +661,7 @@
     Object.keys(world.labels).forEach(function (id) {
       if (!shown[id]) world.labels[id].visible = false;
     });
+    drawYou(n, data, view);
   }
 
   // ── Hit-testing and the menu ──────────────────────
@@ -625,9 +702,17 @@
     return best ? best.link : null;
   }
 
-  /** What is under a point: { kind: 'place', place } or { kind: 'route', link }. */
+  /**
+   * What is under a point: { kind: 'place', place }, { kind: 'route', link }
+   * or { kind: 'you' }, your token in the wilds. Your token at a place is a
+   * click on that place.
+   */
   function hit(point, view) {
     if (!world.data) return null;
+    if (youAt(point, view)) {
+      var here = world.data.here && placeById(world.data.here);
+      return here ? { kind: 'place', place: here } : { kind: 'you' };
+    }
     var place = placeAt(point, view);
     if (place) return { kind: 'place', place: place };
     var link = routeAt(point, view);
@@ -760,6 +845,42 @@
     });
   }
 
+  // A click on your token in the wilds (L-733): its card, with where you are
+  // and, on a journey, Continue and Stop (as the card under the map has them).
+  function openYou(point) {
+    var data = world.data;
+    var save = Loom.store.get().save;
+    var where = wildOn() ? Loom.wildView.groundAt(data, [data.wild.x, data.wild.y]) : null;
+    var items = [];
+    if (data.journey) {
+      var busy = Loom.state.turnInProgress;
+      var note = busy ? 'A turn is under way.' : undefined;
+      items.push(
+        {
+          label: 'Continue',
+          disabled: busy,
+          note: note,
+          onSelect: function () {
+            Loom.play.journeyOn();
+          },
+        },
+        {
+          label: 'Stop',
+          disabled: busy,
+          note: note,
+          onSelect: function () {
+            Loom.play.journeyStop();
+          },
+        }
+      );
+    }
+    engine.openMenu(point, {
+      title: (save && save.characterName) || 'You',
+      subtitle: 'In the wilds' + (where ? ', in the ' + where : ''),
+      items: items,
+    });
+  }
+
   // A click on the world map (I2): what is there, and a menu for it.
   function tap(point, view) {
     var found = hit(point, view);
@@ -772,6 +893,12 @@
         return;
       }
       Loom.map.render();
+      return;
+    }
+    if (found.kind === 'you') {
+      world.selected = null;
+      Loom.map.render();
+      openYou(point);
       return;
     }
     if (found.kind === 'route') {
@@ -855,7 +982,8 @@
     var place = point && world.data ? placeAt(point, view) : null;
     var id = place ? place.id : null;
     var route = !place && point && world.data ? routeAt(point, view) : null;
-    engine.panelCursor(place || route ? 'pointer' : '');
+    var you = point && world.data ? youAt(point, view) : false;
+    engine.panelCursor(place || route || you ? 'pointer' : '');
     if (id === world.hovered) return;
     world.hovered = id;
     engine.draw();
@@ -1084,6 +1212,14 @@
         ratingId: p.summary.ratingId,
         drawn: world.trek && world.trek.preview,
       };
+    },
+    /**
+     * Your token as drawn, for tests (L-733): where (`at`: place or wild), its
+     * foot and disc in px, its radius and whether its picture shows; null when
+     * you aren't on this map.
+     */
+    youDrawn: function () {
+      return world.you;
     },
     /** What is drawn of the journey: its way, camps and goal, and the marker (L-367). */
     trekDrawn: function () {
