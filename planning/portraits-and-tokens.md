@@ -151,7 +151,7 @@ On a battle map, the player and an NPC show as round tokens cut from their portr
 | ----- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----- | ---------- | ------ |
 | L-731 | **Speaking portraits:** NARRATE marks speakers (§4.5); a small portrait beside each spoken line; the full portrait of the one you talk to at the top (PT3)                          | #937  | —          | Opus   |
 | L-732 | **The People panel:** `save.met` written when a character is seen or spoken with; everyone met, with portrait, where met and how they feel; their card (PT4) — **built 2026-12-03** | #938  | —          | Sonnet |
-| L-733 | **Your token on the world and region maps** (PT5) — **built 2026-12-03**                                                                                                                                   | #939  | —          | Sonnet |
+| L-733 | **Your token on the world and region maps** (PT5) — **built 2026-12-03**                                                                                                            | #939  | —          | Sonnet |
 
 The three can be built side by side. Testing by hand is L-745, with L-740's.
 
