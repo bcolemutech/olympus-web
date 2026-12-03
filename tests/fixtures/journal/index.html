@@ -1,0 +1,50 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>The Loom's narration panel, for tests</title>
+    <!--
+      The side panel's narration (public/apps/loom/js/journal.js) on the real
+      store and components (Preact, its hooks and htm at the page's versions,
+      from the tests' copy), with the rest of the page stubbed: speaking
+      portraits beside spoken lines, and the full portrait of the one talked
+      to (L-731 / #937). For headless Chrome (tests/loom-speakers-page.test.js).
+    -->
+    <link rel="stylesheet" href="/styles/app.css" />
+    <link rel="stylesheet" href="/apps/loom/loom.css" />
+    <style>
+      body {
+        margin: 0;
+        padding: 16px;
+        background: #0a0e1a;
+        color: #ece6d8;
+        font-family: system-ui, sans-serif;
+      }
+      #story {
+        width: 360px;
+      }
+    </style>
+  </head>
+  <body>
+    <div id="story"></div>
+    <script src="/preact.umd.js"></script>
+    <script src="/preact-hooks.umd.js"></script>
+    <script src="/htm.umd.js"></script>
+    <script>
+      window.Loom = {};
+    </script>
+    <script src="/apps/loom/js/state.js"></script>
+    <script src="/apps/loom/js/ui.js"></script>
+    <script>
+      Loom.shell = { newLine() {}, raise() {} };
+      Loom.play = { confirm() {}, endTurn() {}, submitTurn() {}, suggest() {} };
+      Loom.map = { continuePlan() {} };
+    </script>
+    <script src="/apps/loom/js/token-picker.js"></script>
+    <script src="/apps/loom/js/journal.js"></script>
+    <script>
+      Loom.journal.mount(document.getElementById('story'));
+    </script>
+  </body>
+</html>

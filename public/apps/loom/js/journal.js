@@ -9,7 +9,10 @@
   // - the narration, each turn's action, roll card (L4) and text. A turn
   //   arrives whole from loomPlayTurn, and the newest is revealed at reading
   //   speed (K3); a click on it, Space or Escape shows the rest at once. A
-  //   live region holds the whole turn's text for screen readers;
+  //   live region holds the whole turn's text for screen readers. A line a
+  //   character speaks has their small portrait beside it, and a turn that
+  //   answers the player talking to someone has that one's full portrait at
+  //   its top (L-731; portraits PT3);
   // - the suggested actions, numbered for the keys 1–9;
   // - the input box, always there: Enter sends, Shift+Enter is a new line.
   //
@@ -307,9 +310,100 @@
       data-shown=${shown}
       onClick=${done ? undefined : finishReveal}
     >
-      ${text.slice(0, shown)}${!done &&
-      html`<span class="loom-log-unshown">${text.slice(shown)}</span>`}
+      ${spoken(text, props.speakers, 0, shown)}${!done &&
+      html`<span class="loom-log-unshown"
+        >${spoken(text, props.speakers, shown, text.length)}</span
+      >`}
     </p>`;
+  }
+
+  // ── Who speaks (L-731) ────────────────────────────
+
+  // A name's initials, for a speaker with no picture: "Orla Vance" → "OV".
+  function initialsOf(name) {
+    var words = String(name || '?')
+      .trim()
+      .split(/\s+/)
+      .filter(Boolean);
+    return words
+      .slice(0, 2)
+      .map(function (w) {
+        return w.charAt(0).toUpperCase();
+      })
+      .join('');
+  }
+
+  var FACE = 24; // px: a speaker's portrait beside their line
+
+  // A speaker's small portrait (their token picture, else their initials).
+  function Face(props) {
+    var who = props.who;
+    return html`<span class="loom-speech-face" title=${who.name} aria-hidden="true">
+      <${Loom.tokenPicker.Token}
+        picture=${who.token || null}
+        size=${FACE}
+        initials=${initialsOf(who.name)}
+      />
+    </span>`;
+  }
+
+  /**
+   * The narration from `lo` to `hi`, each spoken line in it marked with its
+   * speaker (`speakers`, spans of the text from loomPlayTurn), their face at
+   * the line's start.
+   */
+  function spoken(text, speakers, lo, hi) {
+    var out = [];
+    var at = lo;
+    (speakers || []).forEach(function (s, i) {
+      if (s.to <= lo || s.from >= hi || s.from < at) return;
+      var from = Math.max(s.from, lo);
+      var to = Math.min(s.to, hi);
+      if (from > at) out.push(text.slice(at, from));
+      out.push(
+        html`<span class="loom-speech" key=${'s' + i} data-speaker=${s.characterId}
+          >${from === s.from && html`<${Face} who=${s} />`}${text.slice(from, to)}</span
+        >`
+      );
+      at = to;
+    });
+    if (at < hi) out.push(text.slice(at, hi));
+    return out;
+  }
+
+  /**
+   * The full portrait of the one the player talks to (L-731), at the top of
+   * that turn: their whole picture, not the token's circle, and their name.
+   * Nothing for someone with no picture.
+   */
+  function Talking(props) {
+    var who = props.who;
+    var pair = hooks.useState(null);
+    var src = pair[0];
+    var setSrc = pair[1];
+    var key = Loom.tokenKey(who.token);
+    hooks.useEffect(
+      function () {
+        if (!key) return undefined;
+        var live = true;
+        Loom.tokenUrl(who.token)
+          .then(function (url) {
+            if (live) setSrc(url);
+          })
+          .catch(function () {
+            // No portrait this time: it can't be read.
+          });
+        return function () {
+          live = false;
+        };
+      },
+      [key]
+    );
+    if (!src) return null;
+    return html`<figure class="loom-talking" data-speaker=${who.characterId}>
+      <img class="loom-talking-image" src=${src} alt=${who.name} />
+      <figcaption class="loom-talking-name">${who.name}</figcaption>
+    </figure>`;
   }
 
   var FOE_GAP = 900; // ms between foes' cards rolling themselves (L-828)
@@ -368,6 +462,7 @@
     );
 
     return html`<div class="loom-log-entry">
+      ${entry.talking && html`<${Talking} who=${entry.talking} />`}
       ${entry.action && html`<p class="loom-log-action">${'> ' + entry.action}</p>`}
       ${(entry.cards || []).map(function (card, i) {
         return html`<${FoeCard}
@@ -389,6 +484,7 @@
       ${landed &&
       html`<${Narration}
         text=${entry.text}
+        speakers=${entry.speakers}
         reveal=${entry.reveal}
         onDone=${function () {
           setRead(true);
@@ -740,7 +836,9 @@
   /**
    * A turn's line: what the player did, its roll (if it was rolled), and the
    * narration, revealed as it is read. A new turn shows the last one whole.
-   * `extra.cards`: everyone else's attack cards this round (L-828).
+   * `extra.cards`: everyone else's attack cards this round (L-828);
+   * `extra.speakers`, who speaks which lines, and `extra.talking`, the one
+   * talked to (L-731).
    */
   function add(action, text, roll, extra) {
     finishReveal();
@@ -755,6 +853,9 @@
     // Experience earned and ranks risen by use (L-845): lines under it.
     var earned = earnedLines(extra);
     if (earned.length) entry.earned = earned;
+    // Who speaks which lines, and whom the player talks to (L-731).
+    if (extra && extra.speakers && extra.speakers.length) entry.speakers = extra.speakers;
+    if (extra && extra.talking) entry.talking = extra.talking;
     setJournal({ entries: journal().entries.concat([entry]), banner: null });
     Loom.shell.newLine(text); // the collapsed panel shows it, and opens
   }

@@ -501,6 +501,26 @@ function validateTurn(data) {
   if (!Array.isArray(data.entityRefs)) {
     errors.push('entityRefs must be an array');
   }
+  // Who speaks which lines (L-731): spans of the narration.
+  if (data.speakers !== undefined) {
+    const narration = typeof data.narration === 'string' ? data.narration : '';
+    const bad =
+      !Array.isArray(data.speakers) ||
+      data.speakers.some(
+        (s) =>
+          !s ||
+          typeof s.characterId !== 'string' ||
+          !Number.isInteger(s.from) ||
+          !Number.isInteger(s.to) ||
+          s.from < 0 ||
+          s.from >= s.to ||
+          s.to > narration.length
+      );
+    if (bad) errors.push('speakers must be spans { characterId, from, to } of the narration');
+  }
+  if (data.talkingTo !== undefined && typeof data.talkingTo !== 'string') {
+    errors.push('talkingTo must be a character id');
+  }
 
   return { valid: errors.length === 0, errors: errors };
 }
@@ -611,6 +631,9 @@ function makeTurn(fields) {
     resolution: fields.resolution || { outcome: '', mutations: [], constraints: [] },
     narration: fields.narration || '',
     entityRefs: fields.entityRefs || [],
+    // Who speaks which lines, and whom the player talked to (L-731).
+    ...(fields.speakers && fields.speakers.length ? { speakers: fields.speakers } : {}),
+    ...(fields.talkingTo ? { talkingTo: fields.talkingTo } : {}),
     createdAt: fields.createdAt,
   };
 
