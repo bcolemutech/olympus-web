@@ -680,6 +680,55 @@ describe('view_image: what Claude sees', () => {
     });
   });
 
+  test('the world map with your token (L-733): at its point, with its picture, numbered last', async () => {
+    const { currentPath } = require('../functions/studio/library');
+    const IMG = 'img_0123456789abcdef';
+    ARTS[currentPath(IMG)] = solidPng(64, 64);
+    const result = await view({
+      of: 'world',
+      you: { x: 300, y: 900, token: { image: IMG, crop: { x: 0.5, y: 0.4, zoom: 1.5 } } },
+    });
+    expect(result.isError).toBeFalsy();
+    expect(result.structuredContent.markers).toEqual([
+      { n: 1, type: 'you', position: { x: 300, y: 900 }, picture: true },
+    ]);
+    expect(result.structuredContent.reading).toMatch(/your token/);
+    // A plain disc without a picture.
+    const plain = await view({ of: 'world', you: { x: 10, y: 20 } });
+    expect(plain.structuredContent.markers).toEqual([
+      { n: 1, type: 'you', position: { x: 10, y: 20 }, picture: false },
+    ]);
+    // Refused: off the map, an image that can't be read, a bad crop, a town.
+    expect(
+      await refused('view_image', { worldId: W, of: 'world', you: { x: 5000, y: 5 } })
+    ).toMatch(/you: \(5000, 5\) is off the map/);
+    expect(
+      await refused('view_image', {
+        worldId: W,
+        of: 'world',
+        you: { x: 5, y: 5, token: { image: 'img_ffffffffffffffff' } },
+      })
+    ).toMatch(/you\.token: image "img_ffffffffffffffff" could not be read/);
+    expect(
+      await refused('view_image', {
+        worldId: W,
+        of: 'world',
+        you: { x: 5, y: 5, token: { image: IMG, crop: { x: 3 } } },
+      })
+    ).toMatch(/you\.token\.crop/);
+    expect(
+      await refused('view_image', { worldId: W, of: 'town', id: 'loc_1', you: { x: 5, y: 5 } })
+    ).toMatch(/you is for the world map or a region or area map/);
+    expect(
+      await refused('view_image', {
+        worldId: W,
+        of: 'battleMap',
+        id: 'bm_the-cellar',
+        you: { x: 5, y: 5 },
+      })
+    ).toMatch(/you is for the world map or a region or area map/);
+  });
+
   test('refusals: no id, not a settlement, art missing from storage', async () => {
     expect(await refused('view_image', { worldId: W, of: 'battleMap' })).toMatch(
       /Give the battle map id/
