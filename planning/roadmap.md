@@ -1,7 +1,7 @@
 # The Loom and the Cartographer — Roadmap
 
 **Status:** Living plan. Update it whenever an epic opens, ships or moves.
-**Updated:** 2026-11-20
+**Updated:** 2026-12-03
 **Project:** Olympus (`olympus-dfa00`)
 **Replaces:** the milestone tables in [`the-loom-issue-plan.md`](./the-loom-issue-plan.md), which now covers Phase 1 only.
 
@@ -25,6 +25,7 @@ This is the one place that says what has shipped, what is in progress, and what 
 | **9 — Game systems**          | #25       | [`game-systems.md`](./game-systems.md)                                 | 📋 Planned (§4)                               | Two worlds on different systems (d20 fantasy, dice-pool sci-fi): picking the same lock rolls by each system's formula, shows its breakdown on a card, and the sheet shows the attributes and skill used                          |
 | **10 — Levels and vehicles**  | #26       | [`map-levels.md`](./map-levels.md), [`vehicles.md`](./vehicles.md)     | 📋 Planned (§4)                               | Nisia migrated with nothing lost; a test star system played from a sector map down to a station's deck; a train ridden between two towns on its timetable, and an owned airship flown where it's set                             |
 | **The Muse**                  | #27       | [`the-muse.md`](./the-muse.md)                                         | 🚧 M-100 to M-300 shipped; M-400 next         | M-100: a project of characters, factions, locations, objects and concepts with images, relationships and custom fields, made on a desktop and an iPad, and a character added with a portrait by Claude over the Muse connector   |
+| **The Palaestra**             | #28       | [`the-palaestra-design.md`](./the-palaestra-design.md)                 | 📋 Filed (P-100 to P-500); P-101 next         | P-200: a league of 8+ players, set up from Claude, records 20 matches; ratings, races and standings match hand-checked values                                                                                                    |
 | **2 — Living world**          | #15       | [`the-loom-design.md`](./the-loom-design.md) §9                        | 💤 Later (§5)                                 | The off-screen world visibly changes between sessions without raising the per-turn cost                                                                                                                                          |
 | **4 — Multiplayer**           | #17       | [`the-loom-design.md`](./the-loom-design.md) §9                        | 💤 Later (§5)                                 | Shared World State is consistent across two concurrent players                                                                                                                                                                   |
 | **5 — Visuals**               | #18       | [`the-loom-design.md`](./the-loom-design.md) §9                        | 💤 Later (§5)                                 | Images generated within the batch budget                                                                                                                                                                                         |
@@ -110,7 +111,7 @@ Ten enhancements, placed through an intake questionnaire on 2026-10-09. Each epi
 | Epic                                         | Rank | Intake answers                                                                                                                                                                                                                                                                                                                                                                                                                                                                              | Depends on                     |
 | -------------------------------------------- | ---- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------ |
 | **L-720 UI rewrite** (#525)                  | 3    | **Shipped** (2026-10-15). **Designed** in [`the-map-first-loom.md`](./the-map-first-loom.md) (decided 2026-10-10); sub-issues L-721 to L-729 (#592–600). Preact with htm and PixiJS, no build step; one map engine for world, town and battle map with a zoom between them; a resizable side panel on the right, a menu bar, a minimap; soft fog and quiet markers so the art leads; Roll20's layout with Baldur's Gate trim. Replaced piece by piece in place                              | Phase 3c done (town epics)     |
-| **L-730 Character images and tokens** (#526) | 4    | **Designed** in [`portraits-and-tokens.md`](./portraits-and-tokens.md) (decided 2026-10-11, **refreshed 2026-12-02**): L-930 tokens and L-814 built most of it, and players generating portraits was dropped; what's left filed as L-731 speaking portraits (#937, built 2026-12-02), L-732 the People panel (#938, built 2026-12-03) and L-733 your token on the world and region maps (#939, built 2026-12-03); tested by hand in L-745                                                                                                         | L-720; L-700 for generated art |
+| **L-730 Character images and tokens** (#526) | 4    | **Designed** in [`portraits-and-tokens.md`](./portraits-and-tokens.md) (decided 2026-10-11, **refreshed 2026-12-02**): L-930 tokens and L-814 built most of it, and players generating portraits was dropped; what's left filed as L-731 speaking portraits (#937, built 2026-12-02), L-732 the People panel (#938, built 2026-12-03) and L-733 your token on the world and region maps (#939, built 2026-12-03); tested by hand in L-745                                                   | L-720; L-700 for generated art |
 | **L-740 Click actions** (#527)               | 5    | **Designed** in [`click-actions.md`](./click-actions.md) (decided 2026-10-11, **refreshed 2026-12-02**): the battle map's menu was built by L-926 and combat; what's left filed as L-741 the menu on every map and double-click (#940, from idea #876), L-742 Look and Enter (#941), L-743 custom actions on characters, places and features (#942), L-744 suggestions on the map (#943) and L-745 testing Phase 7 by hand (#944). Talk stays light: conversations get an epic of their own | L-720                          |
 
 ### Phase 8 — People and trade
@@ -180,7 +181,15 @@ A world bible and manuscript app of its own, in the spirit of Campfire, from ide
 
 ### The Palaestra (drafted 2026-12-02)
 
-A handicapped pool league app of its own: rolling round-robin leagues, races set from a Fargo-style rating each player carries across leagues, per-league tournaments, and an admin MCP connector. Design: [`the-palaestra-design.md`](./the-palaestra-design.md). Its gap sheet was answered 2026-12-02; its open questions (§15) are next, then epics P-100 to P-600 are filed. Doesn't touch the Loom.
+A handicapped pool league app of its own: rolling round-robin leagues, races set from a Fargo-style rating each player carries across leagues, per-league tournaments, and an admin MCP connector that grows with each epic. Design: [`the-palaestra-design.md`](./the-palaestra-design.md) (gap sheet answered 2026-12-02, open questions 2026-12-03). Milestone #28, label `palaestra`. Doesn't touch the Loom.
+
+| Epic                                     | State                                                      |
+| ---------------------------------------- | ---------------------------------------------------------- |
+| **P-100 Foundations** (#951)             | 📋 Filed 2026-12-03 (P-101, P-102: #956, #957); next P-101 |
+| **P-200 The first league** (#952)        | 📋 Filed 2026-12-03 (P-201 to P-208: #958–#965)            |
+| **P-300 At the table** (#953)            | 📋 Planned; stories filed when next                        |
+| **P-400 The rolling round-robin** (#954) | 📋 Planned; stories filed when next                        |
+| **P-500 Tournaments** (#955)             | 📋 Planned; stories filed when next                        |
 
 ### Not yet placed
 
