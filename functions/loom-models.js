@@ -322,6 +322,26 @@ function validSecrets(secrets) {
   );
 }
 
+// The people a save has met (L-732): { [characterId]: { firstAtTurn, lastAtTurn,
+// placeId, locationId } }, the turns whole numbers (indexes of loom_turns), the
+// two places an id or null.
+function validMet(met) {
+  const isTurn = (n) => Number.isInteger(n) && n >= 0;
+  const isWhere = (v) => v === null || (typeof v === 'string' && v.length > 0);
+  return (
+    isPlainObject(met) &&
+    Object.values(met).every(
+      (m) =>
+        isPlainObject(m) &&
+        isTurn(m.firstAtTurn) &&
+        isTurn(m.lastAtTurn) &&
+        m.lastAtTurn >= m.firstAtTurn &&
+        isWhere(m.placeId) &&
+        isWhere(m.locationId)
+    )
+  );
+}
+
 function validateSave(data) {
   const errors = [];
   if (!data || typeof data !== 'object') return { valid: false, errors: ['not an object'] };
@@ -449,6 +469,13 @@ function validateSave(data) {
   // What it has found of hidden things on battle maps (L-927).
   if (data.secrets !== undefined && !validSecrets(data.secrets)) {
     errors.push("secrets must be { mapId: { thingId: 'found' | 'missed' } }");
+  }
+  // The people it has met (L-732); older saves have none and fill it as they play on.
+  if (data.met !== undefined && !validMet(data.met)) {
+    errors.push(
+      'met must be { characterId: { firstAtTurn, lastAtTurn, placeId, locationId } }, ' +
+        'the turns whole numbers and the places ids or null'
+    );
   }
   // The save's turn (L-611); older saves have none and start a fresh one.
   if (data.turn !== undefined) {
@@ -606,6 +633,8 @@ function makeSave(fields) {
     ...(fields.objects !== undefined ? { objects: fields.objects } : {}),
     // Hidden things it has found, or missed the passive check for (L-927).
     ...(fields.secrets !== undefined ? { secrets: fields.secrets } : {}),
+    // The people it has met (L-732; ../loom-turn/people.js).
+    ...(fields.met !== undefined ? { met: fields.met } : {}),
     // Figures its events have spawned (L-927).
     ...(fields.spawned !== undefined ? { spawned: fields.spawned } : {}),
     // The foes and story moments it has been paid experience for (L-841,

@@ -1,6 +1,6 @@
 # The Loom — Portraits and Tokens — Design Document v0.1
 
-**Status:** Decided (2026-10-11); **refreshed 2026-12-02** (§3.1), since L-930 tokens and L-814 built most of it. Sub-issues L-731 to L-733 filed as #937–#939 (§6); L-731 built 2026-12-02.
+**Status:** Decided (2026-10-11); **refreshed 2026-12-02** (§3.1), since L-930 tokens and L-814 built most of it. Sub-issues L-731 to L-733 filed as #937–#939 (§6); L-731 built 2026-12-02; L-732 built 2026-12-03.
 **Project:** Olympus (`olympus-dfa00`)
 **Epic:** L-730 (#526)
 **Phase:** 7 — Map-first Loom ([`roadmap.md`](./roadmap.md) §4). Comes before L-740 (X2).
@@ -124,6 +124,7 @@ Answered:
 
 - **Character** (P8) joins the menu bar: the portrait (with Change), name, condition, abilities, goals, and the inventory as a list until L-770 replaces it.
 - **People** (P9) joins the menu bar: everyone in `save.met`, with portrait, name, disposition and where you met them. Tapping one shows their card. L-750 adds types.
+- **Built (L-732, 2026-12-03):** `save.met` is `{ [characterId]: { firstAtTurn, lastAtTurn, placeId, locationId } }`, written by COMMIT each turn (`functions/loom-turn/people.js`). Two fields join §4.1's shape: `lastAtTurn`, which moves on each time they are seen, for "most recently seen first"; and `locationId`, since `placeId` is null on a street, a region map or the road, and "where met" needs the settlement then. **Met** means in sight or spoken with: on a battle map, the people in sight there; elsewhere, the scene's cast as NARRATE counts it, but never someone only the player's words name (a typed "ask Mireille" at the wrong harbour doesn't meet her; her speaking, or being talked to in the narration, does); nobody in the wilds; never a figure from a stat block. `loomGetMap` sends `met` (not `people`, which is the battle map's people in sight): name, the first sentence of their description, token, where (the place's and settlement's names, null on the road) and how they feel: the save's own word (`relationships`), else their faction's or realm's default stance, else neutral. Only for people in `save.met`. The panel is `people.js`; a character the world has since retired is left out, one who fell in play stays, marked gone.
 
 ### 4.7 Grading
 
@@ -144,11 +145,11 @@ On a battle map, the player and an NPC show as round tokens cut from their portr
 
 ## 6. Sub-issues (refreshed and filed 2026-12-02)
 
-| ID    | Story                                                                                                                                                        | Issue | Depends on | Model  |
-| ----- | ------------------------------------------------------------------------------------------------------------------------------------------------------------ | ----- | ---------- | ------ |
-| L-731 | **Speaking portraits:** NARRATE marks speakers (§4.5); a small portrait beside each spoken line; the full portrait of the one you talk to at the top (PT3)   | #937  | —          | Opus   |
-| L-732 | **The People panel:** `save.met` written when a character is seen or spoken with; everyone met, with portrait, where met and how they feel; their card (PT4) | #938  | —          | Sonnet |
-| L-733 | **Your token on the world and region maps** (PT5)                                                                                                            | #939  | —          | Sonnet |
+| ID    | Story                                                                                                                                                                               | Issue | Depends on | Model  |
+| ----- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----- | ---------- | ------ |
+| L-731 | **Speaking portraits:** NARRATE marks speakers (§4.5); a small portrait beside each spoken line; the full portrait of the one you talk to at the top (PT3)                          | #937  | —          | Opus   |
+| L-732 | **The People panel:** `save.met` written when a character is seen or spoken with; everyone met, with portrait, where met and how they feel; their card (PT4) — **built 2026-12-03** | #938  | —          | Sonnet |
+| L-733 | **Your token on the world and region maps** (PT5)                                                                                                                                   | #939  | —          | Sonnet |
 
 The three can be built side by side. Testing by hand is L-745, with L-740's.
 
