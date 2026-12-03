@@ -9,6 +9,7 @@ const { look } = require('./seen');
 const { lookInTown } = require('./town-seen');
 const visits = require('./visits');
 const speakers = require('./speakers');
+const people = require('./people');
 const clock = require('../loom-canon/clock');
 const frames = require('../loom-canon/frames');
 const effects = require('../loom-canon/effects');
@@ -58,6 +59,9 @@ function usesOf(proposedAction, resolution, inFight) {
  * state instead of World State; anything else (the default) applies to World
  * State. This routing is COMMIT-only bookkeeping — applyStateMutations
  * itself (functions/loom-models.js) is state-shape agnostic.
+ *
+ * Each turn notes who the save now meets (`save.met`; ./people.js; L-732 /
+ * #938): the characters in sight, and those who speak or are talked to.
  *
  * A turn that moves the save on a battle map, puts it on one, or opens or
  * closes a door adds what it now sees to what it has seen there (./seen.js;
@@ -246,6 +250,18 @@ async function commitTurn(params) {
         : null;
 
     const turnIndex = lastTurnSnap.empty ? 0 : lastTurnSnap.docs[0].data().index + 1;
+
+    // Who it meets this turn (L-732; ./people.js): those now in sight, and
+    // whoever speaks or is talked to. Kept in `save.met`, with where and
+    // when each was first met.
+    if (here) {
+      people.note(
+        save,
+        here,
+        turnIndex,
+        spans.map((s) => s.characterId).concat(talkingTo ? [talkingTo] : [])
+      );
+    }
 
     const recorded = Object.assign(
       {},
