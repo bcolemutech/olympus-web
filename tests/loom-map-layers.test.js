@@ -83,6 +83,36 @@ describe('what covers a square, and walking past it', () => {
     expect(maps.blockerAt(map, sq(9, 1))).toBeNull();
   });
 
+  // #931: a closed outer wall round a map is a frame, not a block.
+  test('a bare closed wall frames the map and does not fill it; a named or low one does', () => {
+    const geometry = (walls) => ({
+      id: 'bm_frame',
+      width: 6,
+      height: 6,
+      entries: [{ id: 'in', x: 1, y: 1 }],
+      geometry: { walls },
+    });
+    const ring = (x, y, w, h) => [
+      [x, y],
+      [x + w, y],
+      [x + w, y + h],
+      [x, y + h],
+      [x, y],
+    ];
+    const framed = geometry([{ id: 'layer-wall-0', material: 'stone', points: ring(0, 0, 30, 30) }]);
+    expect(maps.blockerAt(framed, sq(3, 3))).toBeNull();
+    expect(maps.blockerAt(framed, sq(0, 0))).toBeNull();
+
+    const rail = geometry([
+      { id: 'rail', material: 'stone', name: 'the rail', points: ring(10, 10, 10, 10) },
+    ]);
+    expect(maps.blockerAt(rail, sq(2, 2))).toMatchObject({ name: 'the rail', kind: 'solid' });
+    const low = geometry([
+      { id: 'layer-t', material: 'stone', blocksSight: false, height: 3, points: ring(10, 10, 10, 10) },
+    ]);
+    expect(maps.blockerAt(low, sq(2, 2))).toMatchObject({ kind: 'low' });
+  });
+
   // Walking is in feet now (L-922): the layers read as geometry, walked over
   // by map-paths.js, as wide as a medium character.
   test('a walk goes round walls and obstacles, through a closed door, over rubble', () => {

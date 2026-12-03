@@ -433,6 +433,54 @@
   opacity: 0;
 }
 
+/* A line a character speaks (L-731): their small portrait beside it. */
+.loom-speech {
+  color: var(--loom-text);
+}
+
+.loom-speech-face {
+  display: inline-flex;
+  margin-right: 0.3rem;
+  vertical-align: -0.4em;
+}
+
+.loom-speech-face .loom-token-circle {
+  box-shadow: 0 0 0 1px var(--loom-edge);
+}
+
+.loom-speech-face .loom-token-initials {
+  font-size: 0.6rem;
+}
+
+/* Talking to someone (L-731): their full portrait at the top of the turn. */
+.loom-talking {
+  position: relative;
+  margin: 0 0 0.6rem;
+  border: 1px solid var(--loom-edge);
+  border-radius: 10px;
+  overflow: hidden;
+  background: var(--loom-raised);
+}
+
+.loom-talking-image {
+  display: block;
+  width: 100%;
+  max-height: 16rem;
+  object-fit: contain;
+}
+
+.loom-talking-name {
+  position: absolute;
+  right: 0;
+  bottom: 0;
+  left: 0;
+  padding: 1.2rem 0.75rem 0.45rem;
+  background: linear-gradient(transparent, rgba(10, 14, 26, 0.9));
+  color: #ffe0b2;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+}
+
 /* A roll (L4): the die, what it was against, pass or fail; one line once read. */
 .loom-roll {
   display: flex;
@@ -2729,6 +2777,132 @@ body.loom-playing .app-divider {
   display: flex;
   align-items: center;
   gap: 1rem;
+}
+
+/* The People panel (L-732; portraits PT4): everyone met, from the menu bar. It
+   shares the rules reference's frame. */
+.loom-people {
+  width: min(30rem, 100%);
+}
+
+.loom-people-count {
+  color: var(--loom-muted);
+  font-weight: 400;
+}
+
+.loom-people-list {
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+  margin: 0.6rem 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.loom-person {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  width: 100%;
+  padding: 0.45rem 0.6rem;
+  border: 1px solid transparent;
+  border-radius: 8px;
+  background: var(--loom-raised);
+  color: var(--loom-text);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.loom-person:hover,
+.loom-person:focus-visible {
+  border-color: var(--loom-edge-bright);
+}
+
+.loom-person-text {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.loom-person-name {
+  font-weight: 600;
+}
+
+.loom-person-where {
+  overflow: hidden;
+  color: var(--loom-muted);
+  font-size: 0.8rem;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.loom-person-feeling {
+  flex: none;
+  padding: 0.1rem 0.55rem;
+  border: 1px solid var(--loom-edge);
+  border-radius: 999px;
+  color: var(--loom-text-soft);
+  font-size: 0.75rem;
+  text-transform: capitalize;
+}
+
+.loom-person-feeling.is-friendly {
+  border-color: #6fbf73;
+  color: #a5d6a7;
+}
+
+.loom-person-feeling.is-hostile {
+  border-color: #e0605a;
+  color: #ef9a9a;
+}
+
+.loom-person-card {
+  display: flex;
+  flex-direction: column;
+  gap: 0.6rem;
+  margin-top: 0.75rem;
+}
+
+.loom-person-card-head {
+  display: flex;
+  align-items: center;
+  gap: 1rem;
+}
+
+.loom-person-card-title {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 0.35rem;
+}
+
+.loom-person-card-name {
+  margin: 0;
+  font-family: var(--loom-serif);
+  font-size: 1.2rem;
+}
+
+.loom-person-gone {
+  color: var(--loom-muted);
+  font-size: 0.8rem;
+  font-style: italic;
+}
+
+.loom-person-line {
+  margin: 0;
+  color: var(--loom-text-soft);
+}
+
+.loom-person-met {
+  margin: 0;
+  color: var(--loom-muted);
+  font-size: 0.85rem;
+}
+
+.loom-person-card .loom-back-link {
+  align-self: flex-start;
 }
 
 /* A story that has ended (L-827). */

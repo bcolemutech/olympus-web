@@ -103,6 +103,9 @@
             // Experience earned and ranks risen by use (L-845): journal lines.
             awards: data.awards,
             rises: data.rises,
+            // Who speaks which lines, and whom you talk to (L-731).
+            speakers: data.speakers,
+            talking: data.talking,
           });
           journal.setSuggestions(keep ? kept : data.suggestedActions);
         }

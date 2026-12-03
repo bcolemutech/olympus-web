@@ -1,6 +1,6 @@
 # The Loom — Portraits and Tokens — Design Document v0.1
 
-**Status:** Decided (2026-10-11). The gap sheet (§3) is answered. Sub-issues are planned (§6) and are filed when this epic is next.
+**Status:** Decided (2026-10-11); **refreshed 2026-12-02** (§3.1), since L-930 tokens and L-814 built most of it. Sub-issues L-731 to L-733 filed as #937–#939 (§6); L-731 built 2026-12-02; L-732 built 2026-12-03.
 **Project:** Olympus (`olympus-dfa00`)
 **Epic:** L-730 (#526)
 **Phase:** 7 — Map-first Loom ([`roadmap.md`](./roadmap.md) §4). Comes before L-740 (X2).
@@ -49,6 +49,24 @@ Settled with the user through a questionnaire (2026-10-11), with a follow-up on 
 | **P10** | Who sees a player's portrait   | **Only that player**, until multiplayer. Uploads are private to the player and checked for size and type                                                                                                                                    |
 | **X1**  | Exit criterion                 | **As in #526** (§5)                                                                                                                                                                                                                         |
 | **X2**  | Order                          | **L-730 first, then L-740**                                                                                                                                                                                                                 |
+
+### 3.1 Refreshed (2026-12-02)
+
+Built since by other epics:
+
+- **L-930 tokens** (#788, [`tokens.md`](./tokens.md)): people on a battle map as their picture in a frame (the figure's, its character's or its stat block's, else initials), standing in the isometric view; a ring by side (party, hostile, neutral, wary), sized by size class; the player picks from the world's portraits or uploads their own, cropped to a circle (L-933); Claude assigns portraits over MCP; grading for pictures. So §4.1's data, §4.2, §4.3's upload and gallery, §4.4 and §4.7 are done, in L-930's shapes.
+- **L-814** built the Character panel (P8).
+
+Answered:
+
+| ID      | Question                      | Decision                                                                                                                                               |
+| ------- | ----------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| **PT1** | Players generating a portrait | **Dropped.** Upload or a pick from the world's portraits is enough; portraits can be made on the owner's PC with ComfyUI (L-970). P2, P2a and L-734 go |
+| **PT2** | Token rings                   | **Side colours stay** (party, hostile, neutral, wary): in play they are the disposition. Replaces P7                                                   |
+| **PT3** | Portraits in the narration    | **Yes:** the GM marks who speaks each line; their small portrait sits beside it, and talking to someone shows their full portrait at the top           |
+| **PT4** | A People panel                | **Now:** everyone met, with their portrait, where met and how they feel about you; tap for their card. L-750 adds types                                |
+| **PT5** | Your token off the battle map | **Your portrait marks where you are on the world and region maps too,** as it does in town                                                             |
+| **PL1** | The stories                   | **This epic refreshed to what's left** (§6), with L-740's last story testing both by hand                                                              |
 
 ---
 
@@ -100,11 +118,13 @@ Settled with the user through a questionnaire (2026-10-11), with a follow-up on 
 - **NARRATE marks speakers.** Its output gains a list of spans, `{ characterId, from, to }`, for lines a character speaks. Only characters present can be named.
 - **The panel** sets a small portrait beside each spoken line (P6). Lines with no speaker are plain narration.
 - **The cost:** a few output tokens a turn; no extra model call.
+- **Built (L-731, 2026-12-02):** the model gives each line's words (`speech: [{ characterId, words }]`), not offsets, since it can't count characters reliably; the rules find the words in its narration and keep the spans, quote marks included, moving them with their words when the rules' lines go before them. Present means in the scene, or on a battle map in sight (figures too). The full portrait shows for a speech verb (talk, ask, persuade…) aimed at someone present (`functions/loom-turn/speakers.js`).
 
 ### 4.6 The panels
 
 - **Character** (P8) joins the menu bar: the portrait (with Change), name, condition, abilities, goals, and the inventory as a list until L-770 replaces it.
 - **People** (P9) joins the menu bar: everyone in `save.met`, with portrait, name, disposition and where you met them. Tapping one shows their card. L-750 adds types.
+- **Built (L-732, 2026-12-03):** `save.met` is `{ [characterId]: { firstAtTurn, lastAtTurn, placeId, locationId } }`, written by COMMIT each turn (`functions/loom-turn/people.js`). Two fields join §4.1's shape: `lastAtTurn`, which moves on each time they are seen, for "most recently seen first"; and `locationId`, since `placeId` is null on a street, a region map or the road, and "where met" needs the settlement then. **Met** means in sight or spoken with: on a battle map, the people in sight there; elsewhere, the scene's cast as NARRATE counts it, but never someone only the player's words name (a typed "ask Mireille" at the wrong harbour doesn't meet her; her speaking, or being talked to in the narration, does); nobody in the wilds; never a figure from a stat block. `loomGetMap` sends `met` (not `people`, which is the battle map's people in sight): name, the first sentence of their description, token, where (the place's and settlement's names, null on the road) and how they feel: the save's own word (`relationships`), else their faction's or realm's default stance, else neutral. Only for people in `save.met`. The panel is `people.js`; a character the world has since retired is left out, one who fell in play stays, marked gone.
 
 ### 4.7 Grading
 
@@ -123,15 +143,14 @@ On a battle map, the player and an NPC show as round tokens cut from their portr
 
 ---
 
-## 6. Sub-issues (planned; filed when this epic is next)
+## 6. Sub-issues (refreshed and filed 2026-12-02)
 
-| ID    | Story                                                                                                                                                 | Depends on   | Model  |
-| ----- | ----------------------------------------------------------------------------------------------------------------------------------------------------- | ------------ | ------ |
-| L-731 | **Portraits in canon:** `character.portrait`, the world's gallery, `studio_assign` targets, `studio_set_focus`, `view_image` tokens, grading criteria | L-704, L-691 | Sonnet |
-| L-732 | **Portrait tokens:** clipped at the focal point, disposition rings, on battle maps, in town and on the world map; token cards                         | L-731, L-722 | Sonnet |
-| L-733 | **Player portraits:** the shelf, upload, gallery, the focal point editor, at the start of a game and from the Character panel                         | L-731        | Sonnet |
-| L-734 | **Player generation:** the weekly allowance, prompt and character details, the studio's queue, the edit, costs under the player                       | L-733, L-707 | Opus   |
-| L-735 | **Speaking portraits:** NARRATE marks speakers, portraits beside spoken lines                                                                         | L-731, L-726 | Opus   |
-| L-736 | **Character and People panels:** the character sheet, `save.met`, the People list                                                                     | L-731, L-721 | Sonnet |
+| ID    | Story                                                                                                                                                                               | Issue | Depends on | Model  |
+| ----- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----- | ---------- | ------ |
+| L-731 | **Speaking portraits:** NARRATE marks speakers (§4.5); a small portrait beside each spoken line; the full portrait of the one you talk to at the top (PT3)                          | #937  | —          | Opus   |
+| L-732 | **The People panel:** `save.met` written when a character is seen or spoken with; everyone met, with portrait, where met and how they feel; their card (PT4) — **built 2026-12-03** | #938  | —          | Sonnet |
+| L-733 | **Your token on the world and region maps** (PT5)                                                                                                                                   | #939  | —          | Sonnet |
 
-**Order:** L-731 first. L-732, L-733, L-735 and L-736 can follow side by side, and L-734 follows L-733.
+The three can be built side by side. Testing by hand is L-745, with L-740's.
+
+The first plan (L-731 portraits in canon, L-732 portrait tokens, L-733 player portraits, L-734 player generation, L-735 speaking portraits, L-736 Character and People panels) is superseded: L-930 and L-814 built the first three and the Character panel, and generation was dropped (PT1).
