@@ -24,7 +24,7 @@ This is the one place that says what has shipped, what is in progress, and what 
 | **8 — People and trade**      | #24       | One per epic (§4)                                                      | 📋 Planned (§4)                               | A player buys a sword from the smith in the world's own coin; it lands in their inventory, and the shop's stock drops. A companion follows them out and speaks in a voice of their own                                           |
 | **9 — Game systems**          | #25       | [`game-systems.md`](./game-systems.md)                                 | 📋 Planned (§4)                               | Two worlds on different systems (d20 fantasy, dice-pool sci-fi): picking the same lock rolls by each system's formula, shows its breakdown on a card, and the sheet shows the attributes and skill used                          |
 | **10 — Levels and vehicles**  | #26       | [`map-levels.md`](./map-levels.md), [`vehicles.md`](./vehicles.md)     | 📋 Planned (§4)                               | Nisia migrated with nothing lost; a test star system played from a sector map down to a station's deck; a train ridden between two towns on its timetable, and an owned airship flown where it's set                             |
-| **The Muse**                  | #27       | [`the-muse.md`](./the-muse.md)                                         | 🚧 M-100 to M-300 shipped; M-400 next        | M-100: a project of characters, factions, locations, objects and concepts with images, relationships and custom fields, made on a desktop and an iPad, and a character added with a portrait by Claude over the Muse connector   |
+| **The Muse**                  | #27       | [`the-muse.md`](./the-muse.md)                                         | 🚧 M-100 to M-300 shipped; M-400 next         | M-100: a project of characters, factions, locations, objects and concepts with images, relationships and custom fields, made on a desktop and an iPad, and a character added with a portrait by Claude over the Muse connector   |
 | **2 — Living world**          | #15       | [`the-loom-design.md`](./the-loom-design.md) §9                        | 💤 Later (§5)                                 | The off-screen world visibly changes between sessions without raising the per-turn cost                                                                                                                                          |
 | **4 — Multiplayer**           | #17       | [`the-loom-design.md`](./the-loom-design.md) §9                        | 💤 Later (§5)                                 | Shared World State is consistent across two concurrent players                                                                                                                                                                   |
 | **5 — Visuals**               | #18       | [`the-loom-design.md`](./the-loom-design.md) §9                        | 💤 Later (§5)                                 | Images generated within the batch budget                                                                                                                                                                                         |
@@ -170,13 +170,13 @@ The other gaps, each designed when next: the **dungeon epic** is now L-980 (abov
 
 A world bible and manuscript app of its own, in the spirit of Campfire, from idea #873. No AI is built in: Claude works on projects over its own MCP connector. Design: [`the-muse.md`](./the-muse.md). Its order puts manuscripts last; no bridge to Loom worlds is built, since Claude reads a project over MCP when building a world.
 
-| Epic                                            | State                                      |
-| ----------------------------------------------- | ------------------------------------------ |
-| **M-100 Projects and elements** (#888)          | ✅ Shipped 2026-11-23                      |
-| **M-200 Classifications and schematics** (#895) | ✅ Shipped 2026-11-25                      |
-| **M-300 The timeline** (#896)                   | ✅ Shipped 2026-12-03 |
-| **M-400 Versions and export** (#897)            | 📋 Planned; stories filed when next        |
-| **M-500 Manuscripts** (#898)                    | 📋 Planned; stories filed when next        |
+| Epic                                            | State                               |
+| ----------------------------------------------- | ----------------------------------- |
+| **M-100 Projects and elements** (#888)          | ✅ Shipped 2026-11-23               |
+| **M-200 Classifications and schematics** (#895) | ✅ Shipped 2026-11-25               |
+| **M-300 The timeline** (#896)                   | ✅ Shipped 2026-12-03               |
+| **M-400 Versions and export** (#897)            | 📋 Planned; stories filed when next |
+| **M-500 Manuscripts** (#898)                    | 📋 Planned; stories filed when next |
 
 ### Not yet placed
 
