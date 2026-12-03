@@ -33,8 +33,9 @@ const crop = z
       'Left out: centred and fitted. Frame a portrait on its face.'
   );
 
-const tokenInput = z
-  .strictObject({ image: imageId, crop: crop.optional() })
+const tokenPicture = z.strictObject({ image: imageId, crop: crop.optional() });
+
+const tokenInput = tokenPicture
   .nullable()
   .describe(
     'Their token picture (L-931): { image, crop? }, a library image of kind token or portrait ' +
@@ -239,4 +240,4 @@ function holderToken(world, target, id) {
   return (group && group.token) || null;
 }
 
-module.exports = { tokenTools, tokenInput, writeToken, tokenRow, portraitRows };
+module.exports = { tokenTools, tokenInput, tokenPicture, writeToken, tokenRow, portraitRows };

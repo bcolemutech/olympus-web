@@ -16,7 +16,7 @@ const { studioTools } = require('./studio-tools');
 const { materialTools } = require('./material-tools');
 const { systemTools } = require('./system-tools');
 const { statBlockTools } = require('./stat-block-tools');
-const { tokenTools, portraitRows } = require('./token-tools');
+const { tokenTools, tokenPicture, portraitRows } = require('./token-tools');
 const artOf = require('../../../loom-canon/art');
 const { currentPath } = require('../../../studio/library');
 const { GRADES, BANDS } = require('../../../loom-canon/grading');
@@ -743,6 +743,25 @@ function cartographerApp({ reader, writer, art, studio, systems }) {
               'A battle map’s entry id: shade what can’t be seen from it (L-394), as a player ' +
                 'arriving there sees it, closed doors shut.'
             ),
+          you: z
+            .strictObject({
+              x: z.number().min(0),
+              y: z.number().min(0),
+              token: tokenPicture
+                .optional()
+                .describe(
+                  'The picture to show, { image, crop? }: a library image of kind token or ' +
+                    'portrait, e.g. one of the world’s player portraits (get_world). Left out: ' +
+                    'a plain disc.'
+                ),
+            })
+            .optional()
+            .describe(
+              'The world map or a region or area map (of world, or of map): draw a player’s ' +
+                'token at this point in the map’s own units (L-733), as the Loom marks where ' +
+                'you are on it, standing on a place or in the wilds, so you can check how a ' +
+                'portrait reads there. Not for a town or a battle map.'
+            ),
         },
         annotations: readOnly,
         handler: async (ctx, args) => {
@@ -773,6 +792,34 @@ function cartographerApp({ reader, writer, art, studio, systems }) {
                 `Give the ${args.of === 'town' ? 'settlement' : 'battle map'} id.`
               );
           };
+          // Your token, where asked for (L-733): its point, within the map,
+          // and its picture's pixels (an image that can't be read is an error:
+          // it was asked for by name).
+          const youOn = async (bounds) => {
+            if (!args.you) return null;
+            const { x, y, token } = args.you;
+            if (x > bounds.width || y > bounds.height) {
+              throw new ToolError(
+                `you: (${x}, ${y}) is off the map, which is ${bounds.width} × ${bounds.height}.`
+              );
+            }
+            if (!token) return { x, y, token: null };
+            const problems = tokens.validateCrop(token.crop, 'you.token.crop');
+            if (problems.length) throw new ToolError(problems.join(' '));
+            try {
+              const pixels = await images.tokenPixels(await art.load(currentPath(token.image)));
+              return { x, y, token: { image: pixels, crop: tokens.cropOf(token) } };
+            } catch {
+              throw new ToolError(
+                `you.token: image "${token.image}" could not be read (studio_find lists the library).`
+              );
+            }
+          };
+          if (args.you && args.of !== 'world' && args.of !== 'map') {
+            throw new ToolError(
+              'you is for the world map or a region or area map (of world or map).'
+            );
+          }
           let rendered;
           try {
             if (args.floor) {
@@ -812,12 +859,20 @@ function cartographerApp({ reader, writer, art, studio, systems }) {
                   }
                   options.overlay = overlayOf(world, args.id, args.overlay);
                 }
+                const space = stored.space || { width: 1000, height: 1000 };
                 rendered = images.renderMap(stored, places, {
                   ...options,
                   materials: world.materials,
+                  you: await youOn(space),
                 });
               } else {
                 if (args.overlay) throw new ToolError('overlay is for a region map (of map).');
+                if (args.you) {
+                  throw new ToolError(
+                    'you is for the world map or a region or area map; a grid’s people are ' +
+                      'drawn from its characters.'
+                  );
+                }
                 if (args.of === 'map' && !grid) {
                   throw new ToolError(
                     `"${args.id}" is no grid, or region or area map made with add_map. ` +
@@ -947,7 +1002,8 @@ function cartographerApp({ reader, writer, art, studio, systems }) {
               rendered = images.renderWorld(
                 world,
                 await load(worldArt),
-                peopleAt(world, 'world', (at) => !at.location)
+                peopleAt(world, 'world', (at) => !at.location),
+                await youOn(world.map || { width: Infinity, height: Infinity })
               );
             }
           } catch (err) {

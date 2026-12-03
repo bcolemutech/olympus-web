@@ -45,6 +45,8 @@ const COLOURS = {
   hostile: [229, 115, 115, 255],
   party: [129, 199, 132, 255],
   wary: [255, 235, 59, 255],
+  // The player's own token (L-733), as the Loom rings it: white.
+  you: [255, 255, 255, 255],
   unseen: [0, 0, 0, 150],
   // Areas (#670): violet outlines, apart from every marker.
   area: [179, 157, 219, 255],
@@ -773,6 +775,25 @@ function ringArea(ring) {
   return a / 2;
 }
 
+// Your token, as asked for (L-733; planning/portraits-and-tokens.md PT5): a
+// white-ringed disc with its picture at its crop, at `you` { x, y, token? } in
+// the map's units (`kx`, `ky` the pixels a unit), numbered in the legend as
+// type "you".
+const YOU_READING =
+  ' A white-ringed disc (type you) is your token, drawn as a player’s is, with its ' +
+  'picture inside if one was given, at the point you asked for.';
+
+function markYou(c, markers, you, kx, size, ky = kx) {
+  const n = markers.length + 1;
+  markers.push({
+    n,
+    type: 'you',
+    position: { x: you.x, y: you.y },
+    picture: Boolean(you.token && you.token.image),
+  });
+  marker(c, you.x * kx, you.y * ky, n, 'token', COLOURS.you, size, you.token);
+}
+
 /**
  * A region or area map made with add_map (L-929): its geometry in the map's own
  * units (coasts and terrain, streets and footprints), on a plain background (its
@@ -783,7 +804,7 @@ function ringArea(ring) {
 function renderMap(
   map,
   places = [],
-  { heights = true, hidden = true, overlay = null, materials = [] } = {}
+  { heights = true, hidden = true, overlay = null, materials = [], you = null } = {}
 ) {
   const space = map.space || { width: 1000, height: 1000 };
   const k = 1200 / Math.max(space.width, space.height);
@@ -872,6 +893,8 @@ function renderMap(
     if (q.shape) marker(base, q.x, q.y, n, q.shape, q.colour, 6);
     else number(base, n, q.x - 3, q.y - 3, ls);
   });
+  // Your token (L-733), over everything, where it was asked for.
+  if (you) markYou(base, markers, you, k, Math.max(9, base.width / 110));
   return {
     jpeg: encode(base),
     legend: {
@@ -891,7 +914,8 @@ function renderMap(
         'zones, spawns, lights, notes and hidden things as on a battle map (hidden false ' +
         'draws the map without what is hidden). Each numbered thing says the id to patch it ' +
         'by (get_geometry, set_ground and the rest). Pale lines between places are their ' +
-        'routes, bent through their waypoints (a small dot at each bend).',
+        'routes, bent through their waypoints (a small dot at each bend).' +
+        (you ? YOU_READING : ''),
       geometry: countsOf(geometry),
       ...(routes ? { routes } : {}),
       ...(under.heights.length ? { heights: under.heights } : {}),
@@ -1020,7 +1044,7 @@ function renderTown(world, settlement, places, artBytes, people = []) {
  * and the people in the wilderness at their world points (L-684: `people`,
  * [{ id, name, x, y }]), numbered.
  */
-function renderWorld(world, art, people = []) {
+function renderWorld(world, art, people = [], you = null) {
   const img = scaleDown(decode(art));
   const map = world.map || {};
   const markers = [];
@@ -1032,6 +1056,8 @@ function renderWorld(world, art, people = []) {
       markers.push({ n, type: 'person', id: p.id, name: p.name, position: { x: p.x, y: p.y } });
       marker(img, p.x * kx, p.y * ky, n, 'diamond', COLOURS.person, Math.max(6, img.width / 150));
     }
+    // Your token (L-733), over the people, where it was asked for.
+    if (you) markYou(img, markers, you, kx, Math.max(9, img.width / 90), ky);
   }
   return {
     jpeg: encode(img),
@@ -1046,7 +1072,8 @@ function renderWorld(world, art, people = []) {
               "A place at (x, y) in map coordinates (get_location's position) is at " +
               `(x × ${round(img.width / map.width)}, y × ${round(img.height / map.height)}) ` +
               'in this image. Teal diamonds are people in the wilderness, at their world ' +
-              'points, numbered as below.',
+              'points, numbered as below.' +
+              (you ? YOU_READING : ''),
           }
         : {}),
       ...(markers.length ? { markers } : {}),

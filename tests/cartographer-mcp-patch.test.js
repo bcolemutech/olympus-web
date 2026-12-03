@@ -602,6 +602,28 @@ describe('view_image draws the geometry as it was built', () => {
     );
     expect(await refused('view_image', { worldId: W, of: 'map' })).toMatch(/Give the/);
   });
+
+  test('of map with you (L-733): your token on a region map, in its units; not on a grid', async () => {
+    const region = await view({ of: 'map', id: 'map_world', you: { x: 120, y: 80 } });
+    expect(legendOf(region).markers.at(-1)).toEqual({
+      n: legendOf(region).markers.length,
+      type: 'you',
+      position: { x: 120, y: 80 },
+      picture: false,
+    });
+    expect(legendOf(region).reading).toMatch(/your token/);
+    expect(
+      await refused('view_image', {
+        worldId: W,
+        of: 'map',
+        id: 'map_world',
+        you: { x: 99999, y: 80 },
+      })
+    ).toMatch(/is off the map/);
+    expect(
+      await refused('view_image', { worldId: W, of: 'map', id: M, you: { x: 5, y: 5 } })
+    ).toMatch(/you is for the world map or a region or area map/);
+  });
 });
 
 describe('generate_map: a seeded first draft to edit', () => {
