@@ -76,6 +76,7 @@
       lane: data.lane || null,
       partOf: data.partOf || null,
       timeline: Array.isArray(data.timeline) ? data.timeline : [],
+      first: typeof data.first === 'string' ? data.first : '',
       shard: data.shard,
       retired: data.retired === true,
       createdAt: data.createdAt || null,

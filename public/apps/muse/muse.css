@@ -48,6 +48,11 @@
   display: none !important;
 }
 
+/* A section with nothing in it is left out while reading (M-603; QM7). */
+#app-main:not(.muse-editing) .muse-empty-section {
+  display: none;
+}
+
 .muse-bar-actions {
   display: flex;
   flex-wrap: wrap;
@@ -2284,4 +2289,108 @@ html.muse-sc-locked body {
 
 .muse-cal-none {
   margin: 0.25rem 0;
+}
+
+/* ── Made for reading (M-603; QM6–QM8) ── */
+
+/* A list's row: a photo, then the name and the first line of its bio. */
+.muse-el-row-rich {
+  flex-wrap: nowrap;
+  align-items: flex-start;
+  gap: 0.9rem;
+}
+
+.muse-el-row-rich .muse-el-thumb {
+  align-self: flex-start;
+  width: 56px;
+  height: 56px;
+}
+
+.muse-el-row-text {
+  flex: 1 1 auto;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 0.2rem;
+}
+
+.muse-el-row-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0.15rem 1rem;
+}
+
+.muse-el-row-first {
+  color: var(--muse-muted);
+  font-size: 0.92rem;
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+
+.muse-el-row-rich .muse-el-row-classes {
+  flex-basis: auto;
+}
+
+/* The class filter, behind a button */
+.muse-t-filter-bar {
+  margin-bottom: 0.75rem;
+}
+
+/* The bio opens the entry, with no heading of its own. */
+.muse-lead .muse-reading {
+  font-size: 1.05rem;
+}
+
+/* A long section's heading, which folds it on a phone (./fold.js). */
+.muse-fold-btn {
+  display: inline-block;
+  max-width: 100%;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  letter-spacing: inherit;
+  text-align: left;
+  text-transform: inherit;
+}
+
+.muse-fold-btn:disabled {
+  cursor: default;
+  opacity: 1;
+}
+
+/* Foldable: the whole heading is the button, and a finger's size. */
+.muse-fold-btn:not(:disabled) {
+  display: block;
+  width: 100%;
+  min-height: 44px;
+  padding: 0.6rem 0;
+  cursor: pointer;
+}
+
+.muse-fold-btn:not(:disabled):focus-visible {
+  outline: 2px solid var(--muse-accent);
+  outline-offset: 2px;
+}
+
+.muse-fold-count,
+.muse-fold-mark {
+  white-space: pre;
+}
+
+.muse-folded > .muse-fold-body,
+.muse-folded > .muse-bar + .muse-fold-body {
+  display: none;
+}
+
+.muse-folded > .muse-bar,
+.muse-folded > .muse-heading {
+  margin-bottom: 0;
 }

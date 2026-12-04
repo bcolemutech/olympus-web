@@ -51,6 +51,8 @@
 
   function go() {
     var hash = window.location.hash || '#/';
+    // A new page's long sections start folded on a phone (M-603).
+    Muse.fold.reset();
     var cal = /^#\/p\/([^/]+)\/calendar\/?$/.exec(hash);
     if (cal) {
       return Muse.calendarPage.show(decodeURIComponent(cal[1])).then(function (ok) {
@@ -138,6 +140,7 @@
         Muse.settingsPage.init();
         Muse.fieldEditor.init();
         Muse.lanes.init();
+        Muse.fold.init();
         Muse.typeList.init();
         Muse.gallery.init();
         Muse.schematicPage.init();

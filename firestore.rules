@@ -510,7 +510,9 @@ service cloud.firestore {
 
       // An element's line in the index: its type, name, aliases, primary,
       // classes (M-201, D3: so a list filtered by a class needs the index only)
-      // and timeline (M-302, D13: so the timeline is drawn from the index alone).
+      // timeline (M-302, D13: so the timeline is drawn from the index alone) and
+      // first, the first line of its bio (M-603, QM6: so a list's rows need no
+      // read per element).
       function museEntry(el) {
         return {
           'type': el.type,
@@ -518,7 +520,8 @@ service cloud.firestore {
           'aliases': el.aliases,
           'primary': el.get('primary', null),
           'classes': el.get('classes', []),
-          'timeline': el.get('timeline', [])
+          'timeline': el.get('timeline', []),
+          'first': el.get('first', '')
         };
       }
 
@@ -543,7 +546,7 @@ service cloud.firestore {
                           'createdAt', 'updatedAt'];
           let allowed = required.concat(['images', 'primary', 'mentions', 'appearance',
                                          'residence', 'classes', 'when', 'significance', 'lane',
-                                         'partOf', 'timeline']);
+                                         'partOf', 'timeline', 'first']);
           return data.keys().hasAll(required)
               && data.keys().hasOnly(allowed)
               && data.type in ['character', 'faction', 'location', 'object', 'concept', 'event',
@@ -566,6 +569,7 @@ service cloud.firestore {
               && (!('residence' in data) || data.residence == null
                   || (data.residence is string && data.residence.size() > 0
                       && data.residence.size() <= 128))
+              && (!('first' in data) || (data.first is string && data.first.size() <= 160))
               && validTimed(data)
               && validTimeline(data);
         }

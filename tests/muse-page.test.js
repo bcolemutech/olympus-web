@@ -700,7 +700,7 @@ describe('elements (M-102)', () => {
     );
     await page.click('#muse-e-save');
     await done(page);
-    await page.waitForSelector('#muse-e-read:not(.hidden)');
+    await page.waitForSelector('#muse-e-read:not(.hidden)', { state: 'attached' });
 
     // Shown.
     await expect(page.locator('#muse-e-name').innerText()).resolves.toBe('King Peter');
@@ -733,6 +733,7 @@ describe('elements (M-102)', () => {
       primary: null,
       classes: [],
       timeline: [],
+      first: 'The king',
     });
     await expect(page.evaluate(() => window.__batches)).resolves.toBe(2);
 
@@ -797,7 +798,7 @@ describe('elements (M-102)', () => {
     await page.fill(`[data-field="${members.key}"]`, '1,200');
     await page.click('#muse-e-save');
     await done(page);
-    await page.waitForSelector('#muse-e-read:not(.hidden)');
+    await page.waitForSelector('#muse-e-read:not(.hidden)', { state: 'attached' });
     await expect(
       page.locator(`.muse-fact[data-key="${members.key}"] dd`).innerText()
     ).resolves.toBe((1200).toLocaleString());
@@ -838,7 +839,7 @@ describe('elements (M-102)', () => {
     await page.fill('#muse-e-aliases-input', 'Tide-magic');
     await page.click('#muse-e-save');
     await done(page);
-    await page.waitForSelector('#muse-e-read:not(.hidden)');
+    await page.waitForSelector('#muse-e-read:not(.hidden)', { state: 'attached' });
     await page.click('#muse-e-trail a:last-of-type');
     await page.waitForSelector('#muse-type:not(.hidden)');
     await expect(page.locator('.muse-el-row-name').allInnerTexts()).resolves.toEqual([
@@ -1074,7 +1075,7 @@ describe('links, relationships and search (M-103)', () => {
     await expect(page.locator('.muse-suggest-row').count()).resolves.toBe(0);
     await page.click('#muse-e-save');
     await done(page);
-    await page.waitForSelector('#muse-e-read:not(.hidden)');
+    await page.waitForSelector('#muse-e-read:not(.hidden)', { state: 'attached' });
 
     const marta = (await stored(page))['muse_projects/p_court/elements/el_marta'];
     expect(marta.mentions).toEqual(['el_peter', 'el_sea']);
@@ -1109,7 +1110,7 @@ describe('links, relationships and search (M-103)', () => {
     await page.fill('#muse-e-bio-input', 'Mother of the king.');
     await page.click('#muse-e-save');
     await done(page);
-    await page.waitForSelector('#muse-e-read:not(.hidden)');
+    await page.waitForSelector('#muse-e-read:not(.hidden)', { state: 'attached' });
     expect((await stored(page))['muse_projects/p_court/elements/el_marta'].mentions).toEqual([]);
     await openElement(page, 'el_sea', 'The Sunken City');
     await expect(page.locator('#muse-m-list .muse-el-row-name').allInnerTexts()).resolves.toEqual([
@@ -1267,6 +1268,9 @@ describe('photo libraries (M-104)', () => {
     'a photo uploaded to a character lands in the studio, is primary, and is reordered and removed',
     async (page) => {
       await openPeter(page);
+      // No photos: the section is left out while reading, and says so in Edit (M-603).
+      await expect(page.locator('#muse-e-photos').isVisible()).resolves.toBe(false);
+      await edit(page);
       await expect(page.locator('#muse-e-photos-empty').isVisible()).resolves.toBe(true);
 
       // One file: into the editor's upload folder, then the studio's library,
@@ -1768,7 +1772,7 @@ describe('classifications (M-201)', () => {
       );
       await page.click('#muse-e-save');
       await done(page);
-      await page.waitForSelector('#muse-e-read:not(.hidden)');
+      await page.waitForSelector('#muse-e-read:not(.hidden)', { state: 'attached' });
       await expect(page.locator('#muse-e-classes').innerText()).resolves.toBe(
         'Weapon › Sword › Double Edge › Longsword'
       );
@@ -1788,6 +1792,10 @@ describe('classifications (M-201)', () => {
         'A rock',
         'Kingsbrand',
       ]);
+      // The filter is behind a button (M-603).
+      await expect(page.locator('#muse-t-filter').isVisible()).resolves.toBe(false);
+      await page.click('#muse-t-filter-open');
+      await expect(page.locator('#muse-t-filter').isVisible()).resolves.toBe(true);
       await page.selectOption('#muse-t-filter', byName.Sword.id);
       await expect(page.locator('.muse-el-row-name').allInnerTexts()).resolves.toEqual([
         'Kingsbrand',
@@ -1850,7 +1858,7 @@ describe('classifications (M-201)', () => {
       await page.selectOption('#muse-e-pick-cf_w', 'cl_edge');
       await page.click('#muse-e-save');
       await done(page);
-      await page.waitForSelector('#muse-e-read:not(.hidden)');
+      await page.waitForSelector('#muse-e-read:not(.hidden)', { state: 'attached' });
       await expect(page.locator('#muse-e-classes').innerText()).resolves.toBe(
         'Weapons › Sword › Double Edge'
       );
@@ -1883,7 +1891,7 @@ describe('classifications (M-201)', () => {
     );
     await page.click('#muse-e-save');
     await done(page);
-    await page.waitForSelector('#muse-e-read:not(.hidden)');
+    await page.waitForSelector('#muse-e-read:not(.hidden)', { state: 'attached' });
     expect((await stored(page))['muse_projects/p_kit/elements/el_smith'].mentions).toEqual([
       'cl_edge',
     ]);
@@ -1977,7 +1985,7 @@ describe('classifications (M-201)', () => {
     await page.selectOption('#muse-e-pick-cf_w', 'cl_axe');
     await page.click('#muse-e-save');
     await done(page);
-    await page.waitForSelector('#muse-e-read:not(.hidden)');
+    await page.waitForSelector('#muse-e-read:not(.hidden)', { state: 'attached' });
     await expect(page.locator('#muse-e-classes .muse-class-path').count()).resolves.toBe(2);
     await goTo(page, '#/p/p_kit/settings', shown('muse-settings'));
     await edit(page);
@@ -2176,7 +2184,11 @@ describe('schematics (M-202)', () => {
   test('a character has none, an object may', async () => {
     await withKeep(SCREENS.desktop, '#/p/p_keep/e/el_guard', async (page) => {
       await expect(page.locator('#muse-e-schematics').isVisible()).resolves.toBe(false);
-      await goTo(page, '#/p/p_keep/e/el_chest', shown('muse-e-schematics'));
+      await goTo(page, '#/p/p_keep/e/el_chest', shown('muse-element'));
+      // With none, the section is left out while reading; Edit shows it (M-603).
+      await expect(page.locator('#muse-e-schematics').isVisible()).resolves.toBe(false);
+      await edit(page);
+      await expect(page.locator('#muse-e-schematics').isVisible()).resolves.toBe(true);
       await expect(page.locator('#muse-e-sc-empty').isVisible()).resolves.toBe(true);
     });
   });
@@ -2338,7 +2350,7 @@ describe('schematics (M-202)', () => {
       await expect(lit(page, '.muse-sc-pin')).resolves.toEqual([true, false]);
       await expect(page.locator('#muse-sc-stage').getAttribute('data-scale')).resolves.toBe('2.5');
       // The chest, linked from nowhere yet, says nothing.
-      await goTo(page, '#/p/p_keep/e/el_chest', shown('muse-e-schematics'));
+      await goTo(page, '#/p/p_keep/e/el_chest', shown('muse-element'));
       await page.waitForFunction(
         () => document.getElementById('muse-e-name').textContent === 'Iron chest'
       );
@@ -2482,11 +2494,12 @@ describe('schematics (M-202)', () => {
 
   test('with no schematics, adding one is in the page’s Edit, and the new one is open for editing', async () => {
     await withKeep(SCREENS.desktop, '#/p/p_keep/e/el_chest', async (page) => {
-      await page.waitForSelector(shown('muse-e-schematics'));
-      await page.waitForSelector('#muse-e-sc-empty', { state: 'visible' });
-      // Reading, there is nothing to add with (M-601).
+      await page.waitForSelector(shown('muse-element'));
+      // Reading, there is nothing to show and nothing to add with (M-601, M-603).
+      await expect(page.locator('#muse-e-schematics').isVisible()).resolves.toBe(false);
       await expect(page.locator('#muse-e-sc-new').isVisible()).resolves.toBe(false);
       await edit(page);
+      await page.waitForSelector('#muse-e-sc-empty', { state: 'visible' });
       await expect(page.locator('#muse-e-sc-new').isVisible()).resolves.toBe(true);
       await page.fill('#muse-e-sc-new-name', 'Lid');
       await page.click('#muse-e-sc-photo-pick');
@@ -2774,7 +2787,7 @@ describe('the calendar (M-301)', () => {
       );
       await page.click('#muse-e-save');
       await done(page);
-      await page.waitForSelector('#muse-e-read:not(.hidden)');
+      await page.waitForSelector('#muse-e-read:not(.hidden)', { state: 'attached' });
       await expect(fact(page)).resolves.toBe('1 Midwinter 200 B.F.');
       expect(await born(page)).toEqual({ year: -199, month: 2, day: 1 });
 
@@ -2785,7 +2798,7 @@ describe('the calendar (M-301)', () => {
       await page.locator('.muse-date-time .muse-check input').check();
       await page.click('#muse-e-save');
       await done(page);
-      await page.waitForSelector('#muse-e-read:not(.hidden)');
+      await page.waitForSelector('#muse-e-read:not(.hidden)', { state: 'attached' });
       await expect(fact(page)).resolves.toBe('c. 30 Alturiak 1492 T.A., 06:05');
       expect(await born(page)).toEqual({
         year: 1492,
@@ -2820,7 +2833,7 @@ describe('the calendar (M-301)', () => {
       );
       await page.click('#muse-e-save');
       await done(page);
-      await page.waitForSelector('#muse-e-read:not(.hidden)');
+      await page.waitForSelector('#muse-e-read:not(.hidden)', { state: 'attached' });
       expect((await born(page)).day).toBe(30);
       // Changed, it must fit.
       await pick(page, { year: 1492, era: 1, month: 3, day: 29 });

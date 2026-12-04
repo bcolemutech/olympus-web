@@ -236,6 +236,7 @@ describe('elements', () => {
       primary: IMG,
       classes: [],
       timeline: [],
+      first: 'Rules from Old Brass.',
     });
     // Its page, as Claude reads it.
     expect(peter).toMatchObject({

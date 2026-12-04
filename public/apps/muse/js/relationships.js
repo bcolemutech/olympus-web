@@ -127,6 +127,8 @@
       list.appendChild(drawRow(side));
     });
     Muse.show(Muse.$('muse-r-empty'), sides.length === 0);
+    // With none, the section is left out while reading (M-603).
+    Muse.$('muse-e-relationships').classList.toggle('muse-empty-section', sides.length === 0);
   }
 
   // ── Removing ────────────────────────────────────

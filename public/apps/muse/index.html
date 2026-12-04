@@ -418,7 +418,18 @@
             </button>
           </div>
         </form>
-        <!-- Filter by a class, with everything beneath it (M-201; CL5) -->
+        <!-- Filter by a class, with everything beneath it (M-201; CL5), behind a button (M-603; QM6) -->
+        <div class="muse-t-filter-bar hidden" id="muse-t-filter-bar">
+          <button
+            type="button"
+            class="muse-btn muse-btn-quiet"
+            id="muse-t-filter-open"
+            aria-expanded="false"
+            aria-controls="muse-t-filter-wrap"
+          >
+            Filter
+          </button>
+        </div>
         <div class="muse-t-filter hidden" id="muse-t-filter-wrap">
           <label class="muse-label" for="muse-t-filter">Class</label>
           <select class="muse-input muse-select" id="muse-t-filter"></select>
@@ -477,60 +488,20 @@
           <div class="muse-edit-only hidden" id="muse-e-photos-add"></div>
         </section>
 
-        <!-- Schematics (SC3–SC9; M-202): a location's or object's pictures with numbered points -->
-        <section
-          class="muse-card hidden"
-          id="muse-e-schematics"
-          aria-labelledby="muse-e-sc-heading"
-        >
-          <div class="muse-bar">
-            <h2 class="muse-heading" id="muse-e-sc-heading">
-              Schematics <span class="muse-count" id="muse-e-sc-count"></span>
-            </h2>
-          </div>
-          <p class="muse-error hidden" id="muse-e-sc-error" role="alert"></p>
-          <div class="muse-sc-tabs hidden" id="muse-e-sc-tabs"></div>
-          <p class="muse-empty" id="muse-e-sc-empty">
-            No schematics yet. Add a floor plan, a map of the decks, a machine’s parts.
-          </p>
-          <div class="hidden" id="muse-e-sc-open"></div>
-          <div class="muse-sc-new muse-edit-only" id="muse-e-sc-new">
-            <label class="muse-label" for="muse-e-sc-new-name">Add a schematic</label>
-            <input
-              class="muse-input"
-              id="muse-e-sc-new-name"
-              maxlength="100"
-              autocomplete="off"
-              placeholder="Name it (“Ground floor”), then upload or pick its picture"
-            />
-            <div id="muse-e-sc-add"></div>
-          </div>
-        </section>
-
-        <section
-          class="muse-card muse-versions muse-edit-only hidden"
-          id="muse-e-sc-versions"
-          data-muse-quiet
-        >
-          <h2 class="muse-heading">Schematic versions</h2>
-          <div id="muse-e-sc-versions-box"></div>
-        </section>
-
-        <!-- Reading -->
+        <!-- Reading, as an encyclopedia entry (QM7; M-603): the bio first, then the
+             details and, for a character, its appearance. What has nothing in it is
+             left out while reading. -->
         <div id="muse-e-read">
+          <section class="muse-card muse-lead" id="muse-e-bio-card">
+            <div class="muse-reading" id="muse-e-bio"></div>
+          </section>
           <section class="muse-card" id="muse-e-facts-card">
             <h2 class="muse-heading">Details</h2>
             <dl class="muse-facts" id="muse-e-facts"></dl>
-            <p class="muse-empty hidden" id="muse-e-facts-empty">Nothing filled in yet.</p>
           </section>
           <section class="muse-card hidden" id="muse-e-appearance-card">
             <h2 class="muse-heading">Appearance</h2>
             <div class="muse-reading" id="muse-e-appearance"></div>
-          </section>
-          <section class="muse-card">
-            <h2 class="muse-heading">Bio</h2>
-            <div class="muse-reading" id="muse-e-bio"></div>
-            <p class="muse-empty hidden" id="muse-e-bio-empty">No bio yet.</p>
           </section>
         </div>
 
@@ -547,7 +518,11 @@
         </form>
 
         <!-- Relationships, read from this element's side (EL3; M-103) -->
-        <section class="muse-card hidden" id="muse-e-relationships">
+        <section
+          class="muse-card hidden"
+          id="muse-e-relationships"
+          data-fold-items="#muse-r-list > *"
+        >
           <div class="muse-bar">
             <h2 class="muse-heading">Relationships</h2>
             <button type="button" class="muse-btn muse-btn-quiet muse-edit-only" id="muse-r-add">
@@ -602,26 +577,65 @@
 
         <!-- An epoch's parts, and the events related to it or in a lane linked to it
              (EV3, TV1; M-302), in date order -->
-        <section class="muse-card hidden" id="muse-e-parts">
+        <section class="muse-card hidden" id="muse-e-parts" data-fold-items="#muse-ep-list > *">
           <h2 class="muse-heading">Parts</h2>
           <div class="muse-el-list" id="muse-ep-list"></div>
         </section>
-        <section class="muse-card hidden" id="muse-e-events">
+        <section class="muse-card hidden" id="muse-e-events" data-fold-items="#muse-ev-list > *">
           <h2 class="muse-heading">Events</h2>
           <div class="muse-el-list" id="muse-ev-list"></div>
         </section>
 
         <!-- Where it is linked from (EL6; M-103) -->
-        <section class="muse-card hidden" id="muse-e-mentions">
+        <section class="muse-card hidden" id="muse-e-mentions" data-fold-items="#muse-m-list > *">
           <h2 class="muse-heading">Mentioned in</h2>
           <div class="muse-el-list" id="muse-m-list"></div>
           <p class="muse-hint hidden" id="muse-m-more">Showing the first 100; there may be more.</p>
         </section>
 
         <!-- Where it is marked on a schematic (SC9; M-202) -->
-        <section class="muse-card hidden" id="muse-e-marked">
+        <section class="muse-card hidden" id="muse-e-marked" data-fold-items="#muse-mk-list > *">
           <h2 class="muse-heading">Marked on</h2>
           <div class="muse-el-list" id="muse-mk-list"></div>
+        </section>
+
+        <!-- Schematics (SC3–SC9; M-202): a location's or object's pictures with numbered points -->
+        <section
+          class="muse-card hidden"
+          id="muse-e-schematics"
+          aria-labelledby="muse-e-sc-heading"
+        >
+          <div class="muse-bar">
+            <h2 class="muse-heading" id="muse-e-sc-heading">
+              Schematics <span class="muse-count" id="muse-e-sc-count"></span>
+            </h2>
+          </div>
+          <p class="muse-error hidden" id="muse-e-sc-error" role="alert"></p>
+          <div class="muse-sc-tabs hidden" id="muse-e-sc-tabs"></div>
+          <p class="muse-empty" id="muse-e-sc-empty">
+            No schematics yet. Add a floor plan, a map of the decks, a machine’s parts.
+          </p>
+          <div class="hidden" id="muse-e-sc-open"></div>
+          <div class="muse-sc-new muse-edit-only" id="muse-e-sc-new">
+            <label class="muse-label" for="muse-e-sc-new-name">Add a schematic</label>
+            <input
+              class="muse-input"
+              id="muse-e-sc-new-name"
+              maxlength="100"
+              autocomplete="off"
+              placeholder="Name it (“Ground floor”), then upload or pick its picture"
+            />
+            <div id="muse-e-sc-add"></div>
+          </div>
+        </section>
+
+        <section
+          class="muse-card muse-versions muse-edit-only hidden"
+          id="muse-e-sc-versions"
+          data-muse-quiet
+        >
+          <h2 class="muse-heading">Schematic versions</h2>
+          <div id="muse-e-sc-versions-box"></div>
         </section>
 
         <!-- Versions (VR1; M-105) -->
@@ -689,7 +703,6 @@
         <section class="muse-card" id="muse-c-read">
           <h2 class="muse-heading">Description</h2>
           <div class="muse-reading" id="muse-c-description"></div>
-          <p class="muse-empty hidden" id="muse-c-description-empty">No description yet.</p>
         </section>
 
         <form class="muse-card muse-form muse-edit-only hidden" id="muse-c-form" novalidate>
@@ -721,7 +734,7 @@
           </div>
         </form>
 
-        <section class="muse-card" id="muse-c-subclasses">
+        <section class="muse-card" id="muse-c-subclasses" data-fold-items="#muse-c-subs > *">
           <div class="muse-bar">
             <h2 class="muse-heading">Subclasses</h2>
             <button
@@ -747,7 +760,11 @@
           <p class="muse-empty hidden" id="muse-c-subs-empty">No subclasses.</p>
         </section>
 
-        <section class="muse-card" id="muse-c-members">
+        <section
+          class="muse-card"
+          id="muse-c-members"
+          data-fold-items="#muse-c-in > *, #muse-c-below > *"
+        >
           <h2 class="muse-heading">In this class</h2>
           <div class="muse-el-list" id="muse-c-in"></div>
           <div class="hidden" id="muse-c-below-wrap">
@@ -757,7 +774,7 @@
           <p class="muse-empty hidden" id="muse-c-in-empty">Nothing is in this class yet.</p>
         </section>
 
-        <section class="muse-card hidden" id="muse-c-mentions">
+        <section class="muse-card hidden" id="muse-c-mentions" data-fold-items="#muse-c-m-list > *">
           <h2 class="muse-heading">Mentioned in</h2>
           <div class="muse-el-list" id="muse-c-m-list"></div>
         </section>
@@ -1115,6 +1132,8 @@
     <script src="/apps/muse/js/search.js"></script>
     <script src="/apps/muse/js/text-search.js"></script>
     <script src="/apps/muse/js/trail.js"></script>
+    <script src="/apps/muse/js/fold.js"></script>
+    <script src="/apps/muse/js/rows.js"></script>
     <script src="/apps/muse/js/home.js"></script>
     <script src="/apps/muse/js/project.js"></script>
     <script src="/apps/muse/js/settings.js"></script>
