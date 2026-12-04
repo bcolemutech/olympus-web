@@ -205,10 +205,18 @@
             '<p class="panel-status hidden access-success"></p>'
           : '<span class="muted">App access cannot be managed for accounts without an email address.</span>') +
         '</div>' +
+        '<div class="detail-roles-section hidden">' +
+        '<p class="detail-label">App Roles</p>' +
+        '<div class="roles-list"></div>' +
+        '<p class="panel-error hidden roles-error"></p>' +
+        '<p class="panel-status hidden roles-success"></p>' +
+        '</div>' +
         '</div>' +
         '</td>';
 
       tr.parentNode.insertBefore(detailRow, tr.nextSibling);
+
+      Pantheon.users.renderRoles(detailRow, user);
 
       if (user.email) {
         // Load apps checkboxes
@@ -371,6 +379,9 @@
           // Update app pills in parent row
           Pantheon.users.updateRowAppPills(tr, result.data.apps);
 
+          // A role control shows only for apps the user has
+          Pantheon.users.renderRoles(detailRow, user);
+
           // Re-check checkboxes to reflect saved state
           detailRow.querySelectorAll('.access-app-checkbox').forEach(function (cb) {
             cb.checked = result.data.apps.includes(cb.value);
@@ -383,6 +394,96 @@
           if (confirmBtn) confirmBtn.disabled = false;
           if (cancelBtn) cancelBtn.disabled = false;
           errorEl.textContent = err.message || 'Failed to update app access.';
+          errorEl.classList.remove('hidden');
+        });
+    },
+
+    /**
+     * The role controls (P-101): one select for each app that has roles
+     * (Pantheon.APP_ROLES), shown only for apps the user has. Each change
+     * calls setUserAppRole; "No role" removes the app's role.
+     */
+    renderRoles: function (detailRow, user) {
+      var section = detailRow.querySelector('.detail-roles-section');
+      var list = detailRow.querySelector('.roles-list');
+      if (!section || !list) return;
+      var claims = user.customClaims || {};
+      var apps = Array.isArray(claims.apps) ? claims.apps : [];
+      var roles = claims.roles && typeof claims.roles === 'object' ? claims.roles : {};
+      var appIds = Object.keys(Pantheon.APP_ROLES).filter(function (id) {
+        return apps.indexOf(id) !== -1;
+      });
+
+      list.innerHTML = '';
+      section.classList.toggle('hidden', appIds.length === 0);
+      if (appIds.length === 0) return;
+
+      Pantheon.appsTab
+        .fetchApps()
+        .catch(function () {
+          return [];
+        })
+        .then(function (registry) {
+          appIds.forEach(function (appId) {
+            var entry = registry.filter(function (a) {
+              return a.id === appId;
+            })[0];
+            var label = document.createElement('label');
+            label.className = 'role-option';
+            label.setAttribute('data-app', appId);
+            label.appendChild(document.createTextNode((entry && entry.name) || appId));
+
+            var select = document.createElement('select');
+            select.className = 'role-select';
+            select.setAttribute('data-app', appId);
+            var none = document.createElement('option');
+            none.value = '';
+            none.textContent = 'No role';
+            select.appendChild(none);
+            Pantheon.APP_ROLES[appId].forEach(function (role) {
+              var option = document.createElement('option');
+              option.value = role;
+              option.textContent = role;
+              select.appendChild(option);
+            });
+            select.value = roles[appId] || '';
+
+            select.addEventListener('change', function () {
+              Pantheon.users.saveRole(detailRow, user, appId, select);
+            });
+            label.appendChild(select);
+            list.appendChild(label);
+          });
+        });
+    },
+
+    saveRole: function (detailRow, user, appId, select) {
+      var errorEl = detailRow.querySelector('.roles-error');
+      var successEl = detailRow.querySelector('.roles-success');
+      errorEl.classList.add('hidden');
+      successEl.classList.add('hidden');
+      var previous = (user.customClaims.roles && user.customClaims.roles[appId]) || '';
+      select.disabled = true;
+
+      var setUserAppRole = Pantheon.state.functions.httpsCallable('setUserAppRole');
+      setUserAppRole({ uid: user.uid, appId: appId, role: select.value || null })
+        .then(function (result) {
+          select.disabled = false;
+          user.customClaims = user.customClaims || {};
+          if (Object.keys(result.data.roles).length > 0) {
+            user.customClaims.roles = result.data.roles;
+          } else {
+            delete user.customClaims.roles;
+          }
+          var claimsEl = detailRow.querySelector('.claims-json');
+          if (claimsEl) claimsEl.textContent = JSON.stringify(user.customClaims, null, 2);
+          successEl.textContent = 'Role updated. The user may need to sign out and back in.';
+          successEl.classList.remove('hidden');
+        })
+        .catch(function (err) {
+          select.disabled = false;
+          select.value = previous;
+          errorEl.textContent = err.message || 'Failed to update role.';
           errorEl.classList.remove('hidden');
         });
     },

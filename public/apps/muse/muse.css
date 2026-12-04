@@ -38,6 +38,30 @@
   margin-bottom: 1rem;
 }
 
+/* ── One Edit for a page (M-601; QM9–QM13) ──
+ * Every page reads first. Its Edit puts .muse-editing on <main>: change
+ * controls carry .muse-edit-only and show only then, so none is seen or
+ * reached by Tab while reading; .muse-read-only is the reverse. */
+
+#app-main:not(.muse-editing) .muse-edit-only,
+#app-main.muse-editing .muse-read-only {
+  display: none !important;
+}
+
+.muse-bar-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 0.5rem;
+}
+
+.muse-edit-toggle[aria-pressed='true'] {
+  color: #0a0e1a;
+  background: linear-gradient(135deg, #e1bee7, #b39ddb);
+  border-color: transparent;
+}
+
 .muse-heading {
   font-size: 1rem;
   font-weight: 600;
@@ -2171,4 +2195,28 @@ html.muse-sc-locked body {
   .muse-tl-card {
     flex-direction: column;
   }
+}
+
+/* The calendar read as words (M-601) */
+
+.muse-cal-read {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0.25rem 0.6rem;
+  padding: 0.35rem 0;
+  border-bottom: 1px solid var(--muse-line);
+}
+
+.muse-cal-read:last-child {
+  border-bottom: none;
+}
+
+.muse-cal-read-name {
+  color: #eceff1;
+  font-weight: 600;
+}
+
+.muse-cal-none {
+  margin: 0.25rem 0;
 }

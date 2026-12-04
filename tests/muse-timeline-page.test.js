@@ -483,12 +483,14 @@ describe('the timeline, on a desktop and an iPad (TV2)', () => {
     await page.waitForTimeout(100);
     await expect(page.locator('#muse-tl-new-form').isHidden()).resolves.toBe(true);
 
-    // The card's "Edit it" opens the element's page with its form open.
+    // The card's "Edit it" opens the element's page for editing (M-601), its
+    // form open.
     await page.click('#muse-tl-edit');
     await page.mouse.click(box.x + ford.x1 + 4, box.y + (ford.y1 + ford.y2) / 2);
     await page.click('#muse-tl-card-edit');
     await page.waitForSelector('#muse-element:not(.hidden)');
     await page.waitForSelector('#muse-e-form:not(.hidden)');
+    await expect(page.locator('#muse-e-edit').getAttribute('aria-pressed')).resolves.toBe('true');
     await expect(page.locator('#muse-e-name-input').inputValue()).resolves.toBe(
       'Battle of the Ford'
     );

@@ -1,0 +1,137 @@
+/*
+ * The Palaestra (P-102): its own accent, a pool-hall teal, on the shared dark
+ * theme. Phone first (§13.1): one column, primary actions in the bottom third,
+ * tap targets of at least 48px, text contrast of AA or better.
+ */
+
+.pal-main {
+  --pal-accent: #4dd0e1;
+  --pal-accent-strong: #b2ebf2;
+  --pal-accent-soft: rgba(77, 208, 225, 0.14);
+  --pal-line: rgba(255, 255, 255, 0.1);
+  --pal-muted: #a7b6bd;
+  --pal-danger: #ef9a9a;
+  max-width: 720px;
+  padding: 1.5rem 1rem 6rem;
+}
+
+.pal-title {
+  background: linear-gradient(135deg, #b2ebf2, #4dd0e1, #26a69a);
+  -webkit-background-clip: text;
+  background-clip: text;
+}
+
+.pal-divider {
+  background: linear-gradient(90deg, transparent, var(--pal-accent), transparent);
+}
+
+.pal-heading {
+  font-size: 1rem;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--pal-accent-strong);
+  margin: 1.5rem 0 0.75rem;
+}
+
+.pal-error {
+  color: var(--pal-danger);
+  margin: 1rem 0;
+}
+
+.pal-card {
+  background: rgba(17, 24, 39, 0.7);
+  border: 1px solid var(--pal-line);
+  border-radius: 14px;
+  padding: 1rem 1.25rem;
+}
+
+.pal-leagues,
+.pal-admin-list {
+  list-style: none;
+  display: grid;
+  gap: 0.75rem;
+}
+
+.pal-league-name {
+  font-size: 1.1rem;
+  color: #fff;
+  margin-bottom: 0.5rem;
+}
+
+.pal-league-tags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+
+.pal-tag {
+  border: 1px solid var(--pal-accent);
+  border-radius: 999px;
+  color: var(--pal-accent-strong);
+  font-size: 0.85rem;
+  padding: 0.15rem 0.7rem;
+}
+
+.pal-empty {
+  color: #cfd8dc;
+  line-height: 1.5;
+}
+
+.pal-empty-title {
+  color: #fff;
+  font-weight: 600;
+  margin-bottom: 0.5rem;
+}
+
+.pal-btn {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  width: 100%;
+  min-height: 48px;
+  padding: 0.75rem 1.25rem;
+  background: var(--pal-accent-soft);
+  border: 1px solid var(--pal-accent);
+  border-radius: 12px;
+  color: var(--pal-accent-strong);
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.pal-btn[aria-disabled='true'] {
+  cursor: not-allowed;
+  opacity: 0.85;
+}
+
+.pal-btn:focus-visible {
+  outline: 2px solid var(--pal-accent-strong);
+  outline-offset: 2px;
+}
+
+.pal-soon {
+  color: var(--pal-muted);
+  font-size: 0.85rem;
+  font-weight: 400;
+}
+
+/* On a phone the admin entry points sit at the bottom, within a thumb's reach. */
+@media (max-width: 600px) {
+  .pal-dock {
+    position: sticky;
+    bottom: 0;
+    margin: 1.5rem -1rem 0;
+    padding: 0.25rem 1rem 1rem;
+    background: #0a0e1a;
+    border-top: 1px solid var(--pal-line);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .pal-main * {
+    transition: none !important;
+    animation: none !important;
+  }
+}
