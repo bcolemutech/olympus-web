@@ -39,12 +39,6 @@
   var HIT_RADIUS = 18; // px around a pin that a click selects
   var ROUTE_HIT = 6; // px either side of a route
   var LABEL_ALL_SCALE = 1.2; // above this zoom, every place is labelled
-  // Your token (L-733): its radius in px, smallest with the whole map in view
-  // and growing 3 px a doubling of the zoom up to the largest, so it reads on
-  // a whole-world view and stays modest zoomed in, whatever the map's size.
-  var YOU_MIN = 11;
-  var YOU_MAX = 20;
-  var YOU_PER_DOUBLING = 3;
   // A realm's soft edge (R8): the widths of its strokes as fractions of the
   // map's space, centred on the border and clipped to the land, so only the
   // inner half shows; each lays its alpha over the one before.
@@ -505,14 +499,9 @@
 
   // ── You (L-733) ───────────────────────────────────
 
-  // Your token's radius in px at this zoom: by how far in the camera is from
-  // the whole map fitting the panel (map-math.js minScale).
+  // Your token's radius in px at this zoom (draw.js youRadius).
   function youRadius(view) {
-    var map = world.data && world.data.map;
-    var whole = map && map.width ? M.minScale(engine.size(), map) : 0;
-    var zoom = whole > 0 ? view.scale / whole : 1;
-    var r = YOU_MIN + YOU_PER_DOUBLING * Math.log2(Math.max(1, zoom));
-    return Math.min(YOU_MAX, r);
+    return Loom.draw.youRadius(view, engine.size(), world.data && world.data.map);
   }
 
   // Where you stand on this map, in map units, and how: at the place you are
