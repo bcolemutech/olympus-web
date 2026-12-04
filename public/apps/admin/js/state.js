@@ -3,6 +3,12 @@
 
   var Pantheon = (window.Pantheon = window.Pantheon || {});
 
+  // The roles each app allows (P-101); a copy of functions/app-roles.js, which
+  // setUserAppRole checks against. A test fails if the two differ.
+  Pantheon.APP_ROLES = {
+    palaestra: ['admin'],
+  };
+
   Pantheon.state = {
     db: null,
     functions: null,

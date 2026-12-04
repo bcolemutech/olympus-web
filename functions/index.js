@@ -35,6 +35,7 @@ exports.mcpServer = require('./mcp').mcpServer;
 // Upload an Azgaar map → parse, map, and load it as a draft Loom world; then
 // publish it to the Loom. See functions/cartographer/service.js.
 const cartographer = require('./cartographer/service');
+const { APP_ROLES } = require('./app-roles');
 let _cartographerService;
 function cartographerService() {
   if (!_cartographerService) {
@@ -424,6 +425,79 @@ exports.manageAccess = onCall(async (request) => {
   }
 
   return { apps };
+});
+
+/**
+ * setUserAppRole — sets or removes a user's role in one app (P-101 / #956).
+ *
+ * Caller must have admin: true in their custom claims.
+ * Data: { uid: string, appId: string, role: string | null }
+ * Returns: { roles: object } — the user's updated roles map
+ *
+ * Roles live in the `roles` custom claim, a map of app ID to role, such as
+ * { palaestra: 'admin' }. The roles each app allows are listed in
+ * functions/app-roles.js; any other app or role is refused. `role: null`
+ * removes the app's role. The user's other claims (admin, apps, other roles)
+ * are kept, never overwritten.
+ */
+exports.setUserAppRole = onCall(async (request) => {
+  if (!request.auth) {
+    throw new HttpsError('unauthenticated', 'You must be signed in to call this function.');
+  }
+  if (!request.auth.token.admin) {
+    throw new HttpsError('permission-denied', 'Only admins can perform this action.');
+  }
+
+  const { uid, appId, role } = request.data || {};
+  if (typeof uid !== 'string' || uid.trim().length === 0) {
+    throw new HttpsError('invalid-argument', 'A user ID is required.');
+  }
+  if (typeof appId !== 'string' || !Object.hasOwn(APP_ROLES, appId)) {
+    throw new HttpsError('invalid-argument', `Unknown app: ${appId}. It has no roles.`);
+  }
+  if (role !== null && (typeof role !== 'string' || !APP_ROLES[appId].includes(role))) {
+    throw new HttpsError(
+      'invalid-argument',
+      `Unknown role for ${appId}: ${role}. Allowed: ${APP_ROLES[appId].join(', ')}.`
+    );
+  }
+
+  let user;
+  try {
+    user = await getAuth().getUser(uid.trim());
+  } catch (err) {
+    if (err.code === 'auth/user-not-found') {
+      throw new HttpsError('not-found', `No user found with ID: ${uid}`);
+    }
+    console.error('getUser error:', err);
+    throw new HttpsError('internal', 'Failed to look up user.');
+  }
+
+  const currentClaims = user.customClaims || {};
+  const roles = {
+    ...(currentClaims.roles && typeof currentClaims.roles === 'object' ? currentClaims.roles : {}),
+  };
+  if (role === null) {
+    delete roles[appId];
+  } else {
+    roles[appId] = role;
+  }
+
+  const claims = { ...currentClaims };
+  if (Object.keys(roles).length > 0) {
+    claims.roles = roles;
+  } else {
+    delete claims.roles;
+  }
+
+  try {
+    await getAuth().setCustomUserClaims(user.uid, claims);
+  } catch (err) {
+    console.error('setCustomUserClaims error:', err);
+    throw new HttpsError('internal', 'Failed to update user claims.');
+  }
+
+  return { roles };
 });
 
 /**
