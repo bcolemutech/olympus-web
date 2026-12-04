@@ -19,7 +19,9 @@
   // - The fog (L-672): dark where never seen, less dark where seen, clear in
   //   sight; plain dimming until L-724 brings the soft fog. Places not found
   //   yet aren't sent (L-673), so they stay hidden.
-  // - You are a token (A6): a disc with your initials.
+  // - You are a token (A6): your picture in its framed ring (loomGetMap's
+  //   `token`, from the store's map), else your initials, standing on your
+  //   spot and sized for the zoom (draw.js youRadius), as on the other maps.
   //
   // Everything is drawn in screen space from town coordinates (0–1000 each
   // way, PAD around them); places without a position are placed by
@@ -88,6 +90,7 @@
     fog: { key: null, texture: null },
     mist: { key: null, texture: null, unseen: 0 }, // the mist over unseen ground (K3)
     mistAt: null, // where the mist is drawn this frame: { x, y, width, height }
+    you: null, // where your token was drawn, in screen px, for tests
   };
 
   // ── Helpers ───────────────────────────────────────
@@ -867,15 +870,25 @@
     n.you.container.visible = Boolean(you);
     if (you) {
       var p = toScreen(view, you);
-      var save = Loom.store.get().save;
+      var current = Loom.store.get();
+      var save = current.save;
+      var r = Loom.draw.youRadius(view, engine.size(), BOUNDS);
       n.you.update({
         x: p.x,
         y: p.y,
-        radius: 9,
+        radius: r,
         name: save && save.characterName,
         fill: COLOURS.you,
         ring: COLOURS.here,
+        picture: (current.map && current.map.token) || null,
+        standing: true,
+        onLoad: function () {
+          engine.draw();
+        },
       });
+      town.you = { x: p.x, y: p.y, radius: r, pictured: n.you.pictured };
+    } else {
+      town.you = null;
     }
   }
 
@@ -1208,6 +1221,10 @@
 
   Loom.town = {
     BOUNDS: BOUNDS,
+    /** Your token as drawn, for tests: its foot and radius in px, whether its picture shows. */
+    youDrawn: function () {
+      return town.you;
+    },
     setData: setData,
     reset: reset,
     points: points,
