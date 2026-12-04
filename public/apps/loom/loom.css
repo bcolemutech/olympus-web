@@ -1670,6 +1670,17 @@ body.loom-playing .app-divider {
   font-size: 0.72rem;
 }
 
+/* A long menu grouped by category (L-741): a group opens its own list, with
+   a way back at its top. */
+.loom-map-menu-item.is-group .loom-map-menu-label::after {
+  content: ' ›';
+}
+
+.loom-map-menu-item.is-back {
+  color: var(--loom-muted);
+  font-size: 0.78rem;
+}
+
 /* ── Over the map (L-725): where you are, the turn bar, the minimap ── */
 
 .loom-map-overlay-host {

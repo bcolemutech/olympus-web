@@ -2,6 +2,7 @@
   "loom-map-generators.test.js": 120,
   "cartographer-images.test.js": 77,
   "loom-objects-menu.test.js": 66,
+  "loom-click-actions.test.js": 65,
   "loom-paint.test.js": 57,
   "cartographer-mcp-write.test.js": 53,
   "cartographer-mcp-maps.test.js": 48,
@@ -67,5 +68,6 @@
   "studio-library.test.js": 5,
   "loom-iso-order.test.js": 3,
   "muse-model.test.js": 1,
-  "muse-shared.test.js": 1
+  "muse-shared.test.js": 1,
+  "loom-actions.test.js": 1
 }

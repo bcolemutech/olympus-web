@@ -57,7 +57,7 @@ npm run format
 - **Vanilla JavaScript** — IIFE namespace pattern (no bundler, no build step)
 - **React 18.3.1** — CDN via unpkg.com (used in JSX Runner applets only)
 - **Preact 10.29.8 + htm 3.1.1** — CDN via unpkg.com, no build: the Loom's play view (components in `window.Loom`, one store; `ui.js`, `shell.js`, `journal.js`, `character.js`, `creation.js`, `token-picker.js`, `levelup.js`, `map.js`, `rules.js`; look in `loom.css`, accents in `theme.js`). Details: [`docs/reference/loom-client.md`](docs/reference/loom-client.md)
-- **PixiJS 8.21.0** — CDN via unpkg.com: the Loom's map engine (`engine.js`; `world.js`, `town.js`, `battle.js`, `draw.js`), every map drawn from its geometry by one painter, `paint.js`, in three-quarter view (L-941–L-946). Details: [`docs/reference/loom-client.md`](docs/reference/loom-client.md)
+- **PixiJS 8.21.0** — CDN via unpkg.com: the Loom's map engine (`engine.js`; `world.js`, `town.js`, `battle.js`, `draw.js`), every map drawn from its geometry by one painter, `paint.js`, in three-quarter view (L-941–L-946); every map's click menu and double-click from one registry of actions, `actions.js` (L-741). Details: [`docs/reference/loom-client.md`](docs/reference/loom-client.md)
 - **Babel Standalone 7.26.10** — In-browser JSX transpilation (JSX Runner only)
 - **Firebase SDK v12.9** — CDN, compat mode (`firebase/compat/app`, etc.)
 - **js-yaml 4.1.0** — YAML manifest parsing (CDN)
