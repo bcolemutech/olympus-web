@@ -185,8 +185,8 @@ describe('battle: doors', () => {
     });
   });
 
-  test('then What’s here?, free, looking at the door', () => {
-    expect(labels(battle(), door('closed'))).toEqual(['Open the oak door', "What's here?"]);
+  test('then Look at it, free (L-742)', () => {
+    expect(labels(battle(), door('closed'))).toEqual(['Open the oak door', 'Look at the oak door']);
     expect(built(battle(), door('closed'), 'battle.look')).toEqual({
       verb: 'look',
       target: { door: 'd1' },
@@ -206,10 +206,10 @@ describe('battle: objects', () => {
     beside,
   });
 
-  test('each of its actions at its cost, then What’s here?', () => {
+  test('each of its actions at its cost, then Look at it', () => {
     expect(menu(battle(), chest())).toEqual([
       { id: 'battle.object', label: 'Unlock', note: '10 AP', disabled: false },
-      { id: 'battle.look', label: "What's here?", note: 'Free', disabled: false },
+      { id: 'battle.look', label: 'Look at the chest', note: 'Free', disabled: false },
     ]);
     expect(built(battle(), chest(), 'battle.object')).toEqual({
       verb: 'object',
@@ -283,11 +283,17 @@ describe('battle: features, people and attacks', () => {
 
   test('someone wary: Talk; a foe: an attack with each weapon, with its reach and cover', () => {
     const wary = person({ side: 'wary' });
-    expect(labels(battle(), wary)).toEqual(['Go to Grub', 'Talk to Grub', "What's here?"]);
+    expect(labels(battle(), wary)).toEqual(['Go to Grub', 'Talk to Grub', 'Look at Grub']);
     expect(built(battle(), wary, 'battle.talk')).toEqual({
       verb: 'talk',
       target: 'grub',
       said: 'talk to Grub',
+    });
+    // Look at someone (L-742): at them, not their square.
+    expect(built(battle(), wary, 'battle.look')).toEqual({
+      verb: 'look',
+      target: { person: 'grub' },
+      said: 'look at Grub',
     });
     const ctx = battle({ combat: COMBAT });
     const foe = person({ cover: 'half' }, { sword: 'reach', bow: null });
@@ -384,7 +390,7 @@ describe('a turn under way', () => {
     ]);
   });
 
-  test('but not Look on a town or the world map, which only changes the view', () => {
+  test('Look on a town or the world map too, since the GM describes it (L-742)', () => {
     const ctx = { level: 'town', busy: true };
     const thing = {
       kind: 'place',
@@ -395,7 +401,12 @@ describe('a turn under way', () => {
     };
     expect(menu(ctx, thing)).toEqual([
       { id: 'town.move', label: 'Move', note: 'A turn is under way.', disabled: true },
-      { id: 'town.look', label: 'Look', note: undefined, disabled: false },
+      {
+        id: 'town.look',
+        label: 'Look at The inn',
+        note: 'A turn is under way.',
+        disabled: true,
+      },
     ]);
   });
 });
@@ -429,14 +440,38 @@ describe('towns', () => {
     ...facts,
   });
 
-  test('a place a way leads to: Move, travelling there, and Look', () => {
-    expect(labels(town, place())).toEqual(['Move', 'Look']);
+  test('a place a way leads to: Move, travelling there, and Look at it', () => {
+    expect(labels(town, place())).toEqual(['Move', 'Look at The inn']);
     expect(built(town, place(), 'town.move')).toEqual({
       verb: 'travel',
       to: 'inn',
       said: 'The inn',
     });
-    expect(built(town, place(), 'town.look')).toEqual({ verb: 'view', place: 'inn' });
+    // Look (L-742): the GM describes it; the place is selected too.
+    expect(built(town, place(), 'town.look')).toEqual({
+      verb: 'look',
+      target: { place: 'inn' },
+      view: { verb: 'view', place: 'inn' },
+      said: 'look at The inn',
+    });
+    expect(entry(town, place(), 'town.look').note).toBe('Free');
+  });
+
+  test('Enter (L-742): offered only where the server says it can be done now', () => {
+    expect(labels(town, place({ enter: true }, { here: true }))).toEqual([
+      'Enter The inn',
+      'Look at The inn',
+    ]);
+    expect(built(town, place({ enter: true }, { here: true }), 'town.enter')).toEqual({
+      verb: 'enter',
+      place: 'inn',
+      said: 'go into The inn',
+    });
+    expect(actions.primary(town, place({ enter: true }, { here: true })).entry.id).toBe(
+      'town.enter'
+    );
+    // Far off, or with nothing to go into: hidden (C9).
+    expect(labels(town, place())).not.toContain('Enter The inn');
   });
 
   test('Move greyed out: here, not next, closed, gone', () => {
@@ -447,7 +482,7 @@ describe('towns', () => {
     expect(note(place({ retired: true }))).toBe("That place can't be reached anymore.");
   });
 
-  test('on a town with ground: walking there, this turn or over turns; at the door, Go in', () => {
+  test('on a town with ground: walking there, this turn or over turns; at the door, Enter', () => {
     const walking = place({}, { walking: true, walk: WALK });
     expect(menu(town, walking)[0]).toEqual({
       id: 'town.move',
@@ -465,14 +500,27 @@ describe('towns', () => {
     const far = place({}, { walking: true, walk: { ...WALK, thisTurn: false, turns: 3 } });
     expect(built(town, far, 'town.move')).toMatchObject({ there: true });
     expect(entry(town, far, 'town.move').note).toBe('320 m · 3 turns');
-    const door = place({}, { walking: true, atDoor: true, walk: WALK });
-    expect(labels(town, door)).toEqual(['Go in', 'Look']);
-    expect(built(town, door, 'town.goIn')).toEqual({ verb: 'travel', to: 'inn', said: 'The inn' });
+    const door = place({ enter: true }, { walking: true, atDoor: true, walk: WALK });
+    expect(labels(town, door)).toEqual(['Enter The inn', 'Look at The inn']);
+    expect(built(town, door, 'town.enter')).toEqual({
+      verb: 'enter',
+      place: 'inn',
+      said: 'go into The inn',
+    });
+    // At the door of a place with nothing to go into: walking there, as before.
+    const bare = place({}, { walking: true, atDoor: true, walk: WALK });
+    expect(labels(town, bare)).toEqual(['Move', 'Look at The inn']);
   });
 
   test('a spot in the street: Move, walking to it; where no one can stand, why not', () => {
     const street = { kind: 'street', point: { x: 120, y: 340 }, walk: WALK };
-    expect(labels(town, street)).toEqual(['Move']);
+    expect(labels(town, street)).toEqual(['Move', 'Look']);
+    // Look at the street there (L-742).
+    expect(built(town, street, 'town.look')).toEqual({
+      verb: 'look',
+      target: { point: { x: 120, y: 340 }, street: true },
+      said: 'look at the street there',
+    });
     expect(built(town, street, 'town.move')).toMatchObject({
       verb: 'walk',
       target: { point: { x: 120, y: 340 } },
@@ -509,7 +557,7 @@ describe('towns', () => {
         note: 'The way is closed.',
         disabled: true,
       },
-      { id: 'town.look', label: 'Look', note: undefined, disabled: false },
+      { id: 'town.look', label: 'Look at The inn', note: 'Free', disabled: false },
     ]);
     expect(actions.entries(town, gate)[1].build()).toEqual({
       verb: 'travel',
@@ -535,13 +583,35 @@ describe('region and world maps', () => {
   });
 
   test('a neighbour: Travel there with the trip’s time, then Look', () => {
-    expect(labels(world, place())).toEqual(['Travel to Ashby · about 6 hours by road', 'Look']);
+    expect(labels(world, place())).toEqual([
+      'Travel to Ashby · about 6 hours by road',
+      'Look at Ashby',
+    ]);
     expect(built(world, place(), 'world.travel')).toEqual({
       verb: 'travel',
       to: 'ashby',
       said: 'Ashby',
     });
-    expect(built(world, place(), 'world.look')).toEqual({ verb: 'view', place: 'ashby' });
+    // Look (L-742): the GM describes it; it is brought into view too.
+    expect(built(world, place(), 'world.look')).toEqual({
+      verb: 'look',
+      target: { place: 'ashby' },
+      view: { verb: 'view', place: 'ashby' },
+      said: 'look at Ashby',
+    });
+  });
+
+  test('Enter (L-742): the place you stand at, when the server says it can be', () => {
+    const at = place({ id: 'home', name: 'The barrow', enter: true });
+    expect(labels(world, at)).toEqual(['Enter The barrow', 'Move', 'Look at The barrow']);
+    expect(built(world, at, 'world.enter')).toEqual({
+      verb: 'enter',
+      place: 'home',
+      said: 'go into The barrow',
+    });
+    // A double-click goes in.
+    expect(actions.primary(world, at).entry.id).toBe('world.enter');
+    expect(labels(world, place({ id: 'home' }))).not.toContain('Enter Ashby');
   });
 
   test('Move greyed out: here, closed, not a neighbour; a turn under way says Move', () => {
@@ -561,7 +631,7 @@ describe('region and world maps', () => {
     const thing = place({ journey }, { via: undefined });
     expect(labels(world, thing)).toEqual([
       'Journey to Ashby · about 3 days, through Hatham and Bridgeford',
-      'Look',
+      'Look at Ashby',
     ]);
     expect(built(world, thing, 'world.journey')).toEqual({
       verb: 'travel',
@@ -587,7 +657,7 @@ describe('region and world maps', () => {
     expect(labels(world, place({}, { cross }))).toEqual([
       'Travel to Ashby · about 6 hours by road',
       'Travel across country · 2 days, rough',
-      'Look',
+      'Look at Ashby',
     ]);
     expect(built(world, place({}, { cross }), 'world.across')).toEqual({
       verb: 'across',
@@ -596,7 +666,7 @@ describe('region and world maps', () => {
     });
     expect(labels(world, place({}, { cross, offRoad: true }))).toEqual([
       'Travel across country · 2 days, rough',
-      'Look',
+      'Look at Ashby',
     ]);
   });
 
@@ -614,14 +684,24 @@ describe('region and world maps', () => {
     expect(entry(world, ground({ x: 1, y: 1, plan: null }), 'world.across').note).toBe(
       'There is no way across country there that you can take.'
     );
+    // Look at the country there (L-742), with its point.
+    const at = { kind: 'ground', cross: null, point: { x: 10.12345, y: 20.98765 } };
+    expect(built(world, at, 'world.look')).toEqual({
+      verb: 'look',
+      target: { point: { x: 10.123, y: 20.988 } },
+      said: 'look at the country there',
+    });
+    expect(labels(world, ground(null))).not.toContain('Look');
   });
 
   test('a route: Look, lighting it; your token on a journey: Continue and Stop', () => {
     const link = { from: 'a', to: 'b' };
     expect(labels(world, { kind: 'route', link })).toEqual(['Look']);
     expect(built(world, { kind: 'route', link }, 'world.look')).toEqual({
-      verb: 'view',
-      route: link,
+      verb: 'look',
+      target: { route: { from: 'a', to: 'b' } },
+      view: { verb: 'view', route: link },
+      said: 'look at the way',
     });
     expect(labels(world, { kind: 'you', journey: true })).toEqual(['Continue', 'Stop']);
     expect(built(world, { kind: 'you', journey: true }, 'world.journeyOn')).toEqual({
@@ -716,7 +796,7 @@ describe('grouping', () => {
       'Go to Grub',
       'Talk to Grub',
       'Fight',
-      "What's here?",
+      'Look at Grub',
     ]);
     const fight = grouped[2];
     expect(fight.group).toHaveLength(7);

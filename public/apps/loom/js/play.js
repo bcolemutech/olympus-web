@@ -213,12 +213,22 @@
   }
 
   /**
-   * "What's here?" on the battle map (#672): the GM describes a square, a
-   * door or an object, from what the player knows of it. Free: the
+   * Look (#672, L-742): the GM describes what was clicked, from what the
+   * player knows of it: on a battle map a square, a door, an object or
+   * someone; elsewhere a place, a route or a spot of ground. Free: the
    * suggestions stay.
    */
   function lookAt(target, label) {
     playTurn({ action: Object.assign({ verb: 'look' }, target) }, label, { keep: true });
+  }
+
+  /**
+   * Enter (L-742): onto a place's map from where the player stands, a
+   * building in town from its door, a place on the world map from standing
+   * at it; checked and narrated as a move there is.
+   */
+  function enter(placeId, label) {
+    playTurn({ action: { verb: 'enter', place: placeId } }, label);
   }
 
   /**
@@ -292,6 +302,7 @@
     suggest: suggest,
     confirm: confirm,
     lookAt: lookAt,
+    enter: enter,
     attack: attack,
     tactic: tactic,
     endTurn: endTurn,

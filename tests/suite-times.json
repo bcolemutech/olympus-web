@@ -1,8 +1,8 @@
 {
   "loom-map-generators.test.js": 120,
   "cartographer-images.test.js": 77,
+  "loom-click-actions.test.js": 70,
   "loom-objects-menu.test.js": 66,
-  "loom-click-actions.test.js": 65,
   "loom-paint.test.js": 57,
   "cartographer-mcp-write.test.js": 53,
   "cartographer-mcp-maps.test.js": 48,
@@ -37,6 +37,7 @@
   "cartographer-mcp.test.js": 9,
   "loom-built-in-systems.test.js": 9,
   "muse-elements-rules.test.js": 9,
+  "loom-look-enter-play.test.js": 9,
   "firestore-rules.test.js": 8,
   "loom-foes-ap-play.test.js": 8,
   "loom-materials.test.js": 8,
