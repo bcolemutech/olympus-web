@@ -153,6 +153,12 @@
         openForm(false);
       });
       Muse.$('muse-t-new-form').addEventListener('submit', submit);
+      // New shows while the page's Edit is on (M-601); Done closes its form.
+      Muse.editing.when('type', function (on) {
+        if (on) return;
+        Muse.$('muse-t-new-form').reset();
+        openForm(false);
+      });
     },
 
     // Opens a project's list of a type; false when either isn't there.
