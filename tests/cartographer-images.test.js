@@ -494,3 +494,79 @@ describe('people (L-684; round tokens since L-932), numbered in the legend', () 
     ).toBeUndefined();
   });
 });
+
+describe('your token on the world and region maps (L-733)', () => {
+  const WORLD = { name: 'Nisia', map: { width: 1718, height: 1270 } };
+  // A portrait: 64 px of one colour, as a token's pixels (RGBA).
+  const portrait = (rgb) => {
+    const data = new Uint8Array(64 * 64 * 4);
+    for (let i = 0; i < 64 * 64; i++) data.set([...rgb, 255], i * 4);
+    return { width: 64, height: 64, data };
+  };
+  const RED = [220, 40, 40];
+
+  test('on the world map: a white-ringed disc with its picture, numbered after the people', () => {
+    const { jpeg: jpg, legend } = images.renderWorld(
+      WORLD,
+      png(1718, 1270, [60, 60, 60]),
+      [{ id: 'chr_wanderer', name: 'Wanderer', x: 812, y: 400 }],
+      { x: 300, y: 900, token: { image: portrait(RED), crop: { x: 0.5, y: 0.5, zoom: 1 } } }
+    );
+    const img = decoded(jpg);
+    const k = img.width / 1718;
+    expect(legend.markers).toEqual([
+      { n: 1, type: 'person', id: 'chr_wanderer', name: 'Wanderer', position: { x: 812, y: 400 } },
+      { n: 2, type: 'you', position: { x: 300, y: 900 }, picture: true },
+    ]);
+    // The picture in the middle, the white ring round it.
+    expect(near(pixel(img, 300 * k, 900 * k), RED, 50)).toBe(true);
+    const r = Math.max(9, img.width / 90);
+    expect(near(pixel(img, 300 * k + r * 0.9, 900 * k), [255, 255, 255], 70)).toBe(true);
+    expect(legend.reading).toMatch(/your token/);
+  });
+
+  test('without a picture it is a plain white disc; without asking, nothing is drawn', () => {
+    const plain = images.renderWorld(WORLD, png(1718, 1270, [60, 60, 60]), [], {
+      x: 300,
+      y: 900,
+      token: null,
+    });
+    const img = decoded(plain.jpeg);
+    const k = img.width / 1718;
+    expect(plain.legend.markers).toEqual([
+      { n: 1, type: 'you', position: { x: 300, y: 900 }, picture: false },
+    ]);
+    expect(near(pixel(img, 300 * k, 900 * k), [255, 255, 255], 40)).toBe(true);
+
+    const none = images.renderWorld(WORLD, png(1718, 1270, [60, 60, 60]), []);
+    expect(none.legend.markers).toBeUndefined();
+    expect(none.legend.reading).not.toMatch(/your token/);
+  });
+
+  test('on a region map: at its point in the map’s units, over the places', () => {
+    const map = {
+      id: 'map_world',
+      name: 'The Weald',
+      kind: 'region',
+      space: { width: 1000, height: 500 },
+      geometry: {},
+    };
+    const places = [{ id: 'pl_ashby', name: 'Ashby', at: { x: 200, y: 250 } }];
+    const { jpeg: jpg, legend } = images.renderMap(map, places, {
+      you: { x: 700, y: 120, token: { image: portrait(RED), crop: {} } },
+    });
+    const img = decoded(jpg);
+    const k = legend.scale;
+    expect(legend.markers.map((m) => [m.n, m.type])).toEqual([
+      [1, 'place'],
+      [2, 'you'],
+    ]);
+    expect(legend.markers[1]).toMatchObject({ position: { x: 700, y: 120 }, picture: true });
+    expect(near(pixel(img, 700 * k, 120 * k), RED, 50)).toBe(true);
+    expect(legend.reading).toMatch(/your token/);
+    // Without it: as before.
+    const before = images.renderMap(map, places);
+    expect(before.legend.markers.map((m) => m.type)).toEqual(['place']);
+    expect(before.legend.reading).not.toMatch(/your token/);
+  });
+});

@@ -324,6 +324,23 @@
     return api;
   }
 
+  var YOU_MIN = 11;
+  var YOU_MAX = 20;
+  var YOU_PER_DOUBLING = 3;
+
+  /**
+   * Your token's radius in px on a world, region or town map (L-733): 11 with
+   * the whole map in view, growing 3 px a doubling of the zoom to 20, by how
+   * far in the camera is from the whole map fitting the panel
+   * (map-math.js minScale), so it doesn't depend on the map's size.
+   * `panel` is { width, height }, `map` the map's { width, height }.
+   */
+  function youRadius(view, panel, map) {
+    var whole = map && map.width ? Loom.mapMath.minScale(panel, map) : 0;
+    var zoom = whole > 0 ? view.scale / whole : 1;
+    return Math.min(YOU_MAX, YOU_MIN + YOU_PER_DOUBLING * Math.log2(Math.max(1, zoom)));
+  }
+
   /** How far a standing token's disc reaches above its foot, in radii (L-932). */
   function standHeight() {
     return 2 + LIFT;
@@ -458,6 +475,7 @@
     token: token,
     tokenPicture: picture,
     standHeight: standHeight,
+    youRadius: youRadius,
     initialsOf: initialsOf,
   };
 })();
