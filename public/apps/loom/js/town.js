@@ -6,13 +6,15 @@
   // worlds.md §8): the town's art, or its ground where it has none, its
   // places and the paths between them, its fog, and you.
   //
-  // - Every click opens the engine's menu (I2), with no one-tap shortcuts:
-  //   on a place, Move (walk there, go in) and Look, and on a way out, Set
-  //   out along each route it serves, from anywhere in town (#669), the
-  //   routes labelled where its stub of road leads off; in a town with
-  //   ground (L-664), on the street too. Move is one choice (#671): there
-  //   this turn, or there across the turns it takes. Moves are structured moves (Loom.play), adjudicated and gated
-  //   on the server like typed ones.
+  // - Every click opens the engine's menu (I2), built from the click
+  //   actions' registry (actions.js; L-741): on a place, Move (walk there, go
+  //   in) and Look, and on a way out, Set out along each route it serves,
+  //   from anywhere in town (#669), the routes labelled where its stub of
+  //   road leads off; in a town with ground (L-664), on the street too. Move
+  //   is one choice (#671): there this turn, or there across the turns it
+  //   takes. A double-click does the first action instead (CK1). Moves are
+  //   structured moves (Loom.play), adjudicated and gated on the server like
+  //   typed ones.
   // - Walks are previewed with the server's own rules (town-paths.js): this
   //   turn's part solid, the rest dashed, with how far and how many turns;
   //   the token walks the way it went.
@@ -448,45 +450,14 @@
 
   // ── Walks ─────────────────────────────────────────
 
-  // Sends a walk: there this turn, or all the way across the turns (Walk
-  // there's walk; #671).
-  function sendWalk(there) {
-    var target = town.target;
-    var preview = town.preview;
-    if (!target || !preview || !preview.path) return;
-    var place = target.placeId ? placeById(target.placeId) : null;
-    town.pending = { points: there || preview.thisTurn ? preview.path.points : preview.walked };
-    var label = 'walk to ' + (place ? place.name : 'a spot in the street');
-    var action = place ? { target: place.id } : { point: { x: target.point.x, y: target.point.y } };
-    if (there) Loom.play.walkThere(action, label);
-    else Loom.play.walkTo(action, label);
-  }
-
-  function distance(metres) {
-    return metres >= 1000 ? (metres / 1000).toFixed(1) + ' km' : Math.round(metres) + ' m';
-  }
-
-  // "320 m · this turn", "1.2 km · 3 turns", "2 turns, from next turn".
+  // How far a walk goes, and when it gets there, and why it can't be walked
+  // (the click actions' own words; actions.js).
   function walkLine(preview) {
-    var when;
-    if (preview.thisTurn) when = 'this turn';
-    else if (preview.fromNextTurn) {
-      when = preview.turns === 1 ? 'next turn' : preview.turns + ' turns, from next turn';
-    } else when = preview.turns + ' turns';
-    return distance(preview.metres) + ' · ' + when;
+    return Loom.actions.walkLine(preview);
   }
 
-  // Why the preview can't be walked, or null.
   function walkRefusal(preview) {
-    if (!preview) return "There's no way there from here.";
-    if (preview.blocked) return "You can't stand there.";
-    if (preview.none) return "There's no way there from here.";
-    return null;
-  }
-
-  // A move to a place in town, or along a route out of it.
-  function act(id, name) {
-    Loom.play.travelTo(id, name);
+    return Loom.actions.walkRefusal(preview);
   }
 
   /** The places as map points, for framing the view. */
@@ -928,117 +899,53 @@
     return facts.join(' · ');
   }
 
-  // Setting out along the world routes from a way out: from where you
-  // stand anywhere in town (#669), the server walking you there first (on
-  // the streets, turn after turn; through the town's places, in one go).
-  // One entry a neighbouring settlement, with its time (L-383).
-  function setOutItems(place, away) {
-    if (place.retired || !place.open) return [];
-    var items = [];
-    var first = away ? 'Walking to ' + place.name + ' first' : null;
-    exitsFrom(place.id).forEach(function (exit) {
-      var label = exit.name + (exit.via ? ' by ' + exit.via : '');
-      if (!exit.open) {
-        items.push({ label: 'Set out for ' + label, disabled: true, note: 'The way is closed.' });
-        return;
-      }
-      var note = [first, exit.travel && exit.travel.label].filter(Boolean).join(' · ') || undefined;
-      // One entry a neighbour (L-383): arriving by the way in facing here
-      // (L-381), so there is no choosing it.
-      items.push({
-        label: 'Set out for ' + label,
-        note: note,
-        onSelect: function () {
-          act(exit.id, exit.name);
-        },
-      });
-    });
-    return items;
-  }
+  // ── The click actions (L-741; click-actions.md §4.2) ─
 
-  // The one walk item (#671): Move, there this turn, or there across the
-  // turns it takes (Walk there's walk, which stops when something comes into
-  // view), from the next turn when this one has no movement left. To go only
-  // part of the way, tap a nearer spot: the preview shows this turn's reach.
-  function walkItems() {
-    var preview = town.preview;
-    var no = walkRefusal(preview);
-    if (no) return [{ label: 'Move', disabled: true, note: no }];
-    return [
-      {
-        label: 'Move',
-        note: walkLine(preview),
-        onSelect: function () {
-          sendWalk(!preview.thisTurn);
-        },
+  // The town's state for the actions' registry (actions.js): what a walk
+  // needs noted for the token to walk it, and Look's selecting.
+  function actionCtx() {
+    return {
+      level: 'town',
+      busy: Boolean(state.turnInProgress),
+      turn: town.turn,
+      before: function (built) {
+        if (built.verb === 'walk') town.pending = { points: built.points };
       },
-    ];
+      show: function (built) {
+        town.selected = built.place;
+        town.target = null;
+        computePreview();
+        Loom.map.render();
+      },
+    };
   }
 
-  // What Move does for a place: walk there, go in, or why not.
-  function placeItems(place) {
+  // A place as the registry sees it: Move (walk there, go in, or why not),
+  // and on a way out, Set out along each route it serves (#669), from
+  // anywhere in town, walking there first.
+  function placeThing(place) {
     var here = place.id === town.data.here;
-    if (walking()) {
-      var from = fromPoint();
-      var atDoor = from && isPoint(place.position) && near(from, place.position);
-      if (atDoor) {
-        var items = [
-          {
-            label: 'Go in',
-            onSelect: function () {
-              act(place.id, place.name);
-            },
-          },
-        ];
-        return place.entranceFor ? items.concat(setOutItems(place)) : items;
-      }
-      if (place.retired) {
-        return [{ label: 'Move', disabled: true, note: "That place can't be reached anymore." }];
-      }
-      if (!place.open) {
-        return [{ label: 'Move', disabled: true, note: 'Not built yet. The way is closed.' }];
-      }
-      return place.entranceFor ? walkItems().concat(setOutItems(place, true)) : walkItems();
-    }
-    if (here) {
-      var stay = [{ label: 'Move', disabled: true, note: 'You are here.' }];
-      return place.entranceFor ? stay.concat(setOutItems(place)) : stay;
-    }
-    if (place.retired) {
-      return [{ label: 'Move', disabled: true, note: "That place can't be reached anymore." }];
-    }
-    if (!place.open) {
-      return [{ label: 'Move', disabled: true, note: 'Not built yet. The way is closed.' }];
-    }
-    var move = isNext(place.id)
-      ? {
-          label: 'Move',
-          onSelect: function () {
-            act(place.id, place.name);
-          },
-        }
-      : { label: 'Move', disabled: true, note: "There's no open way there from here." };
-    return place.entranceFor ? [move].concat(setOutItems(place, true)) : [move];
+    var from = walking() ? fromPoint() : null;
+    var atDoor = Boolean(from && isPoint(place.position) && near(from, place.position));
+    return {
+      kind: 'place',
+      place: place,
+      walking: walking(),
+      atDoor: atDoor,
+      here: here,
+      next: isNext(place.id),
+      walk: town.preview,
+      exits: exitsFrom(place.id),
+      away: walking() ? !atDoor : !here,
+    };
   }
 
-  function busy(items) {
-    if (!state.turnInProgress) return items;
-    return items.map(function (item) {
-      return item.disabled
-        ? item
-        : Object.assign({}, item, { disabled: true, note: 'A turn is under way.' });
-    });
-  }
-
-  /** A click on the town (I2): what is there, and a menu for it. */
-  function tap(point, view) {
-    if (!town.data) return;
-    // A click skips the token's walk to its end.
-    if (town.anim) {
-      town.anim = null;
-      Loom.map.render();
-      return;
-    }
+  /**
+   * What is under a point, selected as a click selects it: a place, or on a
+   * town with ground a spot in the street, as { thing, title, subtitle };
+   * null where there is nothing to do.
+   */
+  function pickThing(point, view) {
     var place = placeAt(point, view);
     town.selected = place ? place.id : null;
     town.target = null;
@@ -1054,26 +961,52 @@
     }
     computePreview();
     Loom.map.render();
-
-    if (place) {
-      engine.openMenu(point, {
-        title: place.name,
-        subtitle: factsOf(place),
-        items: busy(placeItems(place)).concat([
-          {
-            label: 'Look',
-            onSelect: function () {
-              town.selected = place.id;
-              town.target = null;
-              computePreview();
-              Loom.map.render();
-            },
-          },
-        ]),
-      });
-    } else if (town.target && town.target.point) {
-      engine.openMenu(point, { title: 'A spot in the street', items: busy(walkItems()) });
+    if (place) return { thing: placeThing(place), title: place.name, subtitle: factsOf(place) };
+    if (town.target && town.target.point) {
+      return {
+        thing: { kind: 'street', point: town.target.point, walk: town.preview },
+        title: 'A spot in the street',
+      };
     }
+    return null;
+  }
+
+  function openMenuFor(point, picked, ctx) {
+    engine.openMenu(point, {
+      title: picked.title,
+      subtitle: picked.subtitle,
+      items: Loom.actions.entries(ctx || actionCtx(), picked.thing),
+    });
+  }
+
+  // A click skips the token's walk to its end; true if one was skipped.
+  function skipWalk() {
+    if (!town.anim) return false;
+    town.anim = null;
+    Loom.map.render();
+    return true;
+  }
+
+  /** A click on the town (I2): what is there, and a menu for it. */
+  function tap(point, view) {
+    if (!town.data || skipWalk()) return;
+    var picked = pickThing(point, view);
+    if (picked) openMenuFor(point, picked);
+  }
+
+  /**
+   * A double-click (CK1): the menu's first action (walk there, go in, move
+   * to a place a way leads to), or the menu where there is none to do now.
+   */
+  function doubleTap(point, view) {
+    if (!town.data) return;
+    skipWalk();
+    var picked = pickThing(point, view);
+    if (!picked) return;
+    var ctx = actionCtx();
+    var first = Loom.actions.primary(ctx, picked.thing);
+    if (first && !first.approach) first.entry.onSelect();
+    else openMenuFor(point, picked, ctx);
   }
 
   /** A hover over a place shows it can be clicked. */
@@ -1232,6 +1165,7 @@
     herePoint: herePoint,
     selectHere: selectHere,
     tap: tap,
+    doubleTap: doubleTap,
     hover: hover,
     continuePlan: continuePlan,
     minimap: minimap,
