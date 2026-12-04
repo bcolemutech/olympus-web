@@ -221,9 +221,7 @@ describe("the image studio's library (L-701)", () => {
         .put(bytes(30 * 1024 * 1024 + 1), { contentType: 'image/webp' })
     );
     // Their own folder only, and not the Cartographer's uploads.
-    await assertFails(
-      writer().ref(uploadPath('studio.png', 'someone-else')).put(bytes(64), PNG_TYPE)
-    );
+    await assertFails(writer().ref(uploadPath('studio.png', 'someone-else')).put(bytes(64), PNG_TYPE));
     await assertFails(writer().ref(uploadPath('map.json')).put(bytes(64), JSON_TYPE));
     await assertFails(writer().ref(uploadPath('map.png')).put(bytes(64), PNG_TYPE));
     await assertFails(writer().ref(uploadPath('town.png')).put(bytes(64), PNG_TYPE));
@@ -235,9 +233,7 @@ describe("the image studio's library (L-701)", () => {
     await assertFails(
       storageAs(BUILDER, ['symposium']).ref(uploadPath('studio.png')).put(bytes(64), PNG_TYPE)
     );
-    await assertFails(
-      storageAs(BUILDER, []).ref(uploadPath('studio.png')).put(bytes(64), PNG_TYPE)
-    );
+    await assertFails(storageAs(BUILDER, []).ref(uploadPath('studio.png')).put(bytes(64), PNG_TYPE));
   });
 
   test('a Muse writer reads the library’s files too (M-104)', async () => {
