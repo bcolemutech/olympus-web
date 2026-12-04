@@ -21,8 +21,8 @@
   //   - primary: a double-click may do it (CK1): moves, doors and objects.
   //     Never an attack. reach(ctx, thing): it is greyed out for being out of
   //     reach, so a double-click walks to the nearest spot it can be done from.
-  //   - local: it only changes the view (Look on a town or the world map), so
-  //     a turn under way doesn't grey it out.
+  //   - local: it only changes the view, so a turn under way doesn't grey it
+  //     out.
   // - ctx is the level's state when clicked: { level, busy, turn, combat,
   //   fight, subdue, lying, before(built), show(built) }. A thing is what was
   //   clicked, with the facts the level knows of it (where you stand, whether
@@ -490,10 +490,16 @@
       }
     )
   );
-  // What's here? (#672): the GM describes it, free.
+  // Look (#672, L-742): the GM describes it, free. At a door, an object or
+  // someone, named; at a square, "What's here?".
   register({
     id: 'battle.look',
-    label: "What's here?",
+    label: function (ctx, thing) {
+      if (thing.kind === 'door') return 'Look at ' + (thing.door.name || 'the door');
+      if (thing.kind === 'object') return 'Look at ' + (thing.object.name || 'it');
+      if (thing.kind === 'person') return 'Look at ' + thing.person.name;
+      return "What's here?";
+    },
     category: 'inspect',
     appliesTo: ['battle:door', 'battle:object', 'battle:self', 'battle:person', 'battle:square'],
     available: function (ctx, thing) {
@@ -503,6 +509,13 @@
       return 'Free';
     },
     build: function (ctx, thing) {
+      if (thing.kind === 'person') {
+        return {
+          verb: 'look',
+          target: { person: thing.person.id },
+          said: 'look at ' + thing.person.name,
+        };
+      }
       if (thing.kind === 'door') {
         return {
           verb: 'look',
@@ -571,18 +584,22 @@
     };
   }
 
-  // At a place's door on a town with ground: going in.
+  // Enter (L-742): onto a place's map from where you stand, at its door on
+  // a town with ground, or at it off its map. Offered only when the server
+  // says it can be done now (the place's `enter`; C9).
   register({
-    id: 'town.goIn',
-    label: 'Go in',
+    id: 'town.enter',
+    label: function (ctx, thing) {
+      return 'Enter ' + thing.place.name;
+    },
     category: 'move',
     appliesTo: ['town:place'],
     primary: true,
     available: function (ctx, thing) {
-      return Boolean(thing.walking && thing.atDoor);
+      return Boolean(thing.place.enter);
     },
     build: function (ctx, thing) {
-      return { verb: 'travel', to: thing.place.id, said: thing.place.name };
+      return { verb: 'enter', place: thing.place.id, said: 'go into ' + thing.place.name };
     },
   });
 
@@ -596,7 +613,7 @@
     available: function (ctx, thing) {
       if (thing.kind === 'street') return walkRefusal(thing.walk) || true;
       var place = thing.place;
-      if (thing.walking && thing.atDoor) return false; // Go in instead
+      if (place.enter) return false; // Enter instead
       if (!thing.walking && thing.here) return 'You are here.';
       if (place.retired) return "That place can't be reached anymore.";
       if (!place.open) return 'Not built yet. The way is closed.';
@@ -638,18 +655,36 @@
     },
   });
 
-  // Look: the place selected, its card under the map.
+  // Look (L-742): the GM describes the place, or a spot in the street, from
+  // what you know of it, free; a place is selected too, its card under the map.
   register({
     id: 'town.look',
-    label: 'Look',
+    label: function (ctx, thing) {
+      return thing.kind === 'place' ? 'Look at ' + thing.place.name : 'Look';
+    },
     category: 'inspect',
-    appliesTo: ['town:place'],
-    local: true,
+    appliesTo: ['town:place', 'town:street'],
     available: function () {
       return true;
     },
+    note: function () {
+      return 'Free';
+    },
     build: function (ctx, thing) {
-      return { verb: 'view', place: thing.place.id };
+      if (thing.kind === 'street') {
+        var p = thing.point;
+        return {
+          verb: 'look',
+          target: { point: { x: p.x, y: p.y }, street: true },
+          said: 'look at the street there',
+        };
+      }
+      return {
+        verb: 'look',
+        target: { place: thing.place.id },
+        view: { verb: 'view', place: thing.place.id },
+        said: 'look at ' + thing.place.name,
+      };
     },
   });
 
@@ -694,6 +729,25 @@
   function round3(n) {
     return Math.round(n * 1000) / 1000;
   }
+
+  // Enter (L-742): onto the map of the place you stand at, from the world
+  // or a region map. Offered only when the server says it can be done now
+  // (the place's `enter`; C9).
+  register({
+    id: 'world.enter',
+    label: function (ctx, thing) {
+      return 'Enter ' + thing.place.name;
+    },
+    category: 'move',
+    appliesTo: ['world:place'],
+    primary: true,
+    available: function (ctx, thing) {
+      return Boolean(thing.place.enter);
+    },
+    build: function (ctx, thing) {
+      return { verb: 'enter', place: thing.place.id, said: 'go into ' + thing.place.name };
+    },
+  });
 
   register({
     id: 'world.journey',
@@ -764,20 +818,44 @@
     },
   });
 
-  // Look: a place brought into view, or a route lit.
+  // Look (L-742): the GM describes a place, a route or open country from
+  // what you know of it, free; a place is brought into view too, a route lit.
   register({
     id: 'world.look',
-    label: 'Look',
+    label: function (ctx, thing) {
+      return thing.kind === 'place' ? 'Look at ' + thing.place.name : 'Look';
+    },
     category: 'inspect',
-    appliesTo: ['world:place', 'world:route'],
-    local: true,
-    available: function () {
-      return true;
+    appliesTo: ['world:place', 'world:route', 'world:ground'],
+    available: function (ctx, thing) {
+      return thing.kind !== 'ground' || Boolean(thing.point);
+    },
+    note: function () {
+      return 'Free';
     },
     build: function (ctx, thing) {
-      return thing.kind === 'route'
-        ? { verb: 'view', route: thing.link }
-        : { verb: 'view', place: thing.place.id };
+      if (thing.kind === 'ground') {
+        return {
+          verb: 'look',
+          target: { point: { x: round3(thing.point.x), y: round3(thing.point.y) } },
+          said: 'look at the country there',
+        };
+      }
+      if (thing.kind === 'route') {
+        var link = thing.link;
+        return {
+          verb: 'look',
+          target: { route: { from: link.from, to: link.to } },
+          view: { verb: 'view', route: link },
+          said: 'look at the way',
+        };
+      }
+      return {
+        verb: 'look',
+        target: { place: thing.place.id },
+        view: { verb: 'view', place: thing.place.id },
+        said: 'look at ' + thing.place.name,
+      };
     },
   });
 
@@ -920,7 +998,12 @@
         play.objectAction(built.object, built.action, built.said);
         return;
       case 'look':
+        // A place or a route looked at is brought into view as well (L-742).
+        if (built.view && ctx.show) ctx.show(built.view);
         play.lookAt(built.target, built.said);
+        return;
+      case 'enter':
+        play.enter(built.place, built.said);
         return;
       case 'talk':
         play.suggest({ text: built.said, verb: 'talk', target: built.target });

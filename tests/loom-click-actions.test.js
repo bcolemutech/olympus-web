@@ -18,6 +18,8 @@
  *   - with touch emulated, a tap opens the menu, and a double tap is two taps;
  *   - the menu works with the arrow keys, Enter and Escape; a long one is
  *     grouped by category, a group opening its own list.
+ *   - Look on a character and Enter on a building, from their menus, and
+ *     Look at a place in town and on the world map (L-742 / #941).
  *
  * It needs Playwright and its Chromium (in the tests' dependencies; CI
  * installs the browser): where the browser is missing the suite is skipped,
@@ -101,6 +103,7 @@ async function newPage(options = {}) {
       'doorAction',
       'objectAction',
       'lookAt',
+      'enter',
       'suggest',
       'attack',
       'tactic',
@@ -246,7 +249,7 @@ describe.each(['d20-fantasy', 'pool-scifi'])('the battle map’s menus under %s'
       subtitle: 'Door · closed',
       items: [
         { label: 'Open the iron gate', note: `${prices.door({})} AP`, disabled: false },
-        { label: "What's here?", note: 'Free', disabled: false },
+        { label: 'Look at the iron gate', note: 'Free', disabled: false },
       ],
     });
     await page.close();
@@ -332,7 +335,7 @@ describe.each(['d20-fantasy', 'pool-scifi'])('the battle map’s menus under %s'
       { label: 'Go to Grub', note: "You're beside Grub.", disabled: true },
       { label: 'Attack with sword', note: '10 AP · in reach · +5 · 1d8', disabled: false },
       { label: 'Attack with bow', note: '10 AP · in range · +4 · 1d6', disabled: false },
-      { label: "What's here?", note: 'Free', disabled: false },
+      { label: 'Look at Grub', note: 'Free', disabled: false },
     ]);
     await page.click('.loom-map-menu-item:has-text("Attack with sword")');
     expect(await callsOf(page)).toEqual([['attack', 'grub', 'sword', 'attack Grub with sword']]);
@@ -527,7 +530,7 @@ describe('touch and keys', () => {
       'Go to Grub',
       'Talk to Grub',
       'Fight',
-      "What's here?",
+      'Look at Grub',
     ]);
     expect(menu.items[2].note).toBe('8 of 8 possible now');
     await page.click('.loom-map-menu-item:has-text("Fight")');
@@ -635,7 +638,7 @@ describe('the town’s menus', () => {
       subtitle: 'Inn',
       items: [
         { label: 'Move', note: '', disabled: false },
-        { label: 'Look', note: '', disabled: false },
+        { label: 'Look at The Drowned Rat', note: 'Free', disabled: false },
       ],
     });
     at = await townAt(page, { x: 480, y: 200 });
@@ -650,7 +653,7 @@ describe('the town’s menus', () => {
         note: 'Walking to North gate first · about 6 hours',
         disabled: false,
       },
-      { label: 'Look', note: '', disabled: false },
+      { label: 'Look at North gate', note: 'Free', disabled: false },
     ]);
     await page.click('.loom-map-menu-item:has-text("Set out")');
     expect(await callsOf(page)).toEqual([['travelTo', 'loc_hatham', 'Hatham']]);
@@ -757,7 +760,7 @@ describe('region and world maps', () => {
         subtitle: 'Settlement · by road',
         items: [
           { label: 'Travel to Birch · about 6 hours by road', note: '', disabled: false },
-          { label: 'Look', note: '', disabled: false },
+          { label: 'Look at Birch', note: 'Free', disabled: false },
         ],
       });
       at = await worldAt(page, { x: 500, y: 800 });
@@ -767,7 +770,7 @@ describe('region and world maps', () => {
       );
       expect(await labelsOf(page)).toEqual([
         'Journey to Carrow · about 3 days, through Birch',
-        'Look',
+        'Look at Carrow',
       ]);
       // A route: Look.
       at = await worldAt(page, { x: 500, y: 200 });
@@ -794,4 +797,70 @@ describe('region and world maps', () => {
       await page.close();
     });
   });
+});
+
+// ── Look and Enter (L-742) ────────────────────────────────────────────
+
+describe('Look and Enter (L-742)', () => {
+  const system = BUILT_IN['d20-fantasy'];
+
+  withBrowser('Look on a character, from their menu: the GM is asked about them', async () => {
+    const page = await newPage();
+    await showBattle(page, sentTo(system, { x: 1, y: 3 }, { people: [GRUB] }), FIGHT);
+    const at = await squareAt(page, GRUB);
+    await page.mouse.click(at.x, at.y);
+    await page.waitForSelector('.loom-map-menu');
+    await page.click('.loom-map-menu-item:has-text("Look at Grub")');
+    expect(await callsOf(page)).toEqual([['lookAt', { person: 'grub' }, 'look at Grub']]);
+    expect(await menuOf(page)).toBeNull();
+    expect(page.errors).toEqual([]);
+    await page.close();
+  });
+
+  withBrowser('Enter on a building, from its menu, where you stand at it', async () => {
+    const page = await newPage();
+    // At the inn, off its map: the server says it can be entered.
+    const data = TOWN();
+    data.here = 'pl_inn';
+    data.next = ['pl_square'];
+    data.places[1].enter = true;
+    await showTown(page, data);
+    const at = await townAt(page, { x: 700, y: 520 });
+    await page.mouse.click(at.x, at.y);
+    await page.waitForSelector('.loom-map-menu');
+    expect((await menuOf(page)).items).toEqual([
+      { label: 'Enter The Drowned Rat', note: '', disabled: false },
+      { label: 'Look at The Drowned Rat', note: 'Free', disabled: false },
+    ]);
+    await page.click('.loom-map-menu-item:has-text("Enter")');
+    expect(await callsOf(page)).toEqual([['enter', 'pl_inn', 'go into The Drowned Rat']]);
+    // A double-click goes in, too.
+    await page.mouse.dblclick(at.x, at.y);
+    expect(await callsOf(page)).toHaveLength(2);
+    expect(page.errors).toEqual([]);
+    await page.close();
+  });
+
+  withBrowser(
+    'Look at a place in town or on the world map: selected, and the GM asked',
+    async () => {
+      const page = await newPage();
+      await showTown(page, TOWN());
+      let at = await townAt(page, { x: 700, y: 520 });
+      await page.mouse.click(at.x, at.y);
+      await page.waitForSelector('.loom-map-menu');
+      await page.click('.loom-map-menu-item:has-text("Look at")');
+      expect(await callsOf(page)).toEqual([
+        ['lookAt', { place: 'pl_inn' }, 'look at The Drowned Rat'],
+      ]);
+      await showWorld(page, worldMap());
+      at = await worldAt(page, { x: 800, y: 200 });
+      await page.mouse.click(at.x, at.y);
+      await page.waitForSelector('.loom-map-menu');
+      await page.click('.loom-map-menu-item:has-text("Look at")');
+      expect((await callsOf(page))[1]).toEqual(['lookAt', { place: 'b' }, 'look at Birch']);
+      expect(page.errors).toEqual([]);
+      await page.close();
+    }
+  );
 });
