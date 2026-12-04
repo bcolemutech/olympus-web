@@ -4,6 +4,7 @@
   // The Muse's start and its routes (M-101 / #889; M-102 / #890):
   //   #/                  the home page: your projects
   //   #/p/<id>            a project's home
+  //   #/p/<id>/settings   its settings (M-602)
   //   #/p/<id>/t/<type>   a list of one type's elements
   //   #/p/<id>/e/<el>     an element's page
   //   #/p/<id>/e/<el>/m/<schematic>[/<point>]  its page, open at a schematic (M-202)
@@ -11,13 +12,15 @@
   //   #/p/<id>/s/<words>  every element whose text holds the words (M-106)
   //   #/p/<id>/calendar   the project's calendar (M-301)
   //   #/p/<id>/timeline[/<element|->[/<pick>]]  its timeline (M-303)
-  // and, inside a project, the search box in the header (M-103).
+  // and, inside a project, the search box in the header (M-103). Every page
+  // opens read-only, with one Edit in its header (./editing.js, M-601).
 
   var Muse = window.Muse;
   var state = Muse.state;
   var VIEWS = [
     'home',
     'project',
+    'settings',
     'type',
     'element',
     'class',
@@ -27,11 +30,14 @@
     'missing',
   ];
 
-  function view(name) {
+  // Shows one view, then tells the page's editing (M-601) which page it is:
+  // a new page opens read-only, the same one drawn again stays as it was.
+  function view(name, hash) {
     VIEWS.forEach(function (v) {
       Muse.show(Muse.$('muse-' + v), v === name);
     });
     window.scrollTo(0, 0);
+    Muse.editing.shown(name, hash);
   }
 
   // Routes run one after another, so one finishing late never draws over
@@ -48,7 +54,7 @@
     var cal = /^#\/p\/([^/]+)\/calendar\/?$/.exec(hash);
     if (cal) {
       return Muse.calendarPage.show(decodeURIComponent(cal[1])).then(function (ok) {
-        view(ok ? 'calendar' : 'missing');
+        view(ok ? 'calendar' : 'missing', hash);
         Muse.search.sync(!!ok);
       });
     }
@@ -58,10 +64,17 @@
       return Muse.timelinePage
         .show(decodeURIComponent(tl[1]), tl[2] && decodeURIComponent(tl[2]))
         .then(function (ok) {
-          view(ok ? 'timeline' : 'missing');
+          view(ok ? 'timeline' : 'missing', hash);
           Muse.search.sync(!!ok);
           if (ok) Muse.timelinePage.opened(pick);
         });
+    }
+    var set = /^#\/p\/([^/]+)\/settings\/?$/.exec(hash);
+    if (set) {
+      return Muse.settingsPage.show(decodeURIComponent(set[1])).then(function (ok) {
+        view(ok ? 'settings' : 'missing', hash);
+        Muse.search.sync(!!ok);
+      });
     }
     var m = /^#\/p\/([^/]+)(?:\/(t|e|c|s)\/([^/]+)(?:\/m\/([^/]+)(?:\/([^/]+))?)?)?\/?$/.exec(hash);
     if (m) {
@@ -92,12 +105,12 @@
                     return ok && 'project';
                   });
       return shown.then(function (name) {
-        view(name || 'missing');
+        view(name || 'missing', hash);
         Muse.search.sync(!!name);
       });
     }
     document.title = 'The Muse — Olympus';
-    view('home');
+    view('home', hash);
     Muse.search.sync(false);
     return Muse.home.show();
   }
@@ -117,8 +130,12 @@
           Muse.show(Muse.$('muse-denied'), true);
           return;
         }
+        // First, so leaving a page with something unsaved can stop the
+        // other files hearing of it.
+        Muse.editing.init();
         Muse.home.init();
         Muse.project.init();
+        Muse.settingsPage.init();
         Muse.fieldEditor.init();
         Muse.lanes.init();
         Muse.typeList.init();

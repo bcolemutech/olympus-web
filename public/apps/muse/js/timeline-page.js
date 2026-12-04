@@ -489,11 +489,9 @@
   }
 
   // ── Editing: tap-to-add (TV4, D15) ──────────────
+  // The page's Edit (M-601) turned on or off.
   function setEditing(on) {
     v.editing = on;
-    var button = Muse.$('muse-tl-edit');
-    button.textContent = on ? 'Done' : 'Edit';
-    button.setAttribute('aria-pressed', String(on));
     Muse.show(Muse.$('muse-tl-edit-hint'), on);
     Muse.$('muse-tl-stage').classList.toggle('muse-tl-editing', on);
     Muse.show(Muse.$('muse-tl-card-edit'), on);
@@ -715,6 +713,8 @@
     Muse.show(Muse.$('muse-tl-list'), narrow);
     Muse.show(Muse.$('muse-tl-edit'), !narrow);
     if (narrow) {
+      // The list has nothing to edit: its Edit goes, and with it editing.
+      Muse.editing.set(false, true);
       setEditing(false);
       closeCard();
       drawList();
@@ -738,13 +738,13 @@
         fitAll();
         requestDraw();
       });
-      Muse.$('muse-tl-edit').addEventListener('click', function () {
-        setEditing(!v.editing);
+      Muse.editing.when('timeline', function (on) {
+        setEditing(on && !phone());
       });
       Muse.$('muse-tl-card-close').addEventListener('click', closeCard);
-      Muse.$('muse-tl-card-edit').addEventListener('click', function (event) {
-        // Its page, with its form open.
-        Muse.element.editOnOpen(event.currentTarget.dataset.id);
+      Muse.$('muse-tl-card-edit').addEventListener('click', function () {
+        // Its page, opened for editing.
+        Muse.editing.startNext();
       });
       var sig = Muse.$('muse-tl-new-significance');
       for (var n = 1; n <= 5; n++) {
@@ -791,9 +791,7 @@
       return Muse.project.load(projectId).then(function (found) {
         if (!found) return false;
         var p = state.project;
-        var back = Muse.$('muse-tl-back');
-        back.href = projectHash();
-        back.textContent = '← ' + p.title;
+        Muse.trail.set('muse-tl-trail', [{ text: 'Timeline' }]);
         document.title = 'Timeline — ' + p.title;
         v.scale = TV.makeScale(cal());
         v.hidden = {};

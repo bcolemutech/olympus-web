@@ -38,6 +38,10 @@ Categories/subcategories
 
 App registry
 
+## The `roles` claim and `hasRole`
+
+App-level roles are a `roles` map in a user's custom claims, such as `{ palaestra: 'admin' }` (P-101), set from The Pantheon by `setUserAppRole`. `firestore.rules` reads it with `hasRole(appId, role)`, true only when the token's `roles` is a map holding that role for that app. It says nothing about app access, so a rule pairs it with `hasApp(appId)`. `storage.rules` has no such helper yet.
+
 ## `pool_handicap/{userId}`
 
 **Access:** Self read/write only
@@ -79,6 +83,24 @@ Game systems as data (L-801; `functions/loom-canon/systems.js`): the sheet (its 
 **Access:** `hasApp('loom')`, read only
 
 Play-invented entities
+
+## `palaestra_players/{playerId}`, `palaestra_players/{playerId}/history/{matchId}`
+
+**Access:** Any user with `hasApp('palaestra')`, read only; every client write denied (P-102)
+
+The Palaestra's players (planning/the-palaestra-design.md §10, D1): a name, their rating (seed, fit and shown), tier, games and stats, and the leagues they are in; `history` holds their rating after each match. No emails are stored. The collections are written by the Palaestra's callables (from P-201), through the Admin SDK.
+
+## `palaestra_leagues/{leagueId}` (`standings/{playerId}`, `pairings/{pairingId}`), `palaestra_matches/{matchId}`, `palaestra_tournaments/{tournamentId}`
+
+**Access:** Read by the league's members (`memberUids`, the users linked to its players), its admins (`admins`) and app admins (`hasRole('palaestra', 'admin')`), each paired with `hasApp('palaestra')`; every client write denied (P-102)
+
+A league holds its settings, `admins[]`, `playerIds[]`, `memberUids[]` and `currentCycle`; its `standings` and `pairings` are read on the league's membership, and a match or tournament names its league in `leagueId`, which the rule looks up (`palaestraLeague()` in `firestore.rules`). A page lists a user's leagues by `where('memberUids', 'array-contains', uid)` and `where('admins', 'array-contains', uid)`, and a league's matches or tournaments by `where('leagueId', '==', id)`; an app admin lists every league. A user with only the role, or with a league but no `palaestra` claim, reads nothing.
+
+## `palaestra_audit/{entryId}`
+
+**Access:** App admins, and a league's admins for the entries that name their league (`leagueId`, null for an entry outside any league); every client write denied (P-102)
+
+The Palaestra's change log: `actor`, `action`, `leagueId`, `target`, `before`, `after` and `at`. A league admin lists theirs by `where('leagueId', '==', id)`.
 
 ## `studio_images/{imageId}`
 

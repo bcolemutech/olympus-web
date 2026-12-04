@@ -9,6 +9,9 @@
   // moved, CL8), and deleted when nothing is in it (CL7). Each class links to
   // its page (./class-page.js), with how many live elements are in it or
   // beneath it.
+  //
+  // The trees are read without editing; their buttons, and New
+  // classification, show while the page's Edit is on (M-601).
 
   var Muse = window.Muse;
   var state = Muse.state;
@@ -43,7 +46,7 @@
   // gives a promise; when it fails, the form says why and stays.
   function inline(after, options) {
     close();
-    var form = Muse.el('form', 'muse-form muse-cf-inline');
+    var form = Muse.el('form', 'muse-form muse-cf-inline muse-edit-only');
     form.noValidate = true;
     var row = Muse.el('div', 'muse-inline');
     var box = Muse.el('input', 'muse-input');
@@ -88,7 +91,7 @@
   // A confirmation under `after`, for deleting.
   function confirm(after, text, act) {
     close();
-    var box = Muse.el('div', 'muse-confirm muse-cf-confirm');
+    var box = Muse.el('div', 'muse-confirm muse-cf-confirm muse-edit-only');
     box.setAttribute('role', 'alertdialog');
     box.appendChild(Muse.el('p', '', text));
     var actions = Muse.el('div', 'muse-actions');
@@ -128,7 +131,7 @@
     row.appendChild(a);
     var count = C.membersOf(state.tree, state.index ? state.index.entries : {}, c.id).length;
     if (count) row.appendChild(Muse.el('span', 'muse-count', String(count)));
-    var actions = Muse.el('span', 'muse-tree-actions');
+    var actions = Muse.el('span', 'muse-tree-actions muse-edit-only');
     if (c.depth < C.LIMITS.depth) {
       actions.appendChild(
         button('+', 'Add a class beneath ' + c.name, 'muse-tree-add', function () {
@@ -187,7 +190,7 @@
         c.multiple ? 'An element may hold several' : 'One class an element'
       )
     );
-    var actions = Muse.el('span', 'muse-tree-actions');
+    var actions = Muse.el('span', 'muse-tree-actions muse-edit-only');
     actions.appendChild(
       button('Add class', 'Add a class to ' + c.name, 'muse-cf-add', function () {
         inline(head, {
@@ -327,6 +330,13 @@
       say('');
       openNew(false);
       draw();
+    },
+
+    // Done: closes what is open (M-601).
+    stopEditing: function () {
+      say('');
+      close();
+      openNew(false);
     },
   };
 })();

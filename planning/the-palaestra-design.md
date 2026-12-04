@@ -1,6 +1,6 @@
 # The Palaestra — Design Document v0.1
 
-**Status:** Planned. Gap sheet answered 2026-12-02 and open questions 2026-12-03 (§0). Epics P-100 to P-500 filed 2026-12-03 (#951–#955); stories for P-100 and P-200 filed (§16), the rest filed when next.
+**Status:** P-100 Foundations shipped (P-101, P-102); P-200 next. Gap sheet answered 2026-12-02 and open questions 2026-12-03 (§0). Epics P-100 to P-500 filed 2026-12-03 (#951–#955); stories for P-100 and P-200 filed (§16), the rest filed when next.
 **Project:** Olympus (`olympus-dfa00`)
 **Phase:** The Palaestra, its own app and phase, prefix **P-**, label `palaestra`, milestone #28 The Palaestra.
 **App:** `public/apps/palaestra/`, opened by a `palaestra` claim. **MCP connector:** `/mcp/palaestra`.
@@ -343,10 +343,12 @@ palaestra_tournaments/{tid}
   entrantIds[], excludedIds[], roundBonus[], drawSeed,
   bracket{ nodes[]: id, round, side, slotA, slotB, matchId, nextWin, nextLose }
 
-palaestra_audit/{id}  actor, action, target, before, after, at
+palaestra_audit/{id}  actor, action, leagueId|null, target, before, after, at
 ```
 
-Static config (`public/apps/palaestra/js/config.js` and `functions/palaestra/config.js`, the same bytes; D2): tiers, `DEFAULT_SEED` (400), `PROVISIONAL_GAMES` (30), `HALF_LIFE_DAYS` (365), `PRIOR_SIGMA` (150), `BR_WEIGHT` (1.5), default league settings, round bonuses.
+The audit entry names its league (`leagueId`, null outside a league) so the rules can show a league's admins their league's entries (D1; P-102).
+
+Static config (`public/apps/palaestra/js/config.js` and `functions/palaestra/config.js`, the same bytes; D2; P-102): `TIERS` and `tierFor(rating)`, `DEFAULT_SEED` (400), `PROVISIONAL_GAMES` (30), `HALF_LIFE_DAYS` (365), `PRIOR_SIGMA` (150), `BR_WEIGHT` (1.5), `DEFAULT_LEAGUE_SETTINGS` and `DEFAULT_ROUND_BONUSES` (`{ early: 0, semifinals: 1, finals: 2 }`). `pointsScheme` is not in the defaults yet: LG6 and LG9 fix the points, and P-202 adds the setting if a league may change them.
 
 ---
 

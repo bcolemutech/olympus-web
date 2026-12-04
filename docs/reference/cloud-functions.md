@@ -32,6 +32,12 @@ Create new user account
 
 Add/remove app from user's claims
 
+## `setUserAppRole`
+
+**Who can call:** Admin only
+
+Set or remove a user's role in one app (P-101): `{ uid, appId, role }` sets `roles[appId] = role` in the user's custom claims, and `role: null` removes it (an empty `roles` map is dropped). The roles each app allows are listed in `functions/app-roles.js` (`palaestra: ['admin']`); any other app or role is refused. The user's other claims (`admin`, `apps`, other roles) are kept, and `manageAccess`, `setAdminRole` and `removeAdminRole` keep `roles` in turn. Returns `{ roles }`. The Pantheon's role controls call it; its copy of the list is `Pantheon.APP_ROLES` in `public/apps/admin/js/state.js`, and a test fails if the two differ
+
 ## `setUserDisabled`
 
 **Who can call:** Admin only

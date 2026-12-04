@@ -1,6 +1,6 @@
 # The Muse — Design Document v0.1
 
-**Status:** Decided 2026-11-20. Epics M-100 (#888), M-200 (#895), M-300 (#896), M-400 (#897) and M-500 (#898) filed. **M-100 shipped 2026-11-23** (M-101 to M-107, #889–#894 and #906). **M-200 shipped 2026-11-25** (M-201 to M-203, #914–#916). **M-300's details decided 2026-11-25** (§3, "M-300 details"), its sub-issues M-301 to M-304 filed as #922–#925 (§7); M-301 built 2026-11-26, M-302 built 2026-11-28, M-303 built 2026-11-30, M-304 checked by hand 2026-12-03, and **M-300 shipped 2026-12-03**. The later epics' sub-issues are filed when each is next.
+**Status:** Decided 2026-11-20. Epics M-100 (#888), M-200 (#895), M-300 (#896), M-400 (#897) and M-500 (#898) filed. **M-100 shipped 2026-11-23** (M-101 to M-107, #889–#894 and #906). **M-200 shipped 2026-11-25** (M-201 to M-203, #914–#916). **M-300's details decided 2026-11-25** (§3, "M-300 details"), its sub-issues M-301 to M-304 filed as #922–#925 (§7); M-301 built 2026-11-26, M-302 built 2026-11-28, M-303 built 2026-11-30, M-304 checked by hand 2026-12-03, and **M-300 shipped 2026-12-03**. **M-600, a quieter Muse,** added and decided 2026-12-04 (§3, "M-600 details"), filed as #971 with M-601 to M-604 (#972–#975), and next, before M-400. The later epics' sub-issues are filed when each is next.
 **Project:** Olympus (`olympus-dfa00`)
 **Phase:** The Muse, its own app and phase (milestone #27), prefix **M-**, label `muse`. From idea #873.
 **Depends on:** the Image Studio (L-700, [`the-image-studio.md`](./the-image-studio.md)), the MCP host (MCP Initiative 1, [`initiative-1-mcp-foundation.md`](./initiative-1-mcp-foundation.md)).
@@ -144,6 +144,27 @@ Every question as recommended except CA2 (no leap years) and TV5 (zoom and pan o
 - **PL8** — Four stories: M-301 the calendar (Opus), M-302 events and epochs, with relationships' times and marked date fields (Sonnet), M-303 the timeline view (Opus), each with its connector tools; M-304 testing the epic by hand.
 - **PL9** — The exit criterion as proposed (§6).
 
+### M-600 details (answered 2026-12-04)
+
+The owner's two directives (2026-12-04): **the project home has too much** (keep the cover, the summary and stats, with groups of elements that open lists, which open each element's own page); and **adding and editing are hidden until one Edit button on the page**, so it looks read-only by default. Both keep the focus on the writing and the art, not the tools, and make phones easier. Every question was answered as recommended except QM4, and the notes add one rule (QM14).
+
+- **QM1** — **The home keeps the cover, title and short line, summary, stats and the groups.** Classifications, lanes, custom fields, the calendar, versions, rename and delete move to a Settings page opened from the header.
+- **QM2** — **A tile per group** with its name and count, the Timeline as a tile among them, two to a row on a phone; a tap opens the group's list.
+- **QM3** — **Classifications are made and changed on the Settings page,** and read from a class's page and each list's filter.
+- **QM4** — **Stats:** the counts (on the tiles), photos, the timeline's span (its first and last dates), and when the project was last changed. _(Words written was recommended; the note: "the stats for words written is for the manuscript; comes later", with M-500. The span was added.)_
+- **QM5** — **A short trail at the top,** Project › Characters › Aria, each step a link; the header's search box stays.
+- **QM6** — **A group's list is rows:** a thumbnail, the name and the first line of the bio, with the class filter behind a Filter button.
+- **QM7** — **An element's page reads like an encyclopedia entry:** its primary photo, name and aliases, then the bio, then the rest; sections with nothing in them are hidden; versions and Retire only while editing.
+- **QM8** — **On a phone, long sections fold** with their count ("Relationships · 5 ▸"); open on a wider screen.
+- **QM9** — **One Edit in the page's header shows every change control in place** (forms, Add, photo and schematic tools, versions, Retire or Delete); Done hides them. It replaces every section's own Edit, M-203's and the timeline's (TV4) included.
+- **QM10** — **Every page opens read-only;** Edit is per page.
+- **QM11** — **Each part saves on its own** while editing, as today; Done or leaving warns of an unsaved part.
+- **QM12** — **New appears only while editing.**
+- **QM13** — **The rule holds on every page:** your projects, a project, Settings, lists, elements, classes, schematics, the calendar and the timeline.
+- **QM14** _(the note on PL3)_ — **Photos can be browsed without editing:** the primary large, and the others tapped to see them large, as M-203 made them.
+- **PL10** — Four stories (§7): Edit everywhere first, then the home and Settings, then lists and element pages, then a test by hand on a phone, an iPad and a desktop. The exit criterion as proposed (§6).
+- **PL11** — **M-600 is next,** before M-400.
+
 ### Decided in design (not asked)
 
 - **D1 — The page writes to Firestore itself,** under owner-only rules that check each document's shape, as the Symposium does.
@@ -262,6 +283,14 @@ All under `muse_projects/{projectId}`. Owner only: rules check `resource.data.ow
   - Each element's `timeline` on its index line (D13); the connector's element tools take the new fields, and `timeline` lists what falls in a range at a significance.
 - **The timeline view** (TV1–TV5; M-303): time across and lanes as rows, zoomed and panned from eras to days, showing what's significant at each zoom (D14), epochs as bars with their parts under them; lanes shown or hidden, filtered by class or by an element; opened for reading, with "Edit" for tap-to-add (D15); a list by date on a phone.
 
+### M-600 A quieter Muse
+
+Built next, before M-400 (PL11).
+
+- **One Edit button on every page** (QM9–QM14; M-601): every page opens read-only; Edit shows every change control in place, Done hides them; parts save on their own with a warning for unsaved ones; New only while editing; photos browsed without it.
+- **The project home and Settings** (QM1–QM5; M-602, built 2026-12-04): cover, title, short line, summary, stats (counts, photos, the timeline's span, last changed) and group tiles with the Timeline among them; a Settings page for classifications, lanes, fields, the calendar, versions, rename and delete; a trail back on every page.
+- **Reading** (QM6–QM8; M-603): lists as rows with a thumbnail and first line, the filter behind a button; element, class and schematic pages in reading order, empty sections hidden, long ones folded on a phone.
+
 ### M-400 Versions and export
 
 - **Browsing and reverting:** each thing's versions, listed and compared with now. Reverting first saves the present as a version.
@@ -287,6 +316,7 @@ All under `muse_projects/{projectId}`. Owner only: rules check `resource.data.ow
   - Claude, over the Muse connector, adds a character with a generated portrait that appears on its page.
 - **M-200:** a weapon classification three levels deep assigned to objects, and a location's floor plan with points linking to rooms, each made on the page and over MCP. Filtering Objects by "Sword" finds a Longsword.
 - **M-300:** a project's own calendar, with a war as an epoch and its battles as events in two lanes. Zooming out shows only the major events. A character's birth, from a date field marked on the timeline, shows beside them; the same is built by Claude over MCP.
+- **M-600:** on a phone and a desktop, a project opens to its cover, summary, stats and group tiles; a tile opens its list and a row its element's page; every page reads with nothing to change in sight, and photos can still be browsed; one Edit on each page brings every change control back, and Done hides them. Nothing the Muse could do before is lost.
 - **M-400:** an element reverted to a version saved before an MCP write, a PDF of a character, and the project's Markdown export opened in another tool with its links working.
 - **M-500:** a chapter written on the iPad and continued on the desktop at its bookmark, the day's words counted, and Claude reading and editing a chapter over MCP, with the edit revertable.
 
@@ -417,6 +447,17 @@ All under `muse_projects/{projectId}`. Owner only: rules check `resource.data.ow
 - **Narrowing (TV3):** each lane, and "No lane", is a toggle; the class filter lists every classification's classes, whatever their type, and keeps an item in the class or beneath it (CL5); "Only what concerns" an element keeps its own marks, those related to it, those in a lane linked to it, and an epoch's parts at any depth. None is remembered.
 - **From an element's page (TV1):** "On the timeline" opens it narrowed to the element, at its own mark when it has one; each row of its Events and Parts opens it narrowed so, at that event, its card open. Routes: `#/p/<id>/timeline`, `…/timeline/<element>` and `…/timeline/<element or ->/<picked>`. The project's home links to it from Sections.
 - **On a phone** (600 px wide or less) the canvas gives way to the list: every item the filters keep, whatever its significance, by date under its era and its year (by where it starts), approximate ones softer, each opening its element's page. "Edit" is hidden there.
+
+### M-600 (filed 2026-12-04)
+
+| ID    | Story                                              | Issue | Depends on  | Model  |
+| ----- | -------------------------------------------------- | ----- | ----------- | ------ |
+| M-601 | One Edit button on every page                      | #972  | M-300       | Opus   |
+| M-602 | The project home, its stats, and the Settings page | #973  | M-601       | Sonnet |
+| M-603 | Lists and element pages made for reading           | #974  | M-601       | Sonnet |
+| M-604 | Testing the epic by hand                           | #975  | M-601–M-603 | Sonnet |
+
+M-602 and M-603 can be built side by side once M-601 is in.
 
 ### Later epics (planned; filed when next)
 

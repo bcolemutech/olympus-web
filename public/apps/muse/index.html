@@ -57,10 +57,23 @@
 
         <div class="muse-bar">
           <h2 class="muse-heading">Your projects</h2>
-          <button type="button" class="muse-btn" id="muse-new-open">New project</button>
+          <!-- One Edit for the page (M-601; QM9–QM13) -->
+          <div class="muse-bar-actions">
+            <button type="button" class="muse-btn muse-edit-only" id="muse-new-open">
+              New project
+            </button>
+            <button
+              type="button"
+              class="muse-btn muse-btn-quiet muse-edit-toggle"
+              id="muse-home-edit"
+              aria-pressed="false"
+            >
+              Edit
+            </button>
+          </div>
         </div>
 
-        <form class="muse-card muse-form hidden" id="muse-new-form" novalidate>
+        <form class="muse-card muse-form muse-edit-only hidden" id="muse-new-form" novalidate>
           <label class="muse-label" for="muse-new-title">Title</label>
           <input
             class="muse-input"
@@ -98,13 +111,20 @@
           <div class="muse-p-head-text">
             <h1 class="muse-p-title" id="muse-p-title"></h1>
             <p class="muse-p-short hidden" id="muse-p-short"></p>
-            <button type="button" class="muse-btn muse-btn-quiet" id="muse-p-head-edit">
-              Edit details
+            <!-- One Edit for the page (M-601; QM9–QM13) -->
+            <button
+              type="button"
+              class="muse-btn muse-btn-quiet muse-edit-toggle"
+              id="muse-p-edit"
+              aria-pressed="false"
+            >
+              Edit
             </button>
+            <a class="muse-btn muse-btn-quiet" id="muse-p-settings-open" href="#/">Settings</a>
           </div>
         </header>
 
-        <form class="muse-card muse-form hidden" id="muse-p-head-form" novalidate>
+        <form class="muse-card muse-form muse-edit-only hidden" id="muse-p-head-form" novalidate>
           <label class="muse-label" for="muse-p-head-title">Title</label>
           <input class="muse-input" id="muse-p-head-title" maxlength="200" autocomplete="off" />
           <label class="muse-label" for="muse-p-head-short">Short description</label>
@@ -127,7 +147,7 @@
           <div class="muse-actions">
             <button type="submit" class="muse-btn" id="muse-p-head-save">Save</button>
             <button type="button" class="muse-btn muse-btn-quiet" id="muse-p-head-cancel">
-              Cancel
+              Undo changes
             </button>
           </div>
         </form>
@@ -139,11 +159,8 @@
           <div id="muse-p-summary-read">
             <div class="muse-reading" id="muse-p-summary"></div>
             <p class="muse-empty hidden" id="muse-p-summary-empty">No summary yet.</p>
-            <button type="button" class="muse-btn muse-btn-quiet" id="muse-p-summary-edit">
-              Edit summary
-            </button>
           </div>
-          <form class="muse-form hidden" id="muse-p-summary-form" novalidate>
+          <form class="muse-form muse-edit-only hidden" id="muse-p-summary-form" novalidate>
             <div class="muse-tabs" role="group" aria-label="Write or preview">
               <button type="button" class="muse-tab" id="muse-p-summary-write" aria-pressed="true">
                 Write
@@ -164,26 +181,48 @@
             <div class="muse-actions">
               <button type="submit" class="muse-btn" id="muse-p-summary-save">Save</button>
               <button type="button" class="muse-btn muse-btn-quiet" id="muse-p-summary-cancel">
-                Cancel
+                Undo changes
               </button>
             </div>
           </form>
         </section>
 
-        <section class="muse-card">
-          <div class="muse-bar">
-            <h2 class="muse-heading">Sections</h2>
-            <!-- The timeline (M-303; TV1) -->
-            <a class="muse-btn muse-btn-quiet" id="muse-p-timeline-open" href="#/">Timeline</a>
-          </div>
-          <div class="muse-sections" id="muse-p-sections"></div>
+        <!-- Stats (M-602; QM4): worked out from the index and the project -->
+        <section class="muse-card" id="muse-p-stats-card" aria-labelledby="muse-p-stats-heading">
+          <h2 class="muse-heading" id="muse-p-stats-heading">At a glance</h2>
+          <dl class="muse-stats" id="muse-p-stats"></dl>
         </section>
+
+        <!-- The groups: a tile each, the Timeline among them (M-602; QM2) -->
+        <nav class="muse-sections" id="muse-p-sections" aria-label="The groups"></nav>
+      </section>
+
+      <!-- ── The project's settings (M-602; QM1, QM3) ── -->
+      <section class="hidden" id="muse-settings">
+        <nav class="muse-trail" id="muse-set-trail" aria-label="Where you are"></nav>
+        <p class="muse-error hidden" id="muse-set-error" role="alert"></p>
+        <div class="muse-bar">
+          <h1 class="muse-t-title">Settings</h1>
+          <!-- One Edit for the page (M-601; QM9–QM13) -->
+          <button
+            type="button"
+            class="muse-btn muse-btn-quiet muse-edit-toggle"
+            id="muse-set-edit"
+            aria-pressed="false"
+          >
+            Edit
+          </button>
+        </div>
 
         <!-- Classifications (M-201; CL1–CL9): trees of classes per type -->
         <section class="muse-card" id="muse-p-classes" aria-labelledby="muse-cf-heading">
           <div class="muse-bar">
             <h2 class="muse-heading" id="muse-cf-heading">Classifications</h2>
-            <button type="button" class="muse-btn muse-btn-quiet" id="muse-cf-new-open">
+            <button
+              type="button"
+              class="muse-btn muse-btn-quiet muse-edit-only"
+              id="muse-cf-new-open"
+            >
               New classification
             </button>
           </div>
@@ -192,7 +231,11 @@
             can be put in a class at any level, and a list filtered by a class shows everything
             beneath it.
           </p>
-          <form class="muse-form muse-cf-new hidden" id="muse-cf-new-form" novalidate>
+          <form
+            class="muse-form muse-cf-new muse-edit-only hidden"
+            id="muse-cf-new-form"
+            novalidate
+          >
             <label class="muse-label" for="muse-cf-new-name">Name</label>
             <input
               class="muse-input"
@@ -221,7 +264,12 @@
         </section>
 
         <!-- The timeline's lanes (EV4; M-302): rows events and epochs sit in -->
-        <section class="muse-card" id="muse-p-lanes" aria-labelledby="muse-l-heading">
+        <section
+          class="muse-card muse-edit-only"
+          id="muse-p-lanes"
+          aria-labelledby="muse-l-heading"
+          data-muse-quiet
+        >
           <h2 class="muse-heading" id="muse-l-heading">Timeline lanes</h2>
           <p class="muse-hint">
             Rows the timeline is drawn in: a kingdom, a character, a war. Each can be linked to an
@@ -252,10 +300,10 @@
         </section>
 
         <section class="muse-card muse-settings" id="muse-p-settings">
-          <h2 class="muse-heading">Settings</h2>
+          <h2 class="muse-heading">The project</h2>
 
           <!-- The project's own fields per element type (EL2; M-102) -->
-          <div class="muse-fields" id="muse-f">
+          <div class="muse-fields muse-edit-only" id="muse-f" data-muse-quiet>
             <h3 class="muse-subheading">Custom fields</h3>
             <p class="muse-hint">
               Fields of your own for each type, shown on every element of that type.
@@ -299,12 +347,12 @@
           </div>
 
           <!-- Versions (VR1; M-105): a copy to come back to -->
-          <div class="muse-versions" id="muse-p-versions">
+          <div class="muse-versions muse-edit-only" id="muse-p-versions" data-muse-quiet>
             <h3 class="muse-subheading">Versions</h3>
             <div id="muse-p-versions-box"></div>
           </div>
 
-          <form class="muse-form muse-rename" id="muse-p-rename-form" novalidate>
+          <form class="muse-form muse-rename muse-edit-only" id="muse-p-rename-form" novalidate>
             <label class="muse-label" for="muse-p-rename-title">Rename</label>
             <div class="muse-inline">
               <input
@@ -319,7 +367,7 @@
             <p class="muse-done hidden" id="muse-p-rename-done" role="status"></p>
           </form>
 
-          <div class="muse-danger">
+          <div class="muse-danger muse-edit-only">
             <button type="button" class="muse-btn muse-btn-danger" id="muse-p-delete">
               Delete project
             </button>
@@ -344,12 +392,22 @@
 
       <!-- ── A list of one type's elements (M-102) ── -->
       <section class="hidden" id="muse-type">
-        <a class="muse-back" id="muse-t-back" href="#/">&larr; Project</a>
+        <nav class="muse-trail" id="muse-t-trail" aria-label="Where you are"></nav>
         <div class="muse-bar">
           <h1 class="muse-t-title" id="muse-t-title"></h1>
-          <button type="button" class="muse-btn" id="muse-t-new-open"></button>
+          <div class="muse-bar-actions">
+            <button type="button" class="muse-btn muse-edit-only" id="muse-t-new-open"></button>
+            <button
+              type="button"
+              class="muse-btn muse-btn-quiet muse-edit-toggle"
+              id="muse-t-edit"
+              aria-pressed="false"
+            >
+              Edit
+            </button>
+          </div>
         </div>
-        <form class="muse-card muse-form hidden" id="muse-t-new-form" novalidate>
+        <form class="muse-card muse-form muse-edit-only hidden" id="muse-t-new-form" novalidate>
           <label class="muse-label" for="muse-t-new-name">Name</label>
           <input class="muse-input" id="muse-t-new-name" maxlength="200" autocomplete="off" />
           <p class="muse-error hidden" id="muse-t-new-error" role="alert"></p>
@@ -372,12 +430,12 @@
 
       <!-- ── An element's page (M-102) ── -->
       <section class="hidden" id="muse-element">
-        <a class="muse-back" id="muse-e-back" href="#/">&larr; Back</a>
+        <nav class="muse-trail" id="muse-e-trail" aria-label="Where you are"></nav>
         <p class="muse-error hidden" id="muse-e-error" role="alert"></p>
 
         <div class="muse-retired hidden" id="muse-e-retired" role="status">
           <p>This element is retired: it is kept, but left out of lists and links.</p>
-          <button type="button" class="muse-btn muse-btn-quiet" id="muse-e-restore">
+          <button type="button" class="muse-btn muse-btn-quiet muse-edit-only" id="muse-e-restore">
             Bring it back
           </button>
         </div>
@@ -389,7 +447,15 @@
           <!-- Its classes, as paths (M-201; CL9) -->
           <p class="muse-e-classes hidden" id="muse-e-classes"></p>
           <div class="muse-actions muse-e-head-actions">
-            <button type="button" class="muse-btn muse-btn-quiet" id="muse-e-edit">Edit</button>
+            <!-- One Edit for the page (M-601; QM9–QM13) -->
+            <button
+              type="button"
+              class="muse-btn muse-btn-quiet muse-edit-toggle"
+              id="muse-e-edit"
+              aria-pressed="false"
+            >
+              Edit
+            </button>
             <!-- What concerns it on the timeline (TV1; M-303) -->
             <a class="muse-btn muse-btn-quiet hidden" id="muse-e-timeline" href="#/">
               On the timeline
@@ -403,20 +469,12 @@
             <h2 class="muse-heading" id="muse-e-photos-heading">
               Photos <span class="muse-count" id="muse-e-photos-count"></span>
             </h2>
-            <button
-              type="button"
-              class="muse-btn muse-btn-quiet hidden"
-              id="muse-e-photos-edit"
-              aria-pressed="false"
-            >
-              Edit photos
-            </button>
           </div>
           <div class="muse-photo-main hidden" id="muse-e-photo-main"></div>
           <ul class="muse-photo-strip hidden" id="muse-e-photo-strip"></ul>
           <p class="muse-empty" id="muse-e-photos-empty">No photos yet.</p>
           <p class="muse-error hidden" id="muse-e-photos-error" role="alert"></p>
-          <div class="hidden" id="muse-e-photos-add"></div>
+          <div class="muse-edit-only hidden" id="muse-e-photos-add"></div>
         </section>
 
         <!-- Schematics (SC3–SC9; M-202): a location's or object's pictures with numbered points -->
@@ -429,14 +487,6 @@
             <h2 class="muse-heading" id="muse-e-sc-heading">
               Schematics <span class="muse-count" id="muse-e-sc-count"></span>
             </h2>
-            <button
-              type="button"
-              class="muse-btn muse-btn-quiet hidden"
-              id="muse-e-sc-edit"
-              aria-pressed="false"
-            >
-              Edit schematics
-            </button>
           </div>
           <p class="muse-error hidden" id="muse-e-sc-error" role="alert"></p>
           <div class="muse-sc-tabs hidden" id="muse-e-sc-tabs"></div>
@@ -444,7 +494,7 @@
             No schematics yet. Add a floor plan, a map of the decks, a machine’s parts.
           </p>
           <div class="hidden" id="muse-e-sc-open"></div>
-          <div class="muse-sc-new" id="muse-e-sc-new">
+          <div class="muse-sc-new muse-edit-only" id="muse-e-sc-new">
             <label class="muse-label" for="muse-e-sc-new-name">Add a schematic</label>
             <input
               class="muse-input"
@@ -457,7 +507,11 @@
           </div>
         </section>
 
-        <section class="muse-card muse-versions hidden" id="muse-e-sc-versions">
+        <section
+          class="muse-card muse-versions muse-edit-only hidden"
+          id="muse-e-sc-versions"
+          data-muse-quiet
+        >
           <h2 class="muse-heading">Schematic versions</h2>
           <div id="muse-e-sc-versions-box"></div>
         </section>
@@ -481,12 +535,14 @@
         </div>
 
         <!-- Editing: built for the element's type and the project's fields -->
-        <form class="muse-card muse-form hidden" id="muse-e-form" novalidate>
+        <form class="muse-card muse-form muse-edit-only hidden" id="muse-e-form" novalidate>
           <div id="muse-e-form-body"></div>
           <p class="muse-error hidden" id="muse-e-form-error" role="alert"></p>
           <div class="muse-actions">
             <button type="submit" class="muse-btn" id="muse-e-save">Save</button>
-            <button type="button" class="muse-btn muse-btn-quiet" id="muse-e-cancel">Cancel</button>
+            <button type="button" class="muse-btn muse-btn-quiet" id="muse-e-cancel">
+              Undo changes
+            </button>
           </div>
         </form>
 
@@ -494,12 +550,14 @@
         <section class="muse-card hidden" id="muse-e-relationships">
           <div class="muse-bar">
             <h2 class="muse-heading">Relationships</h2>
-            <button type="button" class="muse-btn muse-btn-quiet" id="muse-r-add">Add</button>
+            <button type="button" class="muse-btn muse-btn-quiet muse-edit-only" id="muse-r-add">
+              Add
+            </button>
           </div>
           <p class="muse-error hidden" id="muse-r-error" role="alert"></p>
           <ul class="muse-rel-list" id="muse-r-list"></ul>
           <p class="muse-empty hidden" id="muse-r-empty">No relationships yet.</p>
-          <form class="muse-form muse-rel-form hidden" id="muse-r-form" novalidate>
+          <form class="muse-form muse-rel-form muse-edit-only hidden" id="muse-r-form" novalidate>
             <label class="muse-label" id="muse-r-other-label" for="muse-r-other">With</label>
             <input
               class="muse-input"
@@ -567,12 +625,16 @@
         </section>
 
         <!-- Versions (VR1; M-105) -->
-        <section class="muse-card muse-versions" id="muse-e-versions">
+        <section
+          class="muse-card muse-versions muse-edit-only"
+          id="muse-e-versions"
+          data-muse-quiet
+        >
           <h2 class="muse-heading">Versions</h2>
           <div id="muse-e-versions-box"></div>
         </section>
 
-        <section class="muse-card muse-danger-card" id="muse-e-danger">
+        <section class="muse-card muse-danger-card muse-edit-only" id="muse-e-danger">
           <button type="button" class="muse-btn muse-btn-danger" id="muse-e-retire">Retire</button>
           <div class="muse-confirm hidden" id="muse-e-retire-confirm" role="alertdialog">
             <p>
@@ -593,14 +655,22 @@
 
       <!-- ── A class's page (M-201; CL6) ── -->
       <section class="hidden" id="muse-class">
-        <a class="muse-back" id="muse-c-back" href="#/">&larr; Project</a>
+        <nav class="muse-trail" id="muse-c-trail" aria-label="Where you are"></nav>
         <p class="muse-error hidden" id="muse-c-error" role="alert"></p>
 
         <header class="muse-e-head">
           <p class="muse-e-type" id="muse-c-kind">Class</p>
           <nav class="muse-c-path" id="muse-c-path" aria-label="Where it sits"></nav>
           <h1 class="muse-p-title" id="muse-c-name"></h1>
-          <button type="button" class="muse-btn muse-btn-quiet" id="muse-c-edit">Edit</button>
+          <!-- One Edit for the page (M-601; QM9–QM13) -->
+          <button
+            type="button"
+            class="muse-btn muse-btn-quiet muse-edit-toggle"
+            id="muse-c-edit"
+            aria-pressed="false"
+          >
+            Edit
+          </button>
         </header>
 
         <section class="muse-card" id="muse-c-photos" aria-labelledby="muse-c-photos-heading">
@@ -608,20 +678,12 @@
             <h2 class="muse-heading" id="muse-c-photos-heading">
               Photos <span class="muse-count" id="muse-c-photos-count"></span>
             </h2>
-            <button
-              type="button"
-              class="muse-btn muse-btn-quiet hidden"
-              id="muse-c-photos-edit"
-              aria-pressed="false"
-            >
-              Edit photos
-            </button>
           </div>
           <div class="muse-photo-main hidden" id="muse-c-photo-main"></div>
           <ul class="muse-photo-strip hidden" id="muse-c-photo-strip"></ul>
           <p class="muse-empty" id="muse-c-photos-empty">No photos yet.</p>
           <p class="muse-error hidden" id="muse-c-photos-error" role="alert"></p>
-          <div class="hidden" id="muse-c-photos-add"></div>
+          <div class="muse-edit-only hidden" id="muse-c-photos-add"></div>
         </section>
 
         <section class="muse-card" id="muse-c-read">
@@ -630,7 +692,7 @@
           <p class="muse-empty hidden" id="muse-c-description-empty">No description yet.</p>
         </section>
 
-        <form class="muse-card muse-form hidden" id="muse-c-form" novalidate>
+        <form class="muse-card muse-form muse-edit-only hidden" id="muse-c-form" novalidate>
           <label class="muse-label" for="muse-c-name-input">Name</label>
           <input class="muse-input" id="muse-c-name-input" maxlength="100" autocomplete="off" />
           <span class="muse-label">Description</span>
@@ -653,18 +715,24 @@
           <p class="muse-error hidden" id="muse-c-form-error" role="alert"></p>
           <div class="muse-actions">
             <button type="submit" class="muse-btn" id="muse-c-save">Save</button>
-            <button type="button" class="muse-btn muse-btn-quiet" id="muse-c-cancel">Cancel</button>
+            <button type="button" class="muse-btn muse-btn-quiet" id="muse-c-cancel">
+              Undo changes
+            </button>
           </div>
         </form>
 
         <section class="muse-card" id="muse-c-subclasses">
           <div class="muse-bar">
             <h2 class="muse-heading">Subclasses</h2>
-            <button type="button" class="muse-btn muse-btn-quiet" id="muse-c-sub-open">
+            <button
+              type="button"
+              class="muse-btn muse-btn-quiet muse-edit-only"
+              id="muse-c-sub-open"
+            >
               New subclass
             </button>
           </div>
-          <form class="muse-form hidden" id="muse-c-sub-form" novalidate>
+          <form class="muse-form muse-edit-only hidden" id="muse-c-sub-form" novalidate>
             <label class="muse-label" for="muse-c-sub-name">Name</label>
             <div class="muse-inline">
               <input class="muse-input" id="muse-c-sub-name" maxlength="100" autocomplete="off" />
@@ -694,12 +762,16 @@
           <div class="muse-el-list" id="muse-c-m-list"></div>
         </section>
 
-        <section class="muse-card muse-versions" id="muse-c-versions">
+        <section
+          class="muse-card muse-versions muse-edit-only"
+          id="muse-c-versions"
+          data-muse-quiet
+        >
           <h2 class="muse-heading">Versions</h2>
           <div id="muse-c-versions-box"></div>
         </section>
 
-        <section class="muse-card muse-danger-card">
+        <section class="muse-card muse-danger-card muse-edit-only" id="muse-c-danger">
           <button type="button" class="muse-btn muse-btn-danger" id="muse-c-delete">
             Delete class
           </button>
@@ -723,7 +795,7 @@
 
       <!-- ── Every element whose text holds some words (M-106) ── -->
       <section class="hidden" id="muse-text">
-        <a class="muse-back" id="muse-s-back" href="#/">&larr; Project</a>
+        <nav class="muse-trail" id="muse-s-trail" aria-label="Where you are"></nav>
         <h1 class="muse-t-title" id="muse-s-title"></h1>
         <form class="muse-s-form" id="muse-s-form" role="search" novalidate>
           <label class="muse-sr" for="muse-s-box">Search all text</label>
@@ -744,8 +816,19 @@
 
       <!-- ── The project's calendar (M-301; TL1, CA1–CA9) ── -->
       <section class="hidden" id="muse-calendar">
-        <a class="muse-back" id="muse-cal-back" href="#/">&larr; Project</a>
-        <h1 class="muse-t-title">Calendar</h1>
+        <nav class="muse-trail" id="muse-cal-trail" aria-label="Where you are"></nav>
+        <div class="muse-bar">
+          <h1 class="muse-t-title">Calendar</h1>
+          <!-- One Edit for the page (M-601; QM9–QM13) -->
+          <button
+            type="button"
+            class="muse-btn muse-btn-quiet muse-edit-toggle"
+            id="muse-cal-edit"
+            aria-pressed="false"
+          >
+            Edit
+          </button>
+        </div>
         <p class="muse-hint" id="muse-cal-note"></p>
 
         <section class="muse-card muse-cal-misfits hidden" id="muse-cal-misfits">
@@ -762,11 +845,13 @@
             <h2 class="muse-heading">How dates are written</h2>
           </div>
           <p class="muse-cal-example" id="muse-cal-example" aria-live="polite"></p>
-          <label class="muse-label" for="muse-cal-format-pick">Pattern</label>
-          <select class="muse-input muse-select" id="muse-cal-format-pick"></select>
-          <label class="muse-label" for="muse-cal-format">Its tokens</label>
-          <input class="muse-input" id="muse-cal-format" maxlength="100" autocomplete="off" />
-          <p class="muse-hint" id="muse-cal-tokens"></p>
+          <div class="muse-form muse-edit-only">
+            <label class="muse-label" for="muse-cal-format-pick">Pattern</label>
+            <select class="muse-input muse-select" id="muse-cal-format-pick"></select>
+            <label class="muse-label" for="muse-cal-format">Its tokens</label>
+            <input class="muse-input" id="muse-cal-format" maxlength="100" autocomplete="off" />
+            <p class="muse-hint" id="muse-cal-tokens"></p>
+          </div>
         </section>
 
         <section class="muse-card">
@@ -776,7 +861,11 @@
             is the same length: there are no leap years.
           </p>
           <div class="muse-cal-rows" id="muse-cal-months"></div>
-          <button type="button" class="muse-btn muse-btn-quiet" id="muse-cal-month-add">
+          <button
+            type="button"
+            class="muse-btn muse-btn-quiet muse-edit-only"
+            id="muse-cal-month-add"
+          >
             Add a month
           </button>
           <p class="muse-hint" id="muse-cal-year"></p>
@@ -784,12 +873,21 @@
 
         <section class="muse-card">
           <h2 class="muse-heading">Weekdays</h2>
-          <p class="muse-hint">They run on across months and years. Leave none for no week.</p>
+          <p class="muse-hint">
+            They run on across months and years.<span class="muse-edit-only">
+              Leave none for no week.</span
+            >
+          </p>
           <div class="muse-cal-rows" id="muse-cal-weekdays"></div>
-          <button type="button" class="muse-btn muse-btn-quiet" id="muse-cal-weekday-add">
+          <button
+            type="button"
+            class="muse-btn muse-btn-quiet muse-edit-only"
+            id="muse-cal-weekday-add"
+          >
             Add a weekday
           </button>
-          <div class="muse-cal-first hidden" id="muse-cal-first-box">
+          <p class="muse-cal-first-read muse-read-only hidden" id="muse-cal-first-read"></p>
+          <div class="muse-cal-first muse-edit-only hidden" id="muse-cal-first-box">
             <label class="muse-label" for="muse-cal-first">Year 1 begins on a</label>
             <select class="muse-input muse-select" id="muse-cal-first"></select>
           </div>
@@ -799,14 +897,19 @@
           <h2 class="muse-heading">Seasons</h2>
           <p class="muse-hint">Each from the day it starts.</p>
           <div class="muse-cal-rows" id="muse-cal-seasons"></div>
-          <button type="button" class="muse-btn muse-btn-quiet" id="muse-cal-season-add">
+          <button
+            type="button"
+            class="muse-btn muse-btn-quiet muse-edit-only"
+            id="muse-cal-season-add"
+          >
             Add a season
           </button>
         </section>
 
         <section class="muse-card">
           <h2 class="muse-heading">Hours and minutes</h2>
-          <div class="muse-inline">
+          <p class="muse-read-only" id="muse-cal-time-read"></p>
+          <div class="muse-inline muse-edit-only">
             <label class="muse-label" for="muse-cal-hours">Hours in a day</label>
             <input class="muse-input muse-cal-num" id="muse-cal-hours" inputmode="numeric" />
             <label class="muse-label" for="muse-cal-minutes">Minutes in an hour</label>
@@ -822,12 +925,16 @@
             backward, like BC, counts its last year as 1, so another must follow it.
           </p>
           <div class="muse-cal-rows" id="muse-cal-eras"></div>
-          <button type="button" class="muse-btn muse-btn-quiet" id="muse-cal-era-add">
+          <button
+            type="button"
+            class="muse-btn muse-btn-quiet muse-edit-only"
+            id="muse-cal-era-add"
+          >
             Add an era
           </button>
         </section>
 
-        <section class="muse-card">
+        <section class="muse-card muse-edit-only">
           <p class="muse-error hidden" id="muse-cal-error" role="alert"></p>
           <p class="muse-done hidden" id="muse-cal-done" role="status"></p>
           <div class="muse-actions">
@@ -850,12 +957,13 @@
 
       <!-- ── The project's timeline (M-303; TV1–TV5, D14, D15) ── -->
       <section class="hidden" id="muse-timeline">
-        <a class="muse-back" id="muse-tl-back" href="#/">&larr; Project</a>
+        <nav class="muse-trail" id="muse-tl-trail" aria-label="Where you are"></nav>
         <div class="muse-bar">
           <h1 class="muse-t-title">Timeline</h1>
+          <!-- One Edit for the page (M-601; QM9–QM13): tap-to-add (TV4) -->
           <button
             type="button"
-            class="muse-btn muse-btn-quiet"
+            class="muse-btn muse-btn-quiet muse-edit-toggle"
             id="muse-tl-edit"
             aria-pressed="false"
           >
@@ -931,7 +1039,12 @@
             <p class="muse-tl-card-lines hidden" id="muse-tl-card-lines"></p>
             <div class="muse-actions">
               <a class="muse-btn muse-btn-quiet" id="muse-tl-card-open" href="#/">Open its page</a>
-              <a class="muse-btn muse-btn-quiet hidden" id="muse-tl-card-edit" href="#/">Edit it</a>
+              <a
+                class="muse-btn muse-btn-quiet muse-edit-only hidden"
+                id="muse-tl-card-edit"
+                href="#/"
+                >Edit it</a
+              >
               <button type="button" class="muse-btn muse-btn-quiet" id="muse-tl-card-close">
                 Close
               </button>
@@ -940,7 +1053,11 @@
         </section>
 
         <!-- A new event, from a tap in a lane while editing (TV4) -->
-        <form class="muse-card muse-form muse-tl-new hidden" id="muse-tl-new-form" novalidate>
+        <form
+          class="muse-card muse-form muse-tl-new muse-edit-only hidden"
+          id="muse-tl-new-form"
+          novalidate
+        >
           <h2 class="muse-heading">New event</h2>
           <label class="muse-label" for="muse-tl-new-name">Name</label>
           <input class="muse-input" id="muse-tl-new-name" maxlength="200" autocomplete="off" />
@@ -976,6 +1093,7 @@
 
     <!-- App modules -->
     <script src="/apps/muse/js/state.js"></script>
+    <script src="/apps/muse/js/editing.js"></script>
     <script src="/apps/muse/js/markdown.js"></script>
     <script src="/apps/muse/js/calendar.js"></script>
     <script src="/apps/muse/js/timeline.js"></script>
@@ -996,8 +1114,10 @@
     <script src="/apps/muse/js/suggest.js"></script>
     <script src="/apps/muse/js/search.js"></script>
     <script src="/apps/muse/js/text-search.js"></script>
+    <script src="/apps/muse/js/trail.js"></script>
     <script src="/apps/muse/js/home.js"></script>
     <script src="/apps/muse/js/project.js"></script>
+    <script src="/apps/muse/js/settings.js"></script>
     <script src="/apps/muse/js/field-editor.js"></script>
     <script src="/apps/muse/js/lanes.js"></script>
     <script src="/apps/muse/js/date-picker.js"></script>

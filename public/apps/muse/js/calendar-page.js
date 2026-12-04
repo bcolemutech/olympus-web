@@ -10,6 +10,10 @@
   // those that no longer fit are listed here to fix (CA9). The arithmetic is
   // ./calendar.js's; the project's versions (M-105) cover it, as they cover
   // its fields.
+  //
+  // It opens for reading (M-601; QM9–QM13): each part as words, and the
+  // draft's controls only while the page's Edit is on. Done, with the draft
+  // unsaved, asks first, then puts the saved calendar back.
 
   var Muse = window.Muse;
   var state = Muse.state;
@@ -119,10 +123,75 @@
     return row;
   }
 
+  function reading() {
+    return !Muse.editing.on();
+  }
+
+  // ── Reading: each part as words ─────────────────
+  function readRow(box, parts) {
+    var row = Muse.el('p', 'muse-cal-read');
+    parts.forEach(function (part) {
+      if (part) row.appendChild(Muse.el('span', part[0], part[1]));
+    });
+    box.appendChild(row);
+    return row;
+  }
+
+  function none(box, text) {
+    box.appendChild(Muse.el('p', 'muse-empty muse-cal-none', text));
+  }
+
+  function readMonths(box) {
+    draft.months.forEach(function (m, i) {
+      var row = readRow(box, [
+        ['muse-cal-n', String(i + 1)],
+        ['muse-cal-read-name', m.name],
+        m.short ? ['muse-hint', '(' + m.short + ')'] : null,
+        ['', m.days + (m.days === 1 ? ' day' : ' days')],
+        m.outsideWeek ? ['muse-hint', 'outside the week'] : null,
+      ]);
+      row.dataset.month = String(i + 1);
+    });
+    if (!draft.months.length) none(box, 'No months.');
+  }
+
+  function readWeekdays(box) {
+    if (draft.weekdays.length) readRow(box, [['', draft.weekdays.join(' · ')]]);
+    else none(box, 'No weekdays: there is no week.');
+    var first = draft.weekdays[draft.firstWeekday || 0];
+    Muse.say(Muse.$('muse-cal-first-read'), first ? 'Year 1 begins on a ' + first + '.' : '');
+  }
+
+  function readSeasons(box) {
+    draft.seasons.forEach(function (s) {
+      var month = draft.months[s.month - 1];
+      readRow(box, [
+        ['muse-cal-read-name', s.name],
+        ['muse-hint', 'from'],
+        ['', s.day + ' ' + (month ? month.name : 'month ' + s.month)],
+      ]);
+    });
+    if (!draft.seasons.length) none(box, 'No seasons.');
+  }
+
+  function readEras(box) {
+    draft.eras.forEach(function (e) {
+      readRow(box, [
+        ['muse-cal-read-name', e.name],
+        e.short ? ['muse-hint', '(' + e.short + ')'] : null,
+        ['muse-hint', 'from year'],
+        ['', String(e.start)],
+        e.backward ? ['muse-hint', 'counting backward'] : null,
+      ]);
+    });
+    if (!draft.eras.length) none(box, 'No eras.');
+  }
+
   // ── The parts ───────────────────────────────────
   function drawMonths() {
     var box = Muse.$('muse-cal-months');
     box.textContent = '';
+    if (reading()) return readMonths(box);
     draft.months.forEach(function (m, i, all) {
       var row = rowOf(box);
       row.dataset.month = String(i + 1);
@@ -161,6 +230,8 @@
   function drawWeekdays() {
     var box = Muse.$('muse-cal-weekdays');
     box.textContent = '';
+    Muse.show(Muse.$('muse-cal-first-read'), reading());
+    if (reading()) return readWeekdays(box);
     draft.weekdays.forEach(function (w, i, all) {
       var row = rowOf(box);
       row.appendChild(
@@ -190,6 +261,7 @@
   function drawSeasons() {
     var box = Muse.$('muse-cal-seasons');
     box.textContent = '';
+    if (reading()) return readSeasons(box);
     draft.seasons.forEach(function (s, i, all) {
       var row = rowOf(box);
       var name = s.name || 'season ' + (i + 1);
@@ -224,6 +296,7 @@
   function drawEras() {
     var box = Muse.$('muse-cal-eras');
     box.textContent = '';
+    if (reading()) return readEras(box);
     draft.eras.forEach(function (e, i, all) {
       var row = rowOf(box);
       var name = e.name || 'era ' + (i + 1);
@@ -260,6 +333,13 @@
   function drawTime() {
     Muse.$('muse-cal-hours').value = String(draft.hoursPerDay);
     Muse.$('muse-cal-minutes').value = String(draft.minutesPerHour);
+    Muse.$('muse-cal-time-read').textContent =
+      draft.hoursPerDay +
+      (draft.hoursPerDay === 1 ? ' hour' : ' hours') +
+      ' in a day, ' +
+      draft.minutesPerHour +
+      (draft.minutesPerHour === 1 ? ' minute' : ' minutes') +
+      ' in an hour.';
   }
 
   // The pattern: one of those offered, each shown as it writes, or one's own.
@@ -510,15 +590,22 @@
           return '{' + t.id + '} ' + t.name.toLowerCase();
         }).join(' · ') +
         '. A date without a day or a month leaves those out.';
+
+      // Edit shows the draft's controls; Done puts the saved one back.
+      Muse.editing.when('calendar', function () {
+        Muse.say(Muse.$('muse-cal-error'), '');
+        reset();
+      });
+      Muse.editing.unsaved('calendar', function () {
+        return dirty;
+      });
     },
 
     // Opens a project's calendar; false when the project isn't there.
     show: function (projectId) {
       return Muse.project.load(projectId).then(function (found) {
         if (!found) return false;
-        var back = Muse.$('muse-cal-back');
-        back.href = projectHash();
-        back.textContent = '← ' + state.project.title;
+        Muse.trail.set('muse-cal-trail', [{ text: 'Calendar' }]);
         document.title = 'Calendar — ' + state.project.title;
         Muse.say(Muse.$('muse-cal-error'), '');
         drawNote();

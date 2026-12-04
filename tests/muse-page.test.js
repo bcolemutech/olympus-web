@@ -418,6 +418,27 @@ const stored = (page) =>
     )
   );
 
+// Every page opens read-only (M-601): its one Edit shows what changes it,
+// and Done hides it again, once nothing is left unsaved.
+// Both wait for the page the address names to be drawn first.
+const settledPage = (page) =>
+  page.waitForFunction(
+    () => window.Muse.editing.pageOf(window.location.hash) === window.Muse.editing.current()
+  );
+const edit = async (page) => {
+  await settledPage(page);
+  if (await page.evaluate(() => window.Muse.editing.on())) return;
+  await page.locator('.muse-edit-toggle:visible').first().click();
+  await page.waitForSelector('#app-main.muse-editing', { state: 'attached' });
+};
+const done = async (page) => {
+  await settledPage(page);
+  await page.waitForFunction(() => !window.Muse.editing.anyUnsaved());
+  if (!(await page.evaluate(() => window.Muse.editing.on()))) return;
+  await page.locator('.muse-edit-toggle:visible').first().click();
+  await page.waitForSelector('#app-main:not(.muse-editing)', { state: 'attached' });
+};
+
 describe('the home page', () => {
   each('lists your projects only, last changed first, as cards', async (page) => {
     await page.waitForSelector('.muse-project-card');
@@ -438,6 +459,7 @@ describe('the home page', () => {
   });
 
   each('makes a project and opens its home', async (page) => {
+    await edit(page);
     await page.click('#muse-new-open');
     await page.fill('#muse-new-title', '  Brassgate  ');
     await page.fill('#muse-new-short', 'A city of gears');
@@ -459,6 +481,7 @@ describe('the home page', () => {
       'Concepts 0',
       'Events 0',
       'Epochs 0',
+      'Timeline',
     ]);
     // Back home, it is listed first.
     await page.click('.muse-back');
@@ -469,6 +492,7 @@ describe('the home page', () => {
   });
 
   each('asks for a title before making anything', async (page) => {
+    await edit(page);
     await page.click('#muse-new-open');
     const before = Object.keys(await stored(page)).length;
     await page.click('#muse-new-btn');
@@ -481,6 +505,11 @@ describe('a project’s home', () => {
   const openSea = async (page) => {
     await page.click('.muse-project-card[data-id="p_sea"]');
     await page.waitForSelector('#muse-project:not(.hidden)');
+  };
+  // The project's Settings page, from its home.
+  const openSettings = async (page) => {
+    await page.click('#muse-p-settings-open');
+    await page.waitForSelector('#muse-settings:not(.hidden)');
   };
 
   each('renders its summary as Markdown, safely', async (page) => {
@@ -511,11 +540,12 @@ describe('a project’s home', () => {
     await page.click('.muse-project-card[data-id="p_old"]');
     await page.waitForSelector('#muse-project:not(.hidden)');
     await expect(page.locator('#muse-p-summary-empty').isVisible()).resolves.toBe(true);
-    await page.click('#muse-p-summary-edit');
+    await edit(page);
     await page.fill('#muse-p-summary-text', '## Ages\n\nThe *first* age.');
     await page.click('#muse-p-summary-show');
     await expect(page.locator('#muse-p-summary-preview h2').innerText()).resolves.toBe('Ages');
     await page.click('#muse-p-summary-save');
+    await done(page);
     await page.waitForSelector('#muse-p-summary-read:not(.hidden)');
     await expect(page.locator('#muse-p-summary em').innerText()).resolves.toBe('first');
     expect((await stored(page))['muse_projects/p_old'].summary).toBe('## Ages\n\nThe *first* age.');
@@ -523,7 +553,7 @@ describe('a project’s home', () => {
 
   each('edits its details: short description and a cover picked from the studio', async (page) => {
     await openSea(page);
-    await page.click('#muse-p-head-edit');
+    await edit(page);
     await page.fill('#muse-p-head-short', 'Bells under the sea');
     await page.click('#muse-p-cover-pick');
     await page.click('.muse-picker-tile[data-id="img_old"]');
@@ -531,7 +561,9 @@ describe('a project’s home', () => {
     await page.waitForSelector('#muse-p-head-cover .muse-cover-img');
     await expect(page.locator('#muse-p-cover-picker').isVisible()).resolves.toBe(false);
     await expect(page.locator('#muse-p-head-cover-remove').isVisible()).resolves.toBe(true);
+    await edit(page);
     await page.click('#muse-p-head-save');
+    await done(page);
     await page.waitForSelector('#muse-p-head-form.hidden', { state: 'attached' });
     await expect(page.locator('#muse-p-short').innerText()).resolves.toBe('Bells under the sea');
     await page.waitForSelector('#muse-p-cover .muse-cover-img');
@@ -541,7 +573,7 @@ describe('a project’s home', () => {
 
   each('a cover is uploaded into the studio, and taken off again', async (page) => {
     await openSea(page);
-    await page.click('#muse-p-head-edit');
+    await edit(page);
     await page.setInputFiles('#muse-p-cover-file', {
       name: 'sea.png',
       mimeType: 'image/png',
@@ -559,14 +591,17 @@ describe('a project’s home', () => {
       'cover',
       ['the drowned kingdom'],
     ]);
+    await edit(page);
     await page.click('#muse-p-head-save');
+    await done(page);
     await page.waitForSelector('#muse-p-head-form.hidden', { state: 'attached' });
     expect((await stored(page))['muse_projects/p_sea'].cover).toBe('img_up1');
     await page.waitForSelector('#muse-p-cover .muse-cover-img');
 
-    await page.click('#muse-p-head-edit');
+    await edit(page);
     await page.click('#muse-p-head-cover-remove');
     await page.click('#muse-p-head-save');
+    await done(page);
     await page.waitForSelector('#muse-p-head-form.hidden', { state: 'attached' });
     expect((await stored(page))['muse_projects/p_sea'].cover).toBe(null);
     // Taken off the project, the image stays in the studio.
@@ -576,12 +611,17 @@ describe('a project’s home', () => {
 
   each('is renamed in its settings', async (page) => {
     await openSea(page);
+    await openSettings(page);
+    await edit(page);
     await page.fill('#muse-p-rename-title', 'The Sunken Crown');
     await page.click('#muse-p-rename-btn');
     await page.waitForSelector('#muse-p-rename-done:not(.hidden)');
-    await expect(page.locator('#muse-p-title').innerText()).resolves.toBe('The Sunken Crown');
+    await expect(page.locator('#muse-set-trail .muse-trail-step').innerText()).resolves.toBe(
+      'The Sunken Crown'
+    );
     expect((await stored(page))['muse_projects/p_sea'].title).toBe('The Sunken Crown');
     // An empty name is refused before anything is sent.
+    await edit(page);
     await page.fill('#muse-p-rename-title', '   ');
     await page.click('#muse-p-rename-btn');
     await expect(page.locator('#muse-p-rename-error').innerText()).resolves.toMatch(/title/);
@@ -590,13 +630,17 @@ describe('a project’s home', () => {
 
   each('is deleted only once confirmed', async (page) => {
     await openSea(page);
+    await openSettings(page);
+    await edit(page);
     await page.click('#muse-p-delete');
     await expect(page.locator('#muse-p-delete-name').innerText()).resolves.toBe(
       'The Drowned Kingdom'
     );
+    await edit(page);
     await page.click('#muse-p-delete-no');
     expect(Object.keys(await stored(page))).toContain('muse_projects/p_sea');
     await page.click('#muse-p-delete');
+    await edit(page);
     await page.click('#muse-p-delete-yes');
     await page.waitForSelector('#muse-home:not(.hidden)');
     expect(Object.keys(await stored(page))).not.toContain('muse_projects/p_sea');
@@ -632,6 +676,7 @@ describe('elements (M-102)', () => {
     await expect(page.locator('#muse-t-empty').innerText()).resolves.toMatch(/No characters/);
 
     // New: a name, then its page.
+    await edit(page);
     await page.click('#muse-t-new-open');
     await page.fill('#muse-t-new-name', '  Peter  ');
     await page.click('#muse-t-new-btn');
@@ -640,7 +685,7 @@ describe('elements (M-102)', () => {
     await expect(page.locator('#muse-e-type').innerText()).resolves.toMatch(/character/i);
 
     // Edited: aliases, a residence, the two fields, an appearance and a bio.
-    await page.click('#muse-e-edit');
+    await edit(page);
     await page.fill('#muse-e-name-input', 'King Peter');
     await page.fill('#muse-e-aliases-input', 'Peter\nThe Drowned King');
     await page.selectOption('#muse-e-residence', 'el_sea');
@@ -654,6 +699,7 @@ describe('elements (M-102)', () => {
       'The king'
     );
     await page.click('#muse-e-save');
+    await done(page);
     await page.waitForSelector('#muse-e-read:not(.hidden)');
 
     // Shown.
@@ -700,20 +746,28 @@ describe('elements (M-102)', () => {
 
   each('custom fields are added in the project’s settings and filled in', async (page) => {
     await openIsles(page);
+    await page.click('#muse-p-settings-open');
+    await page.waitForSelector('#muse-settings:not(.hidden)');
+    await edit(page);
     await page.click('#muse-f-types [data-type="faction"]');
     await expect(page.locator('#muse-f-empty').isVisible()).resolves.toBe(true);
     await page.fill('#muse-f-new-label', 'Motto');
+    await edit(page);
     await page.selectOption('#muse-f-new-kind', 'text');
     await page.click('#muse-f-add');
     await page.fill('#muse-f-new-label', 'Founded by');
+    await edit(page);
     await page.selectOption('#muse-f-new-kind', 'element');
     await page.click('#muse-f-add');
     await page.check('.muse-f-row:last-child input[value="character"]');
+    await edit(page);
     await page.fill('#muse-f-new-label', 'Members');
     await page.selectOption('#muse-f-new-kind', 'number');
     await page.click('#muse-f-add');
     // Moved up, then saved.
+    await edit(page);
     await page.click('.muse-f-row:last-child button[aria-label^="Move Members up"]');
+    await edit(page);
     await page.click('#muse-f-save');
     await page.waitForSelector('#muse-f-done:not(.hidden)');
     const defs = (await stored(page))['muse_projects/p_isle'].fields;
@@ -726,12 +780,15 @@ describe('elements (M-102)', () => {
     defs.faction.forEach((d) => expect(d.key).toMatch(/^[a-z][a-z0-9_]+$/));
 
     // A faction with them filled in; a bad number is refused first.
+    await page.click('#muse-set-trail a:first-child');
+    await page.waitForSelector('#muse-project:not(.hidden)');
     await page.click('.muse-section-tile[data-type="faction"]');
+    await edit(page);
     await page.click('#muse-t-new-open');
     await page.fill('#muse-t-new-name', 'The Tide Guild');
     await page.click('#muse-t-new-btn');
     await page.waitForSelector('#muse-element:not(.hidden)');
-    await page.click('#muse-e-edit');
+    await edit(page);
     const [motto, members] = defs.faction;
     await page.fill(`[data-field="${motto.key}"]`, 'We rise');
     await page.fill(`[data-field="${members.key}"]`, 'many');
@@ -739,6 +796,7 @@ describe('elements (M-102)', () => {
     await expect(page.locator('#muse-e-form-error').innerText()).resolves.toMatch(/Members/);
     await page.fill(`[data-field="${members.key}"]`, '1,200');
     await page.click('#muse-e-save');
+    await done(page);
     await page.waitForSelector('#muse-e-read:not(.hidden)');
     await expect(
       page.locator(`.muse-fact[data-key="${members.key}"] dd`).innerText()
@@ -754,6 +812,7 @@ describe('elements (M-102)', () => {
     await openIsles(page);
     await page.click('.muse-section-tile[data-type="concept"]');
     for (const name of ['Tide-magic', 'Bell-lore']) {
+      await edit(page);
       await page.click('#muse-t-new-open');
       await page.fill('#muse-t-new-name', name);
       await page.click('#muse-t-new-btn');
@@ -762,7 +821,7 @@ describe('elements (M-102)', () => {
       await expect(
         page.locator('#muse-e-residence-input, #muse-e-appearance-card:not(.hidden)').count()
       ).resolves.toBe(0);
-      await page.click('#muse-e-back');
+      await page.click('#muse-e-trail a:last-of-type');
       await page.waitForSelector('#muse-type:not(.hidden)');
     }
     await expect(page.locator('.muse-el-row-name').allInnerTexts()).resolves.toEqual([
@@ -773,13 +832,14 @@ describe('elements (M-102)', () => {
     // Renamed, with an alias: the list follows.
     await page.click('.muse-el-row:has-text("Tide-magic")');
     await page.waitForSelector('#muse-element:not(.hidden)');
-    await page.click('#muse-e-edit');
+    await edit(page);
     await expect(page.locator('#muse-e-residence').count()).resolves.toBe(0);
     await page.fill('#muse-e-name-input', 'Abyssal Rite');
     await page.fill('#muse-e-aliases-input', 'Tide-magic');
     await page.click('#muse-e-save');
+    await done(page);
     await page.waitForSelector('#muse-e-read:not(.hidden)');
-    await page.click('#muse-e-back');
+    await page.click('#muse-e-trail a:last-of-type');
     await page.waitForSelector('#muse-type:not(.hidden)');
     await expect(page.locator('.muse-el-row-name').allInnerTexts()).resolves.toEqual([
       'Abyssal Rite',
@@ -792,16 +852,18 @@ describe('elements (M-102)', () => {
     // Retired only once confirmed; it leaves the list and the index.
     await page.click('.muse-el-row:has-text("Bell-lore")');
     await page.waitForSelector('#muse-element:not(.hidden)');
+    await edit(page);
     await page.click('#muse-e-retire');
     await page.click('#muse-e-retire-no');
     await expect(page.locator('#muse-e-retired').isVisible()).resolves.toBe(false);
+    await edit(page);
     await page.click('#muse-e-retire');
     await page.click('#muse-e-retire-yes');
     await page.waitForSelector('#muse-e-retired:not(.hidden)');
     const bell = (await elementsIn(page, 'p_isle')).find((e) => e.name === 'Bell-lore');
     expect(bell.retired).toBe(true);
     expect((await indexOf(page, 'p_isle')).entries[bell.id]).toBeUndefined();
-    await page.click('#muse-e-back');
+    await page.click('#muse-e-trail a:last-of-type');
     await page.waitForSelector('#muse-type:not(.hidden)');
     await expect(page.locator('.muse-el-row-name').allInnerTexts()).resolves.toEqual([
       'Abyssal Rite',
@@ -810,6 +872,7 @@ describe('elements (M-102)', () => {
     // Brought back from its page.
     await page.goBack();
     await page.waitForSelector('#muse-e-retired:not(.hidden)');
+    await edit(page);
     await page.click('#muse-e-restore');
     await page.waitForSelector('#muse-e-retired.hidden', { state: 'attached' });
     expect((await indexOf(page, 'p_isle')).entries[bell.id].name).toBe('Bell-lore');
@@ -862,7 +925,7 @@ describe('links, relationships and search (M-103)', () => {
     );
     await expect(row.locator('mark').innerText()).resolves.toBe('bells');
     await expect(page.locator('#muse-s-status').innerText()).resolves.toBe('One element.');
-    await expect(page.locator('#muse-s-back').innerText()).resolves.toMatch(/The Court/);
+    await expect(page.locator('#muse-s-trail').innerText()).resolves.toMatch(/The Court/);
 
     // Searching again from its own box; nothing found says so.
     await page.fill('#muse-s-box', 'nothing');
@@ -985,7 +1048,7 @@ describe('links, relationships and search (M-103)', () => {
     await expect(page.locator('#muse-e-mentions').isVisible()).resolves.toBe(false);
 
     await openElement(page, 'el_marta', 'Marta');
-    await page.click('#muse-e-edit');
+    await edit(page);
     await page.fill('#muse-e-bio-input', 'Mother of ');
     await page.focus('#muse-e-bio-input');
     await page.keyboard.press('End');
@@ -1010,6 +1073,7 @@ describe('links, relationships and search (M-103)', () => {
     await page.keyboard.type(' write to ann@pe');
     await expect(page.locator('.muse-suggest-row').count()).resolves.toBe(0);
     await page.click('#muse-e-save');
+    await done(page);
     await page.waitForSelector('#muse-e-read:not(.hidden)');
 
     const marta = (await stored(page))['muse_projects/p_court/elements/el_marta'];
@@ -1041,9 +1105,10 @@ describe('links, relationships and search (M-103)', () => {
 
     // Taking the link out of Marta's bio takes her out of its list.
     await openElement(page, 'el_marta', 'Marta');
-    await page.click('#muse-e-edit');
+    await edit(page);
     await page.fill('#muse-e-bio-input', 'Mother of the king.');
     await page.click('#muse-e-save');
+    await done(page);
     await page.waitForSelector('#muse-e-read:not(.hidden)');
     expect((await stored(page))['muse_projects/p_court/elements/el_marta'].mentions).toEqual([]);
     await openElement(page, 'el_sea', 'The Sunken City');
@@ -1064,11 +1129,12 @@ describe('links, relationships and search (M-103)', () => {
 
       // The one that's there, from each end.
       await openElement(page, 'el_marta', 'Marta');
-      await expect(text()).resolves.toEqual(['mother of king peter edit remove raised him alone.']);
+      await expect(text()).resolves.toEqual(['mother of king peter raised him alone.']);
       await openElement(page, 'el_peter', 'King Peter');
-      await expect(text()).resolves.toEqual(['son of marta edit remove raised him alone.']);
+      await expect(text()).resolves.toEqual(['son of marta raised him alone.']);
 
       // Made from Peter's page: the other end is found by typing its alias.
+      await edit(page);
       await page.click('#muse-r-add');
       await page.click('#muse-r-save');
       await expect(page.locator('#muse-r-form-error').innerText()).resolves.toMatch(/Pick/);
@@ -1114,7 +1180,8 @@ describe('links, relationships and search (M-103)', () => {
 
       // Read from the other end, and edited from it: the sea's words are bToA.
       await openElement(page, 'el_sea', 'The Sunken City');
-      await expect(text()).resolves.toEqual(['ruled by king peter edit remove since the flood.']);
+      await expect(text()).resolves.toEqual(['ruled by king peter since the flood.']);
+      await edit(page);
       await page.click('.muse-rel .muse-btn:has-text("Edit")');
       await expect(page.locator('#muse-r-other').isVisible()).resolves.toBe(false);
       await expect(page.locator('#muse-r-fixed').innerText()).resolves.toBe('King Peter');
@@ -1149,13 +1216,14 @@ describe('links, relationships and search (M-103)', () => {
         Object.keys(await stored(page)).filter((p) => /relationships\/auto/.test(p))
       ).toEqual([]);
       await openElement(page, 'el_peter', 'King Peter');
-      await expect(text()).resolves.toEqual(['son of marta edit remove raised him alone.']);
+      await expect(text()).resolves.toEqual(['son of marta raised him alone.']);
     }
   );
 
   each('a relationship to a retired element is kept, and can still be removed', async (page) => {
     await openCourt(page);
     await openElement(page, 'el_marta', 'Marta');
+    await edit(page);
     await page.click('#muse-e-retire');
     await page.click('#muse-e-retire-yes');
     await page.waitForSelector('#muse-e-retired:not(.hidden)');
@@ -1164,6 +1232,7 @@ describe('links, relationships and search (M-103)', () => {
       'A retired element'
     );
     // Not offered as a new end, by name or alias.
+    await edit(page);
     await page.click('#muse-r-add');
     await page.fill('#muse-r-other', 'widow');
     await expect(page.locator('#muse-r-form .muse-suggest-row').count()).resolves.toBe(0);
@@ -1202,6 +1271,7 @@ describe('photo libraries (M-104)', () => {
 
       // One file: into the editor's upload folder, then the studio's library,
       // titled by the element, labelled by the project.
+      await edit(page);
       await page.setInputFiles('#muse-e-photo-file', png('crowned.png'));
       await settled(page, 1);
       const puts = await page.evaluate(() => window.__puts);
@@ -1225,6 +1295,7 @@ describe('photo libraries (M-104)', () => {
       await expect(page.locator('#muse-e-photos-empty').isVisible()).resolves.toBe(false);
 
       // Two more at once, named after their files; the primary stays.
+      await edit(page);
       await page.setInputFiles('#muse-e-photo-file', [png('a.png'), png('b.png')]);
       await settled(page, 3);
       await expect(shown(page)).resolves.toEqual(['img_up1', 'img_up2', 'img_up3']);
@@ -1259,7 +1330,7 @@ describe('photo libraries (M-104)', () => {
       await expect(page.locator(tile('img_up2', 'later')).isDisabled()).resolves.toBe(true);
 
       // It shows in the list, by its primary photo.
-      await page.click('#muse-e-back');
+      await page.click('#muse-e-trail a:last-of-type');
       await page.waitForSelector('#muse-type:not(.hidden)');
       await page.waitForSelector('.muse-el-row[data-id="el_peter"] .muse-el-thumb-img');
       await expect(
@@ -1271,9 +1342,9 @@ describe('photo libraries (M-104)', () => {
       await page.click('.muse-el-row[data-id="el_peter"]');
       await page.waitForSelector('#muse-element:not(.hidden) .muse-photo');
 
-      // Opened again, it is for looking at until "Edit photos".
+      // Opened again, it is for looking at until the page's Edit.
       await expect(page.locator(tile('img_up3', 'remove')).count()).resolves.toBe(0);
-      await page.click('#muse-e-photos-edit');
+      await edit(page);
 
       // Removing the primary hands it to the next; the image stays in the studio.
       await page.click(tile('img_up3', 'remove'));
@@ -1298,6 +1369,7 @@ describe('photo libraries (M-104)', () => {
 
   each('a photo is picked from the studio’s library, and searched for', async (page) => {
     await openPeter(page);
+    await edit(page);
     await page.click('#muse-e-photo-pick');
     await page.waitForSelector('.muse-picker-tile[data-id="img_old"]');
     await page.fill('#muse-e-photo-search', 'nothing like it');
@@ -1335,7 +1407,7 @@ describe('photo libraries (M-104)', () => {
     await page.evaluate(() => (window.location.hash = '#/p/p_court/e/el_peter'));
     await settled(page, 2);
     await expect(page.locator('.muse-photo-missing').count()).resolves.toBeGreaterThan(0);
-    await page.click('#muse-e-photos-edit');
+    await edit(page);
     await page.click(tile('img_gone', 'remove'));
     await settled(page, 1);
     expect((await peter(page)).images).toEqual(['img_old']);
@@ -1343,7 +1415,7 @@ describe('photo libraries (M-104)', () => {
   });
 
   each(
-    'photos open for looking at: a tap shows one large, and Edit photos shows the rest',
+    'photos open for looking at: a tap shows one large, and the page’s Edit shows the rest',
     async (page) => {
       await openPeter(page);
       await page.evaluate(() => {
@@ -1367,9 +1439,7 @@ describe('photo libraries (M-104)', () => {
       // No buttons on the photos, and nothing to add with.
       await expect(page.locator('.muse-photo-btn').count()).resolves.toBe(0);
       await expect(visible('#muse-e-photos-add')).resolves.toBe(false);
-      await expect(page.locator('#muse-e-photos-edit').textContent()).resolves.toMatch(
-        /Edit photos/
-      );
+      await expect(page.locator('#muse-e-edit').textContent()).resolves.toMatch(/Edit/);
       // A tap shows the second large; the primary stays the first.
       const large = () => page.locator('#muse-e-photo-main img').getAttribute('alt');
       await page.waitForSelector('#muse-e-photo-main img');
@@ -1383,19 +1453,19 @@ describe('photo libraries (M-104)', () => {
       ).resolves.toMatch(/muse-photo-viewing/);
       expect((await peter(page)).primary).toBe('img_old');
       // Editing shows the buttons and adding, and the primary large again.
-      await page.click('#muse-e-photos-edit');
+      await edit(page);
       await expect(visible('#muse-e-photos-add')).resolves.toBe(true);
       await expect(visible(tile('img_two', 'make-primary'))).resolves.toBe(true);
       await expect(visible(tile('img_old', 'remove'))).resolves.toBe(true);
       await expect(large()).resolves.toBe(primaryTitle);
-      await page.click('#muse-e-photos-edit');
+      await done(page);
       await expect(page.locator('.muse-photo-btn').count()).resolves.toBe(0);
       await expect(visible('#muse-e-photos-add')).resolves.toBe(false);
       // With one photo, reading shows it alone, without the strip.
-      await page.click('#muse-e-photos-edit');
+      await edit(page);
       await page.click(tile('img_two', 'remove'));
       await settled(page, 1);
-      await page.click('#muse-e-photos-edit');
+      await done(page);
       await expect(visible('#muse-e-photo-strip')).resolves.toBe(false);
       await expect(visible('#muse-e-photo-main')).resolves.toBe(true);
     }
@@ -1403,6 +1473,7 @@ describe('photo libraries (M-104)', () => {
 
   each('a file that is not an image is refused before anything is sent', async (page) => {
     await openPeter(page);
+    await edit(page);
     await page.setInputFiles('#muse-e-photo-file', {
       name: 'notes.txt',
       mimeType: 'text/plain',
@@ -1442,10 +1513,11 @@ describe('versions (M-105)', () => {
   each('an element’s version is kept, named or not, as it is stored', async (page) => {
     await openPeter(page);
     // What is typed and not saved is not what is kept.
-    await page.click('#muse-e-edit');
+    await edit(page);
     await page.fill('#muse-e-name-input', 'Not yet');
     await page.click('#muse-e-cancel');
 
+    await edit(page);
     await page.fill('#muse-e-versions-box-name', '  Before the war  ');
     await page.click('#muse-e-versions-box-save');
     await saved(page);
@@ -1471,6 +1543,7 @@ describe('versions (M-105)', () => {
     await expect(page.evaluate(() => window.__batches)).resolves.toBe(1);
 
     // Another, without a name.
+    await edit(page);
     await page.click('#muse-e-versions-box-save');
     await page.waitForFunction(() => window.__batches === 2);
     await saved(page);
@@ -1501,6 +1574,7 @@ describe('versions (M-105)', () => {
       });
     });
     await openPeter(page);
+    await edit(page);
     await page.fill('#muse-e-versions-box-name', 'The 51st');
     await page.click('#muse-e-versions-box-save');
     await saved(page);
@@ -1520,11 +1594,12 @@ describe('versions (M-105)', () => {
   each('the project’s version is kept from its settings', async (page) => {
     await goTo(
       page,
-      '#/p/p_court',
+      '#/p/p_court/settings',
       () =>
-        !document.getElementById('muse-project').classList.contains('hidden') &&
-        document.getElementById('muse-p-title').textContent === 'The Court'
+        !document.getElementById('muse-settings').classList.contains('hidden') &&
+        document.getElementById('muse-p-rename-title').value === 'The Court'
     );
+    await edit(page);
     await page.fill('#muse-p-versions-box-name', 'Draft one');
     await page.press('#muse-p-versions-box-name', 'Enter');
     await saved(page);
@@ -1548,6 +1623,7 @@ describe('versions (M-105)', () => {
       box.removeAttribute('maxlength');
       box.value = 'x'.repeat(101);
     });
+    await edit(page);
     await page.click('#muse-e-versions-box-save');
     await expect(page.locator('#muse-e-versions-box-error').innerText()).resolves.toMatch(
       /at most 100 characters/
@@ -1557,6 +1633,7 @@ describe('versions (M-105)', () => {
 
   each('a version’s notice does not follow the page to another element', async (page) => {
     await openPeter(page);
+    await edit(page);
     await page.click('#muse-e-versions-box-save');
     await saved(page);
     await page.evaluate(() => (window.location.hash = '#/p/p_court/e/el_marta'));
@@ -1568,12 +1645,16 @@ describe('versions (M-105)', () => {
 
   test('deleting a project deletes its versions', async () => {
     if (!browser) return;
-    const { context, page, errors } = await open(SCREENS.desktop, { hash: '#/p/p_isle' });
+    const { context, page, errors } = await open(SCREENS.desktop, {
+      hash: '#/p/p_isle/settings',
+    });
     try {
-      await page.waitForSelector('#muse-project:not(.hidden)');
+      await page.waitForSelector('#muse-settings:not(.hidden)');
+      await edit(page);
       await page.click('#muse-p-versions-box-save');
       await saved(page);
       expect(await versionsOf(page, 'p_isle')).toHaveLength(1);
+      await edit(page);
       await page.click('#muse-p-delete');
       await page.click('#muse-p-delete-yes');
       await page.waitForSelector('#muse-home:not(.hidden)');
@@ -1590,6 +1671,7 @@ describe('versions (M-105)', () => {
     const { context, page, errors } = await open(PHONE, { hash: '#/p/p_isle/e/el_sea' });
     try {
       await page.waitForSelector('#muse-element:not(.hidden)');
+      await edit(page);
       await page.tap('#muse-e-versions-box-save');
       await saved(page);
       expect(await versionsOf(page, 'p_isle')).toHaveLength(1);
@@ -1619,6 +1701,7 @@ describe('classifications (M-201)', () => {
   // The inline form under a row: type a name and add it.
   const addInline = async (page, button, name) => {
     await page.click(button);
+    await edit(page);
     await page.fill('.muse-cf-inline-name', name);
     await page.press('.muse-cf-inline-name', 'Enter');
     await page.waitForFunction(() => !document.querySelector('.muse-cf-inline'));
@@ -1629,13 +1712,15 @@ describe('classifications (M-201)', () => {
   each(
     'a tree made on the home, an object classified as Longsword, the list filtered by Sword',
     async (page) => {
-      await goTo(page, '#/p/p_arms', shown('muse-project'));
+      await goTo(page, '#/p/p_arms/settings', shown('muse-settings'));
       await expect(page.locator('#muse-cf-empty').isVisible()).resolves.toBe(true);
 
       // A classification for objects.
+      await edit(page);
       await page.click('#muse-cf-new-open');
       await page.fill('#muse-cf-new-name', 'Weapon');
       await page.selectOption('#muse-cf-new-type', 'object');
+      await edit(page);
       await page.click('#muse-cf-new-btn');
       await page.waitForSelector('.muse-cf');
       await expect(
@@ -1654,12 +1739,14 @@ describe('classifications (M-201)', () => {
         'Longsword',
       ]);
       // Siblings are named once each.
+      await edit(page);
       await page.click('.muse-cf-add');
       await page.fill('.muse-cf-inline-name', 'sword');
       await page.press('.muse-cf-inline-name', 'Enter');
       await expect(page.locator('.muse-cf-inline .muse-error').innerText()).resolves.toMatch(
         /already a class called that/
       );
+      await edit(page);
       await page.click('.muse-cf-inline-cancel');
 
       const classes = await docsIn(page, 'p_arms', 'classes');
@@ -1673,13 +1760,14 @@ describe('classifications (M-201)', () => {
       // Kingsbrand is a Longsword.
       await goTo(page, '#/p/p_arms/e/el_brand', shown('muse-element'));
       await expect(page.locator('#muse-e-classes').isVisible()).resolves.toBe(false);
-      await page.click('#muse-e-edit');
+      await edit(page);
       const picker = `#muse-e-pick-${byName.Sword.classification}`;
       await page.selectOption(picker, byName.Longsword.id);
       await expect(page.locator('.muse-chip span').first().innerText()).resolves.toBe(
         'Sword › Double Edge › Longsword'
       );
       await page.click('#muse-e-save');
+      await done(page);
       await page.waitForSelector('#muse-e-read:not(.hidden)');
       await expect(page.locator('#muse-e-classes').innerText()).resolves.toBe(
         'Weapon › Sword › Double Edge › Longsword'
@@ -1743,7 +1831,7 @@ describe('classifications (M-201)', () => {
     async (page) => {
       await goTo(page, '#/p/p_kit/e/el_blade', shown('muse-element'));
       await expect(page.locator('#muse-e-classes').innerText()).resolves.toBe('Weapons › Sword');
-      await page.click('#muse-e-edit');
+      await edit(page);
       await expect(page.locator('#muse-e-pick-cf_w option').allInnerTexts()).resolves.toEqual([
         '— Change its class —',
         'Axe',
@@ -1761,6 +1849,7 @@ describe('classifications (M-201)', () => {
       await expect(page.locator('.muse-chip').count()).resolves.toBe(0);
       await page.selectOption('#muse-e-pick-cf_w', 'cl_edge');
       await page.click('#muse-e-save');
+      await done(page);
       await page.waitForSelector('#muse-e-read:not(.hidden)');
       await expect(page.locator('#muse-e-classes').innerText()).resolves.toBe(
         'Weapons › Sword › Double Edge'
@@ -1781,7 +1870,7 @@ describe('classifications (M-201)', () => {
       page.locator('#muse-e-bio a.muse-auto[data-cl="cl_axe"]').innerText()
     ).resolves.toBe('Axe');
     // @ offers classes, and writes a class link.
-    await page.click('#muse-e-edit');
+    await edit(page);
     await page.fill('#muse-e-bio-input', 'Mends every @Doub');
     await page.press('#muse-e-bio-input', 'End');
     await page.waitForSelector('.muse-suggest:not(.hidden) .muse-suggest-row');
@@ -1793,6 +1882,7 @@ describe('classifications (M-201)', () => {
       'Mends every [Double Edge](muse:cl/cl_edge)'
     );
     await page.click('#muse-e-save');
+    await done(page);
     await page.waitForSelector('#muse-e-read:not(.hidden)');
     expect((await stored(page))['muse_projects/p_kit/elements/el_smith'].mentions).toEqual([
       'cl_edge',
@@ -1817,10 +1907,11 @@ describe('classifications (M-201)', () => {
   each('a class is described, versioned, and deleted only when empty', async (page) => {
     await goTo(page, '#/p/p_kit/c/cl_axe', shown('muse-class'));
     await expect(page.locator('#muse-c-kind').textContent()).resolves.toBe('Class of objects');
-    await page.click('#muse-c-edit');
+    await edit(page);
     await page.fill('#muse-c-name-input', 'Axes');
     await page.fill('#muse-c-text', 'Heavy, for [Hild](muse:el/el_smith).');
     await page.click('#muse-c-save');
+    await done(page);
     await page.waitForSelector('#muse-c-read:not(.hidden)');
     await expect(page.locator('#muse-c-name').innerText()).resolves.toBe('Axes');
     await expect(page.locator('#muse-c-description a').innerText()).resolves.toBe('Hild');
@@ -1832,6 +1923,7 @@ describe('classifications (M-201)', () => {
     });
 
     // A version of it, as stored.
+    await edit(page);
     await page.fill('#muse-c-versions-box-name', 'Before the purge');
     await page.click('#muse-c-versions-box-save');
     await page.waitForSelector('#muse-c-versions-box-done:not(.hidden)');
@@ -1844,12 +1936,14 @@ describe('classifications (M-201)', () => {
     });
 
     // The Cleaver is in it: deleting is refused.
+    await edit(page);
     await page.click('#muse-c-delete');
     await page.click('#muse-c-delete-yes');
     await expect(page.locator('#muse-c-delete-error').innerText()).resolves.toMatch(
       /Elements are in it/
     );
     // A subclass is new and empty: it goes, back to its parent.
+    await edit(page);
     await page.click('#muse-c-delete-no');
     await page.click('#muse-c-sub-open');
     await page.fill('#muse-c-sub-name', 'Hatchet');
@@ -1859,6 +1953,7 @@ describe('classifications (M-201)', () => {
     await page.waitForFunction(
       () => document.getElementById('muse-c-name').textContent === 'Hatchet'
     );
+    await edit(page);
     await page.click('#muse-c-delete');
     await page.click('#muse-c-delete-yes');
     await page.waitForFunction(() => document.getElementById('muse-c-name').textContent === 'Axes');
@@ -1871,24 +1966,28 @@ describe('classifications (M-201)', () => {
   });
 
   each('a classification is made single only when no element holds two', async (page) => {
-    await goTo(page, '#/p/p_kit', shown('muse-project'));
+    await goTo(page, '#/p/p_kit/settings', shown('muse-settings'));
+    await edit(page);
     await page.click('.muse-cf-mode-btn');
     await page.waitForFunction(
       () => document.querySelector('.muse-cf-mode-btn').textContent === 'Make single'
     );
     await goTo(page, '#/p/p_kit/e/el_blade', shown('muse-element'));
-    await page.click('#muse-e-edit');
+    await edit(page);
     await page.selectOption('#muse-e-pick-cf_w', 'cl_axe');
     await page.click('#muse-e-save');
+    await done(page);
     await page.waitForSelector('#muse-e-read:not(.hidden)');
     await expect(page.locator('#muse-e-classes .muse-class-path').count()).resolves.toBe(2);
-    await goTo(page, '#/p/p_kit', shown('muse-project'));
+    await goTo(page, '#/p/p_kit/settings', shown('muse-settings'));
+    await edit(page);
     await page.waitForSelector('.muse-cf-mode-btn');
     await page.click('.muse-cf-mode-btn');
     await expect(page.locator('#muse-cf-error').innerText()).resolves.toMatch(
       /A rusted blade holds two of its classes/
     );
     // A classification with classes can't be deleted.
+    await edit(page);
     await page.click('.muse-cf-delete');
     await page.click('.muse-cf-confirm .muse-btn-danger');
     await expect(page.locator('.muse-cf-confirm .muse-error').innerText()).resolves.toMatch(
@@ -1904,7 +2003,7 @@ describe('classifications (M-201)', () => {
       await expect(page.locator('#muse-c-path').innerText()).resolves.toBe(
         'Weapons › Sword › Double Edge › Longsword'
       );
-      await goTo(page, '#/p/p_kit', shown('muse-project'));
+      await goTo(page, '#/p/p_kit/settings', shown('muse-settings'));
       await expect(page.locator('.muse-tree-name').count()).resolves.toBe(4);
       const overflow = await page.evaluate(
         () => document.documentElement.scrollWidth - document.documentElement.clientWidth
@@ -2040,9 +2139,9 @@ describe('schematics (M-202)', () => {
     return { x: box.x + box.width / 2, y: box.y + box.height / 2 };
   };
   const near = (value, expected) => expect(Math.abs(value - expected)).toBeLessThan(0.02);
-  // Turns on "Edit schematics", which shows what changes them.
+  // Turns on the page's Edit, which shows what changes them (M-601).
   const editing = async (page) => {
-    await page.click('#muse-e-sc-edit');
+    await edit(page);
     await page.waitForSelector('#muse-sc-add-point:not(.hidden)');
   };
 
@@ -2110,6 +2209,7 @@ describe('schematics (M-202)', () => {
     await withKeep(SCREENS.desktop, '#/p/p_keep/e/el_keep', async (page) => {
       await page.waitForSelector('.muse-sc-pin');
       await editing(page);
+      await edit(page);
       await page.click('#muse-sc-add-point');
       await expect(page.locator('#muse-sc-hint').isVisible()).resolves.toBe(true);
       await page.locator('#muse-sc-stage').scrollIntoViewIfNeeded();
@@ -2123,9 +2223,11 @@ describe('schematics (M-202)', () => {
       near(stored.points[2].y, 0.4);
       // Its card opens to name it, and its new pin and row are lit.
       await expect(lit(page, '.muse-sc-pin')).resolves.toEqual([false, false, true]);
+      await edit(page);
       await page.fill('#muse-sc-p-name', 'Armoury');
       await page.fill('#muse-sc-p-description', 'Racks of spears.');
       await page.selectOption('#muse-sc-p-link', 'el_chest');
+      await edit(page);
       await page.click('#muse-sc-p-save');
       await page.waitForFunction(() =>
         document.querySelector('.muse-sc-card-name')?.textContent.includes('Armoury')
@@ -2205,7 +2307,7 @@ describe('schematics (M-202)', () => {
       const pin = await page.locator('.muse-sc-pin[data-id="p1"]').boundingBox();
       expect(Math.round(pin.width)).toBe(30);
       // Adding a point while zoomed lands where it was tapped.
-      await page.click('#muse-e-sc-edit');
+      await edit(page);
       await page.click('#muse-sc-add-point');
       const view = await page.locator('#muse-sc-stage').boundingBox();
       const tap = { x: view.x + view.width * 0.5, y: view.y + view.height * 0.5 };
@@ -2248,6 +2350,7 @@ describe('schematics (M-202)', () => {
     await withKeep(SCREENS.desktop, '#/p/p_keep/e/el_keep', async (page) => {
       await page.waitForSelector('.muse-sc-pin');
       await editing(page);
+      await edit(page);
       await page.fill('#muse-e-sc-new-name', 'Cellars');
       await page.click('#muse-e-sc-photo-pick');
       await page.click('#muse-e-sc-photo-grid .muse-picker-tile[data-id="img_plan"]');
@@ -2273,10 +2376,12 @@ describe('schematics (M-202)', () => {
         links: [],
       });
       // Earlier, then rename.
+      await edit(page);
       await page.click('#muse-sc-earlier');
       await page.waitForFunction(
         () => document.querySelectorAll('.muse-sc-tab')[1].textContent === 'Cellars'
       );
+      await edit(page);
       await page.fill('#muse-sc-name', 'Cellars and crypt');
       await page.click('#muse-sc-rename');
       await page.waitForFunction(
@@ -2284,9 +2389,11 @@ describe('schematics (M-202)', () => {
       );
       expect((await schematic(page, 'sc_upper')).order).toBe(2);
       // Removing asks first, and leaves the others.
+      await edit(page);
       await page.click('#muse-sc-remove');
       await page.click('#muse-sc-remove-no');
       await expect(page.locator('.muse-sc-tab').count()).resolves.toBe(3);
+      await edit(page);
       await page.click('#muse-sc-remove');
       await page.click('#muse-sc-remove-yes');
       await page.waitForFunction(() => document.querySelectorAll('.muse-sc-tab').length === 2);
@@ -2301,6 +2408,7 @@ describe('schematics (M-202)', () => {
     await withKeep(SCREENS.desktop, '#/p/p_keep/e/el_keep', async (page) => {
       await page.waitForSelector('.muse-sc-pin');
       await editing(page);
+      await edit(page);
       await page.fill('#muse-e-sc-versions-box-name', 'Before the siege');
       await page.click('#muse-e-sc-versions-box-save');
       await page.waitForSelector('#muse-e-sc-versions-box-done:not(.hidden)');
@@ -2318,6 +2426,7 @@ describe('schematics (M-202)', () => {
       expect(versions[0].snapshot.points).toHaveLength(2);
       // Removing the linked point takes the link off the schematic.
       await page.click('.muse-sc-row[data-id="p1"]');
+      await edit(page);
       await page.click('#muse-sc-remove-point');
       await page.waitForFunction(
         () => window.__store.get('muse_projects/p_keep/schematics/sc_ground').points.length === 1
@@ -2342,9 +2451,7 @@ describe('schematics (M-202)', () => {
         '#muse-e-sc-versions',
       ];
       for (const selector of editOnly) await expect(visible(selector)).resolves.toBe(false);
-      await expect(page.locator('#muse-e-sc-edit').innerText()).resolves.toMatch(
-        /edit schematics/i
-      );
+      await expect(page.locator('#muse-e-edit').innerText()).resolves.toMatch(/^edit$/i);
       // The picture has the card's width, unless that would make it taller
       // than 70% of the screen; the points are below it.
       const open = await page.locator('#muse-e-sc-open').boundingBox();
@@ -2367,23 +2474,25 @@ describe('schematics (M-202)', () => {
       await editing(page);
       for (const selector of editOnly) await expect(visible(selector)).resolves.toBe(true);
       await expect(page.locator('#muse-sc-edit').isVisible()).resolves.toBe(true);
-      await page.click('#muse-e-sc-edit');
+      await done(page);
       for (const selector of editOnly) await expect(visible(selector)).resolves.toBe(false);
       await expect(page.locator('#muse-sc-edit').count()).resolves.toBe(0);
     });
   });
 
-  test('with no schematics, adding one needs no Edit, and the new one opens for editing', async () => {
+  test('with no schematics, adding one is in the page’s Edit, and the new one is open for editing', async () => {
     await withKeep(SCREENS.desktop, '#/p/p_keep/e/el_chest', async (page) => {
       await page.waitForSelector(shown('muse-e-schematics'));
       await page.waitForSelector('#muse-e-sc-empty', { state: 'visible' });
-      await expect(page.locator('#muse-e-sc-edit').isVisible()).resolves.toBe(false);
+      // Reading, there is nothing to add with (M-601).
+      await expect(page.locator('#muse-e-sc-new').isVisible()).resolves.toBe(false);
+      await edit(page);
       await expect(page.locator('#muse-e-sc-new').isVisible()).resolves.toBe(true);
       await page.fill('#muse-e-sc-new-name', 'Lid');
       await page.click('#muse-e-sc-photo-pick');
       await page.click('#muse-e-sc-photo-grid .muse-picker-tile[data-id="img_plan"]');
       await page.waitForSelector('#muse-sc-add-point:not(.hidden)');
-      await expect(page.locator('#muse-e-sc-edit').textContent()).resolves.toBe('Done');
+      await expect(page.locator('#muse-e-edit').textContent()).resolves.toBe('Done');
     });
   });
 
@@ -2433,6 +2542,7 @@ describe('schematics (M-202)', () => {
       const placed = (await schematic(page, 'sc_ground')).points[2];
       near(placed.x, 0.1);
       near(placed.y, 0.15);
+      await edit(page);
       await page.fill('#muse-sc-p-name', 'Well');
       await page.click('#muse-sc-p-save');
       await page.waitForFunction(() =>
@@ -2545,11 +2655,11 @@ describe('the calendar (M-301)', () => {
           return;
         }
         const { context, page, errors } = await open(options, {
-          hash: '#/p/p_cal',
+          hash: '#/p/p_cal/settings',
           extra: CAL_PROJECT,
         });
         try {
-          await page.waitForSelector('#muse-project:not(.hidden)');
+          await page.waitForSelector('#muse-settings:not(.hidden)');
           await fn(page);
           expect(errors).toEqual([]);
           const overflow = await page.evaluate(
@@ -2573,7 +2683,7 @@ describe('the calendar (M-301)', () => {
     await page.waitForSelector('#muse-element:not(.hidden)');
   };
   const pick = async (page, { year, era, month, day }) => {
-    await page.click('#muse-e-edit');
+    await edit(page);
     await label(page, 'Born: year').fill(String(year));
     await label(page, 'Born: era').selectOption(String(era));
     await label(page, 'Born: month').selectOption(String(month));
@@ -2594,6 +2704,7 @@ describe('the calendar (M-301)', () => {
       );
 
       // A blank start: three months, the second a festival day outside the week.
+      await edit(page);
       await page.click('#muse-cal-blank');
       await expect(page.locator('#muse-cal-year').innerText()).resolves.toMatch(/years only/);
       for (const [i, [name, days]] of [
@@ -2601,6 +2712,7 @@ describe('the calendar (M-301)', () => {
         ['Midwinter', 1],
         ['Alturiak', 30],
       ].entries()) {
+        await edit(page);
         await page.click('#muse-cal-month-add');
         await label(page, `Month ${i + 1}: name`).fill(name);
         await label(page, `Month ${i + 1}: days`).fill(String(days));
@@ -2609,11 +2721,13 @@ describe('the calendar (M-301)', () => {
         .locator('#muse-cal-months .muse-cal-row[data-month="2"] .muse-check input')
         .check();
       for (const w of ['Sul', 'Mol', 'Zor']) {
+        await edit(page);
         await page.click('#muse-cal-weekday-add');
         const rows = page.locator('#muse-cal-weekdays .muse-cal-row input');
         await rows.last().fill(w);
       }
       // Two eras: one counting backward to the second.
+      await edit(page);
       await page.click('#muse-cal-era-add');
       await label(page, 'Era 1: name').fill('Before the Founding');
       await label(page, 'Era 1: short name').fill('B.F.');
@@ -2623,6 +2737,7 @@ describe('the calendar (M-301)', () => {
         .first()
         .locator('.muse-check input')
         .check();
+      await edit(page);
       await page.click('#muse-cal-era-add');
       await label(page, 'Era 2: name').fill('Third Age');
       await label(page, 'Era 2: short name').fill('T.A.');
@@ -2636,6 +2751,7 @@ describe('the calendar (M-301)', () => {
       expect(offered).toEqual(
         expect.arrayContaining(['the 3rd of Alturiak, 1492 T.A.', '1492-03-03'])
       );
+      await edit(page);
       await page.click('#muse-cal-save');
       await expect(page.locator('#muse-cal-done').innerText()).resolves.toBe('Calendar saved.');
       const cal = (await stored(page))['muse_projects/p_cal'].calendar;
@@ -2657,6 +2773,7 @@ describe('the calendar (M-301)', () => {
         'Shows as “1 Midwinter 200 B.F.”'
       );
       await page.click('#muse-e-save');
+      await done(page);
       await page.waitForSelector('#muse-e-read:not(.hidden)');
       await expect(fact(page)).resolves.toBe('1 Midwinter 200 B.F.');
       expect(await born(page)).toEqual({ year: -199, month: 2, day: 1 });
@@ -2667,6 +2784,7 @@ describe('the calendar (M-301)', () => {
       await label(page, 'Born: minute').fill('5');
       await page.locator('.muse-date-time .muse-check input').check();
       await page.click('#muse-e-save');
+      await done(page);
       await page.waitForSelector('#muse-e-read:not(.hidden)');
       await expect(fact(page)).resolves.toBe('c. 30 Alturiak 1492 T.A., 06:05');
       expect(await born(page)).toEqual({
@@ -2685,6 +2803,7 @@ describe('the calendar (M-301)', () => {
       });
       await page.waitForSelector('#muse-calendar:not(.hidden)');
       await expect(page.locator('#muse-cal-misfits').isHidden()).resolves.toBe(true);
+      await edit(page);
       await label(page, 'Month 3: days').fill('28');
       await page.click('#muse-cal-save');
       await page.waitForSelector('#muse-cal-misfits:not(.hidden)');
@@ -2695,11 +2814,12 @@ describe('the calendar (M-301)', () => {
       await page.waitForSelector('#muse-element:not(.hidden)');
       await expect(fact(page)).resolves.toMatch(/30 Alturiak 1492 T\.A\., 06:05 ⚠ Doesn’t fit/);
       // Saved unchanged, it is kept; the picker says what is wrong.
-      await page.click('#muse-e-edit');
+      await edit(page);
       await expect(page.locator('.muse-date-shown').innerText()).resolves.toBe(
         '⚠ Alturiak has 28 days, not 30.'
       );
       await page.click('#muse-e-save');
+      await done(page);
       await page.waitForSelector('#muse-e-read:not(.hidden)');
       expect((await born(page)).day).toBe(30);
       // Changed, it must fit.
@@ -2848,15 +2968,16 @@ describe('events, epochs and lanes (M-302)', () => {
     async (page) => {
       // The home has a tile for each new type.
       const tiles = await texts(page.locator('.muse-section-tile'));
-      expect(tiles.slice(-2)).toEqual(['Events 1', 'Epochs 1']);
+      expect(tiles.slice(-3)).toEqual(['Events 1', 'Epochs 1', 'Timeline']);
 
       // A new event, by its name; then its date, significance, lane and epoch.
       await go(page, '#/p/p_war/t/event', '#muse-type:not(.hidden)');
+      await edit(page);
       await page.click('#muse-t-new-open');
       await page.fill('#muse-t-new-name', 'Battle of the Ford');
       await page.click('#muse-t-new-btn');
       await page.waitForSelector('#muse-element:not(.hidden)');
-      await page.click('#muse-e-edit');
+      await edit(page);
       await aria(page, 'Date: year').fill('1195');
       await aria(page, 'Date: month').selectOption('3');
       await aria(page, 'Date: day').fill('4');
@@ -2869,6 +2990,7 @@ describe('events, epochs and lanes (M-302)', () => {
       ]);
       await page.selectOption('#muse-e-partof', 'el_war');
       await page.click('#muse-e-save');
+      await done(page);
       await page.waitForSelector('#muse-e-form.hidden', { state: 'attached' });
 
       const facts = await texts(page.locator('.muse-fact'));
@@ -2908,6 +3030,7 @@ describe('events, epochs and lanes (M-302)', () => {
 
       // A relationship from the character to the Ford, with a time.
       await go(page, '#/p/p_war/e/el_peter');
+      await edit(page);
       await page.click('#muse-r-add');
       await page.fill('#muse-r-other', 'Battle of');
       await page.click('#muse-r-form .muse-suggest-row');
@@ -2936,6 +3059,7 @@ describe('events, epochs and lanes (M-302)', () => {
       expect(rel[1].when).toEqual({ from: { year: 1195, month: 3 }, to: { year: 1196 } });
 
       // Edited: made open ("still going"), then cleared.
+      await edit(page);
       await page.click('.muse-rel .muse-btn:has-text("Edit")');
       await aria(page, 'Until: year').fill('');
       await page.check('#muse-r-going');
@@ -2956,7 +3080,7 @@ describe('events, epochs and lanes (M-302)', () => {
     'an epoch can’t be part of itself or of its own part; its end can be left open',
     async (page) => {
       await go(page, '#/p/p_war/e/el_war');
-      await page.click('#muse-e-edit');
+      await edit(page);
       // Not offered itself.
       await expect(texts(page.locator('#muse-e-partof option'))).resolves.toEqual([
         '— Not part of an epoch —',
@@ -2964,20 +3088,22 @@ describe('events, epochs and lanes (M-302)', () => {
       await page.click('#muse-e-cancel');
       // A sub-epoch of the war, made by name, whose parent can't then be it.
       await go(page, '#/p/p_war/t/epoch', '#muse-type:not(.hidden)');
+      await edit(page);
       await page.click('#muse-t-new-open');
       await page.fill('#muse-t-new-name', 'The Winter Campaign');
       await page.click('#muse-t-new-btn');
       await page.waitForSelector('#muse-element:not(.hidden)');
-      await page.click('#muse-e-edit');
+      await edit(page);
       await aria(page, 'Starts: year').fill('1200');
       await page.selectOption('#muse-e-partof', 'el_war');
       await page.click('#muse-e-save');
+      await done(page);
       await page.waitForSelector('#muse-e-form.hidden', { state: 'attached' });
       const facts = await texts(page.locator('.muse-fact'));
       expect(facts[0]).toMatch(/^When 1200 CE – ongoing/);
       // The war can no longer be part of the Winter Campaign.
       await go(page, '#/p/p_war/e/el_war');
-      await page.click('#muse-e-edit');
+      await edit(page);
       await expect(texts(page.locator('#muse-e-partof option'))).resolves.toEqual([
         '— Not part of an epoch —',
       ]);
@@ -2993,13 +3119,17 @@ describe('events, epochs and lanes (M-302)', () => {
   run(
     'lanes are made, linked, ordered and removed; a removed lane leaves its events in none',
     async (page) => {
+      await go(page, '#/p/p_war/settings', '#muse-settings:not(.hidden)');
       expect(await page.locator('#muse-l-list .muse-l-row').count()).toBe(2);
+      await edit(page);
       await page.fill('#muse-l-new-name', 'South front');
       await page.click('#muse-l-add');
       await aria(page, 'Move South front up').click();
+      await edit(page);
       await page.selectOption('#muse-l-list .muse-l-row:nth-child(2) .muse-l-element', 'el_war');
       // North front goes: the raid in it is left in none.
       await aria(page, 'Remove North front').click();
+      await edit(page);
       await page.click('#muse-l-save');
       await page.waitForFunction(() =>
         /Lanes saved; 1 event is in no lane now/.test(
@@ -3014,6 +3144,7 @@ describe('events, epochs and lanes (M-302)', () => {
       const line = (await doc(page, 'muse_projects/p_war/index/0')).entries.el_raid;
       expect(line.timeline[0].lane).toBeNull();
       // A lane with no name is refused.
+      await edit(page);
       await page.fill('#muse-l-new-name', '   ');
       await page.click('#muse-l-add');
       await expect(page.locator('#muse-l-error').innerText()).resolves.toMatch(/needs a name/);
@@ -3023,9 +3154,10 @@ describe('events, epochs and lanes (M-302)', () => {
   run('a lane linked to a character lists its events on his page', async (page) => {
     // Put the raid in Peter's lane; his page lists it, "in Peter’s own".
     await go(page, '#/p/p_war/e/el_raid');
-    await page.click('#muse-e-edit');
+    await edit(page);
     await page.selectOption('#muse-e-lane', 'lpeter');
     await page.click('#muse-e-save');
+    await done(page);
     await page.waitForSelector('#muse-e-form.hidden', { state: 'attached' });
     await go(page, '#/p/p_war/e/el_peter');
     expect(await texts(page.locator('#muse-ev-list .muse-el-row'))).toEqual([
@@ -3036,6 +3168,8 @@ describe('events, epochs and lanes (M-302)', () => {
   run(
     'a date field marked on the timeline, and one that ends it, make a life one bar; the characters follow',
     async (page) => {
+      await go(page, '#/p/p_war/settings', '#muse-settings:not(.hidden)');
+      await edit(page);
       await page.click('[data-type="character"].muse-tab');
       await page.fill('#muse-f-new-label', 'Died');
       await page.selectOption('#muse-f-new-kind', 'date');
@@ -3047,6 +3181,7 @@ describe('events, epochs and lanes (M-302)', () => {
       await aria(page, 'Died: the field it ends').selectOption({ label: 'Ends Born' });
       // Born, ended by another, can't itself end one.
       await expect(aria(page, 'Born: the field it ends').isDisabled()).resolves.toBe(true);
+      await edit(page);
       await page.click('#muse-f-save');
       await page.waitForFunction(() =>
         /timeline is up to date/.test(document.getElementById('muse-f-done').textContent)
@@ -3062,9 +3197,10 @@ describe('events, epochs and lanes (M-302)', () => {
       expect((await doc(page, 'muse_projects/p_war/elements/el_peter')).timeline).toEqual(line);
       // Giving him a death makes one bar, written in the same save.
       await go(page, '#/p/p_war/e/el_peter');
-      await page.click('#muse-e-edit');
+      await edit(page);
       await aria(page, 'Died: year').fill('1210');
       await page.click('#muse-e-save');
+      await done(page);
       await page.waitForSelector('#muse-e-form.hidden', { state: 'attached' });
       const bar = (await doc(page, 'muse_projects/p_war/index/0')).entries.el_peter.timeline;
       expect(bar).toEqual([
@@ -3139,9 +3275,10 @@ describe('around the edges', () => {
   run(
     'deleting a project deletes its elements and index',
     SCREENS.desktop,
-    { hash: '#/p/p_isle' },
+    { hash: '#/p/p_isle/settings' },
     async (page) => {
-      await page.waitForSelector('#muse-project:not(.hidden)');
+      await page.waitForSelector('#muse-settings:not(.hidden)');
+      await edit(page);
       await page.click('#muse-p-delete');
       await page.click('#muse-p-delete-yes');
       await page.waitForSelector('#muse-home:not(.hidden)');
@@ -3175,6 +3312,7 @@ describe('around the edges', () => {
       await expect(page.locator('.muse-suggest-row:not(.muse-suggest-more)').count()).resolves.toBe(
         1
       );
+      await edit(page);
       await page.click('#muse-r-add');
       const overflow = await page.evaluate(
         () => document.documentElement.scrollWidth - document.documentElement.clientWidth
@@ -3185,6 +3323,7 @@ describe('around the edges', () => {
 
   run('a phone reads and adds photos', PHONE, { hash: '#/p/p_court/e/el_peter' }, async (page) => {
     await page.waitForSelector('#muse-element:not(.hidden)');
+    await edit(page);
     await page.setInputFiles('#muse-e-photo-file', {
       name: 'peter.png',
       mimeType: 'image/png',
@@ -3211,6 +3350,7 @@ describe('around the edges', () => {
             Promise.reject(new Error('You do not have access to the Image Studio.')),
         });
       });
+      await edit(page);
       await page.setInputFiles('#muse-e-photo-file', {
         name: 'peter.png',
         mimeType: 'image/png',

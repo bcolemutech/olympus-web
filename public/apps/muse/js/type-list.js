@@ -153,6 +153,12 @@
         openForm(false);
       });
       Muse.$('muse-t-new-form').addEventListener('submit', submit);
+      // New shows while the page's Edit is on (M-601); Done closes its form.
+      Muse.editing.when('type', function (on) {
+        if (on) return;
+        Muse.$('muse-t-new-form').reset();
+        openForm(false);
+      });
     },
 
     // Opens a project's list of a type; false when either isn't there.
@@ -167,9 +173,7 @@
         var t = Muse.TYPE[type];
         Muse.$('muse-t-title').textContent = t.name;
         Muse.$('muse-t-new-open').textContent = 'New ' + t.one.toLowerCase();
-        var back = Muse.$('muse-t-back');
-        back.href = projectHash();
-        back.textContent = '← ' + state.project.title;
+        Muse.trail.set('muse-t-trail', [{ text: t.name }]);
         document.title = t.name + ' — ' + state.project.title;
         Muse.$('muse-t-new-form').reset();
         openForm(false);

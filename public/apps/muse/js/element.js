@@ -14,6 +14,12 @@
   // paths, each step a link, and its form picks them by classification, at
   // any level (CL2). A location's or object's schematics, and where an element
   // is marked on one, are drawn by ./schematic-page.js (M-202).
+  //
+  // It opens for reading (M-601; QM9–QM13). The page's Edit opens the form
+  // in place of the reading, and shows the photos' and schematics' tools,
+  // the relationships' Add, Edit and Remove, versions, and Retire or Bring it
+  // back. The form saves on its own and stays open; "Undo changes" puts it
+  // back as saved; Done closes it.
 
   var Muse = window.Muse;
   var state = Muse.state;
@@ -21,7 +27,6 @@
   var C = Muse.classes;
   var versionBox = null;
   var picked = null; // the classes the open form would save
-  var editNext = null; // an element whose page opens with its form open (M-303)
 
   function element() {
     return state.element;
@@ -131,9 +136,10 @@
     var e = element();
     var t = Muse.TYPE[e.type];
     document.title = e.name + ' — ' + state.project.title;
-    var back = Muse.$('muse-e-back');
-    back.href = projectHash() + '/t/' + e.type;
-    back.textContent = '← ' + t.name;
+    Muse.trail.set('muse-e-trail', [
+      { text: t.name, hash: projectHash() + '/t/' + e.type },
+      { text: e.name },
+    ]);
     Muse.$('muse-e-type').textContent = t.one;
     Muse.$('muse-e-name').textContent = e.name;
     Muse.say(
@@ -343,6 +349,7 @@
           off.setAttribute('aria-label', 'Take off ' + C.pathText(state.tree, c, true));
           off.addEventListener('click', function () {
             picked = C.classify(state.tree, picked, [], [c]);
+            Muse.editing.touch(Muse.$('muse-e-form'));
             drawPicker();
           });
           chip.appendChild(off);
@@ -388,6 +395,7 @@
           picked = picked.filter(function (x) {
             return x !== c;
           });
+          Muse.editing.touch(Muse.$('muse-e-form'));
           drawPicker();
         });
         chip.appendChild(off);
@@ -567,17 +575,16 @@
     return input;
   }
 
+  // Opens the form, as the element is saved, in place of its reading; or
+  // closes it.
   function edit(open) {
-    Muse.show(Muse.$('muse-e-form'), open);
+    var form = Muse.$('muse-e-form');
+    Muse.show(form, open);
     Muse.show(Muse.$('muse-e-read'), !open);
-    Muse.show(Muse.$('muse-e-edit'), !open);
     Muse.say(Muse.$('muse-e-form-error'), '');
-    if (open) {
-      buildForm();
-      Muse.$('muse-e-name-input').focus();
-    } else {
-      Muse.$('muse-e-form-body').textContent = '';
-    }
+    Muse.editing.clean(form);
+    if (open) buildForm();
+    else Muse.$('muse-e-form-body').textContent = '';
   }
 
   function reload() {
@@ -606,7 +613,7 @@
       .update(state.project.id, element(), input)
       .then(reload)
       .then(function () {
-        edit(false);
+        edit(Muse.editing.on());
       })
       .catch(function (err) {
         Muse.say(Muse.$('muse-e-form-error'), 'It couldn’t be saved: ' + err.message);
@@ -634,17 +641,10 @@
   }
 
   Muse.element = {
-    // The next time this element's page opens, it opens for editing.
-    editOnOpen: function (id) {
-      editNext = id || null;
-    },
-
     init: function () {
-      Muse.$('muse-e-edit').addEventListener('click', function () {
-        edit(true);
-      });
+      // "Undo changes": the form as the element is saved.
       Muse.$('muse-e-cancel').addEventListener('click', function () {
-        edit(false);
+        edit(true);
       });
       Muse.$('muse-e-form').addEventListener('submit', save);
       Muse.$('muse-e-retire').addEventListener('click', function () {
@@ -662,6 +662,18 @@
       });
       versionBox = Muse.versionForm.mount(Muse.$('muse-e-versions-box'), function () {
         return { projectId: state.project.id, collection: 'elements', id: element().id };
+      });
+
+      // The page's Edit (M-601): every part's controls, in place.
+      Muse.editing.when('element', function (on) {
+        if (!element()) return;
+        edit(on);
+        Muse.gallery.show();
+        Muse.schematicPage.setEditing(on);
+        if (on) return;
+        Muse.relationships.stopEditing();
+        confirmRetire(false);
+        versionBox.reset();
       });
     },
 
@@ -684,9 +696,6 @@
           versionBox.reset();
           draw();
           Muse.gallery.show();
-          // Opened from the timeline's card by "Edit it" (M-303, D15).
-          if (editNext === e.id && !e.retired) edit(true);
-          editNext = null;
           // Its relationships, and the elements that link to it.
           // Its schematics and where it is marked (M-202).
           return Promise.all([

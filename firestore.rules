@@ -13,6 +13,15 @@ service cloud.firestore {
           && request.auth.token.admin == true;
     }
 
+    // An app-level role from the `roles` claim (P-101), such as
+    // hasRole('palaestra', 'admin'). It says nothing about app access: pair it
+    // with hasApp.
+    function hasRole(appId, role) {
+      return request.auth != null
+          && request.auth.token.roles is map
+          && request.auth.token.roles.get(appId, null) == role;
+    }
+
     // ── The Symposium ──────────────────────────────────────
 
     match /symposium_ingredients/{ingredientId} {
@@ -856,6 +865,77 @@ service cloud.firestore {
       // Its other subcollections get their rules, with their shapes, in the
       // stories that add them (M-300 onwards). Until then the default deny
       // below covers them.
+    }
+
+    // ── The Palaestra ──────────────────────────────────────
+    // Handicapped pool leagues (planning/the-palaestra-design.md; P-102 /
+    // #957). Everything here is read only: every write is a callable's, through
+    // the Admin SDK (§9), so no rule allows one. Reads (D1): any `palaestra`
+    // user reads players; a league, its standings and pairings, its matches and
+    // its tournaments are read by its members (`memberUids`), its admins
+    // (`admins`) and app admins; the audit log by app admins and, for its own
+    // entries (`leagueId`), a league's admins. The `palaestra` claim opens the
+    // app, and the `palaestra` role of `admin` makes an app admin (PL6), so
+    // each read pairs the role with the claim.
+
+    function palaestraAdmin() {
+      return hasApp('palaestra') && hasRole('palaestra', 'admin');
+    }
+
+    function palaestraLeague(leagueId) {
+      return get(/databases/$(database)/documents/palaestra_leagues/$(leagueId)).data;
+    }
+
+    // Whether the user reads a league, given its data.
+    function palaestraReadsLeague(league) {
+      return palaestraAdmin()
+          || (hasApp('palaestra')
+              && (request.auth.uid in league.memberUids || request.auth.uid in league.admins));
+    }
+
+    match /palaestra_players/{playerId} {
+      allow read: if hasApp('palaestra');
+      allow write: if false;
+
+      // A player's rating after each match (§10).
+      match /history/{matchId} {
+        allow read: if hasApp('palaestra');
+        allow write: if false;
+      }
+    }
+
+    match /palaestra_leagues/{leagueId} {
+      allow read: if palaestraReadsLeague(resource.data);
+      allow write: if false;
+
+      match /standings/{playerId} {
+        allow read: if palaestraReadsLeague(palaestraLeague(leagueId));
+        allow write: if false;
+      }
+
+      match /pairings/{pairingId} {
+        allow read: if palaestraReadsLeague(palaestraLeague(leagueId));
+        allow write: if false;
+      }
+    }
+
+    match /palaestra_matches/{matchId} {
+      allow read: if palaestraReadsLeague(palaestraLeague(resource.data.leagueId));
+      allow write: if false;
+    }
+
+    match /palaestra_tournaments/{tournamentId} {
+      allow read: if palaestraReadsLeague(palaestraLeague(resource.data.leagueId));
+      allow write: if false;
+    }
+
+    // An entry names its league (`leagueId`, null for one outside any league).
+    match /palaestra_audit/{entryId} {
+      allow read: if palaestraAdmin()
+          || (hasApp('palaestra')
+              && resource.data.leagueId != null
+              && request.auth.uid in palaestraLeague(resource.data.leagueId).admins);
+      allow write: if false;
     }
 
     // ── App registry ──────────────────────────────────────
