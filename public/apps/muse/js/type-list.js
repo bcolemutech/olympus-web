@@ -173,9 +173,7 @@
         var t = Muse.TYPE[type];
         Muse.$('muse-t-title').textContent = t.name;
         Muse.$('muse-t-new-open').textContent = 'New ' + t.one.toLowerCase();
-        var back = Muse.$('muse-t-back');
-        back.href = projectHash();
-        back.textContent = '← ' + state.project.title;
+        Muse.trail.set('muse-t-trail', [{ text: t.name }]);
         document.title = t.name + ' — ' + state.project.title;
         Muse.$('muse-t-new-form').reset();
         openForm(false);

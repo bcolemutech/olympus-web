@@ -605,9 +605,7 @@
     show: function (projectId) {
       return Muse.project.load(projectId).then(function (found) {
         if (!found) return false;
-        var back = Muse.$('muse-cal-back');
-        back.href = projectHash();
-        back.textContent = '← ' + state.project.title;
+        Muse.trail.set('muse-cal-trail', [{ text: 'Calendar' }]);
         document.title = 'Calendar — ' + state.project.title;
         Muse.say(Muse.$('muse-cal-error'), '');
         drawNote();

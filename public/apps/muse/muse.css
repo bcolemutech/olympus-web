@@ -349,6 +349,71 @@
   gap: 0.75rem;
 }
 
+/* Two to a row on a phone (M-602; QM2) */
+@media (max-width: 600px) {
+  .muse-sections {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+/* ── The home's stats (M-602; QM4) ── */
+.muse-stats {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+  gap: 0.75rem 1.25rem;
+  margin: 0;
+}
+
+.muse-stat {
+  min-width: 0;
+}
+
+.muse-stat-label {
+  color: #90a4ae;
+  font-size: 0.8rem;
+  letter-spacing: 0.04em;
+}
+
+.muse-stat-value {
+  margin: 0.15rem 0 0;
+  color: #e0e0e0;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+/* ── The trail above every page below a project (M-602; QM5) ── */
+.muse-trail {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0.25rem 0.5rem;
+  margin-bottom: 1rem;
+  font-size: 0.9rem;
+}
+
+.muse-trail-step {
+  color: var(--muse-accent-strong);
+  text-decoration: none;
+}
+
+.muse-trail-step:hover {
+  text-decoration: underline;
+}
+
+.muse-trail-step:focus-visible {
+  outline: 2px solid var(--muse-accent-strong);
+  outline-offset: 2px;
+}
+
+.muse-trail-sep {
+  color: #78909c;
+}
+
+.muse-trail-here {
+  color: #b0bec5;
+  overflow-wrap: anywhere;
+}
+
 .muse-section-tile {
   display: flex;
   align-items: baseline;

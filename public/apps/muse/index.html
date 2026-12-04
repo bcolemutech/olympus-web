@@ -120,6 +120,7 @@
             >
               Edit
             </button>
+            <a class="muse-btn muse-btn-quiet" id="muse-p-settings-open" href="#/">Settings</a>
           </div>
         </header>
 
@@ -186,14 +187,32 @@
           </form>
         </section>
 
-        <section class="muse-card">
-          <div class="muse-bar">
-            <h2 class="muse-heading">Sections</h2>
-            <!-- The timeline (M-303; TV1) -->
-            <a class="muse-btn muse-btn-quiet" id="muse-p-timeline-open" href="#/">Timeline</a>
-          </div>
-          <div class="muse-sections" id="muse-p-sections"></div>
+        <!-- Stats (M-602; QM4): worked out from the index and the project -->
+        <section class="muse-card" id="muse-p-stats-card" aria-labelledby="muse-p-stats-heading">
+          <h2 class="muse-heading" id="muse-p-stats-heading">At a glance</h2>
+          <dl class="muse-stats" id="muse-p-stats"></dl>
         </section>
+
+        <!-- The groups: a tile each, the Timeline among them (M-602; QM2) -->
+        <nav class="muse-sections" id="muse-p-sections" aria-label="The groups"></nav>
+      </section>
+
+      <!-- ── The project's settings (M-602; QM1, QM3) ── -->
+      <section class="hidden" id="muse-settings">
+        <nav class="muse-trail" id="muse-set-trail" aria-label="Where you are"></nav>
+        <p class="muse-error hidden" id="muse-set-error" role="alert"></p>
+        <div class="muse-bar">
+          <h1 class="muse-t-title">Settings</h1>
+          <!-- One Edit for the page (M-601; QM9–QM13) -->
+          <button
+            type="button"
+            class="muse-btn muse-btn-quiet muse-edit-toggle"
+            id="muse-set-edit"
+            aria-pressed="false"
+          >
+            Edit
+          </button>
+        </div>
 
         <!-- Classifications (M-201; CL1–CL9): trees of classes per type -->
         <section class="muse-card" id="muse-p-classes" aria-labelledby="muse-cf-heading">
@@ -281,7 +300,7 @@
         </section>
 
         <section class="muse-card muse-settings" id="muse-p-settings">
-          <h2 class="muse-heading">Settings</h2>
+          <h2 class="muse-heading">The project</h2>
 
           <!-- The project's own fields per element type (EL2; M-102) -->
           <div class="muse-fields muse-edit-only" id="muse-f" data-muse-quiet>
@@ -373,7 +392,7 @@
 
       <!-- ── A list of one type's elements (M-102) ── -->
       <section class="hidden" id="muse-type">
-        <a class="muse-back" id="muse-t-back" href="#/">&larr; Project</a>
+        <nav class="muse-trail" id="muse-t-trail" aria-label="Where you are"></nav>
         <div class="muse-bar">
           <h1 class="muse-t-title" id="muse-t-title"></h1>
           <div class="muse-bar-actions">
@@ -411,7 +430,7 @@
 
       <!-- ── An element's page (M-102) ── -->
       <section class="hidden" id="muse-element">
-        <a class="muse-back" id="muse-e-back" href="#/">&larr; Back</a>
+        <nav class="muse-trail" id="muse-e-trail" aria-label="Where you are"></nav>
         <p class="muse-error hidden" id="muse-e-error" role="alert"></p>
 
         <div class="muse-retired hidden" id="muse-e-retired" role="status">
@@ -636,7 +655,7 @@
 
       <!-- ── A class's page (M-201; CL6) ── -->
       <section class="hidden" id="muse-class">
-        <a class="muse-back" id="muse-c-back" href="#/">&larr; Project</a>
+        <nav class="muse-trail" id="muse-c-trail" aria-label="Where you are"></nav>
         <p class="muse-error hidden" id="muse-c-error" role="alert"></p>
 
         <header class="muse-e-head">
@@ -776,7 +795,7 @@
 
       <!-- ── Every element whose text holds some words (M-106) ── -->
       <section class="hidden" id="muse-text">
-        <a class="muse-back" id="muse-s-back" href="#/">&larr; Project</a>
+        <nav class="muse-trail" id="muse-s-trail" aria-label="Where you are"></nav>
         <h1 class="muse-t-title" id="muse-s-title"></h1>
         <form class="muse-s-form" id="muse-s-form" role="search" novalidate>
           <label class="muse-sr" for="muse-s-box">Search all text</label>
@@ -797,7 +816,7 @@
 
       <!-- ── The project's calendar (M-301; TL1, CA1–CA9) ── -->
       <section class="hidden" id="muse-calendar">
-        <a class="muse-back" id="muse-cal-back" href="#/">&larr; Project</a>
+        <nav class="muse-trail" id="muse-cal-trail" aria-label="Where you are"></nav>
         <div class="muse-bar">
           <h1 class="muse-t-title">Calendar</h1>
           <!-- One Edit for the page (M-601; QM9–QM13) -->
@@ -938,7 +957,7 @@
 
       <!-- ── The project's timeline (M-303; TV1–TV5, D14, D15) ── -->
       <section class="hidden" id="muse-timeline">
-        <a class="muse-back" id="muse-tl-back" href="#/">&larr; Project</a>
+        <nav class="muse-trail" id="muse-tl-trail" aria-label="Where you are"></nav>
         <div class="muse-bar">
           <h1 class="muse-t-title">Timeline</h1>
           <!-- One Edit for the page (M-601; QM9–QM13): tap-to-add (TV4) -->
@@ -1095,8 +1114,10 @@
     <script src="/apps/muse/js/suggest.js"></script>
     <script src="/apps/muse/js/search.js"></script>
     <script src="/apps/muse/js/text-search.js"></script>
+    <script src="/apps/muse/js/trail.js"></script>
     <script src="/apps/muse/js/home.js"></script>
     <script src="/apps/muse/js/project.js"></script>
+    <script src="/apps/muse/js/settings.js"></script>
     <script src="/apps/muse/js/field-editor.js"></script>
     <script src="/apps/muse/js/lanes.js"></script>
     <script src="/apps/muse/js/date-picker.js"></script>

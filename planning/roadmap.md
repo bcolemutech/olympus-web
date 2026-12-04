@@ -171,14 +171,14 @@ The other gaps, each designed when next: the **dungeon epic** is now L-980 (abov
 
 A world bible and manuscript app of its own, in the spirit of Campfire, from idea #873. No AI is built in: Claude works on projects over its own MCP connector. Design: [`the-muse.md`](./the-muse.md). Its order puts manuscripts last; no bridge to Loom worlds is built, since Claude reads a project over MCP when building a world.
 
-| Epic                                            | State                                                         |
-| ----------------------------------------------- | ------------------------------------------------------------- |
-| **M-100 Projects and elements** (#888)          | ✅ Shipped 2026-11-23                                         |
-| **M-200 Classifications and schematics** (#895) | ✅ Shipped 2026-11-25                                         |
-| **M-300 The timeline** (#896)                   | ✅ Shipped 2026-12-03                                         |
-| **M-600 A quieter Muse** (#971)                 | 🚧 Next: decided 2026-12-04; M-601 to M-604 filed (#972–#975) |
-| **M-400 Versions and export** (#897)            | 📋 Planned; stories filed when next                           |
-| **M-500 Manuscripts** (#898)                    | 📋 Planned; stories filed when next                           |
+| Epic                                            | State                                                                                |
+| ----------------------------------------------- | ------------------------------------------------------------------------------------ |
+| **M-100 Projects and elements** (#888)          | ✅ Shipped 2026-11-23                                                                |
+| **M-200 Classifications and schematics** (#895) | ✅ Shipped 2026-11-25                                                                |
+| **M-300 The timeline** (#896)                   | ✅ Shipped 2026-12-03                                                                |
+| **M-600 A quieter Muse** (#971)                 | 🚧 Next: decided 2026-12-04; M-601 to M-604 filed (#972–#975); M-601 and M-602 built |
+| **M-400 Versions and export** (#897)            | 📋 Planned; stories filed when next                                                  |
+| **M-500 Manuscripts** (#898)                    | 📋 Planned; stories filed when next                                                  |
 
 ### The Palaestra (drafted 2026-12-02)
 

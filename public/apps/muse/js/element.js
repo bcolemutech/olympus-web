@@ -136,9 +136,10 @@
     var e = element();
     var t = Muse.TYPE[e.type];
     document.title = e.name + ' — ' + state.project.title;
-    var back = Muse.$('muse-e-back');
-    back.href = projectHash() + '/t/' + e.type;
-    back.textContent = '← ' + t.name;
+    Muse.trail.set('muse-e-trail', [
+      { text: t.name, hash: projectHash() + '/t/' + e.type },
+      { text: e.name },
+    ]);
     Muse.$('muse-e-type').textContent = t.one;
     Muse.$('muse-e-name').textContent = e.name;
     Muse.say(

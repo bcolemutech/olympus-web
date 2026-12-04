@@ -98,9 +98,7 @@
     show: function (projectId, query) {
       return Muse.project.load(projectId).then(function (found) {
         if (!found) return false;
-        var back = Muse.$('muse-s-back');
-        back.href = projectHash();
-        back.textContent = '← ' + state.project.title;
+        Muse.trail.set('muse-s-trail', [{ text: 'Search' }]);
         Muse.$('muse-s-title').textContent = '“' + query + '”';
         Muse.$('muse-s-box').value = query;
         document.title = 'Search — ' + state.project.title;

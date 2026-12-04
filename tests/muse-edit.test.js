@@ -3,8 +3,7 @@
 /**
  * One Edit button on every page (planning/the-muse.md §3 QM9–QM14; M-601 /
  * #972), in headless Chrome on the real page with Firebase stubbed, on every
- * page QM13 names: your projects, a project (with its settings, until M-602
- * moves them), a group's list, an element, a location's schematic, a class,
+ * page QM13 names: your projects, a project, its settings, a group's list, an element, a location's schematic, a class,
  * the calendar and the timeline.
  *
  * On each, at a desktop and a phone's size:
@@ -261,8 +260,7 @@ const tabbed = async (page, presses = 80) => {
       if (!document.getElementById('app-main').contains(n)) return null;
       if (n.tagName === 'A') return null;
       return (
-        n.id ||
-        `${n.tagName.toLowerCase()}.${n.classList[0] || ''}:${(n.textContent || '').trim()}`
+        n.id || `${n.tagName.toLowerCase()}.${n.classList[0] || ''}:${(n.textContent || '').trim()}`
       );
     });
     if (at) seen.push(at);
@@ -274,7 +272,7 @@ const tabbed = async (page, presses = 80) => {
 // the photos shown large, the schematic's tabs, pins, rows, zoom and full
 // screen, the timeline's canvas, lanes shown, filters, zoom and card.
 const READING = [
-  /^muse-(home|p|t|e|c|cal|tl)-edit$/,
+  /^muse-(home|p|set|t|e|c|cal|tl)-edit$/,
   /^button\.muse-photo-frame:/,
   /^button\.muse-sc-tab:/,
   /^button\.muse-sc-pin:/,
@@ -303,9 +301,9 @@ const PAGES = [
     editOnly: ['#muse-new-open'],
   },
   {
-    name: 'a project, with its settings',
+    name: 'a project',
     hash: '#/p/p_all',
-    ready: '#muse-project:not(.hidden) #muse-cf-list .muse-cf',
+    ready: '#muse-project:not(.hidden) .muse-section-tile',
     editOnly: [
       '#muse-p-head-title',
       '#muse-p-head-short',
@@ -318,6 +316,13 @@ const PAGES = [
       '#muse-p-summary-show',
       '#muse-p-summary-save',
       '#muse-p-summary-cancel',
+    ],
+  },
+  {
+    name: 'its settings',
+    hash: '#/p/p_all/settings',
+    ready: '#muse-settings:not(.hidden) #muse-cf-list .muse-cf',
+    editOnly: [
       '#muse-cf-new-open',
       '.muse-cf-add',
       '.muse-cf-rename',
@@ -483,41 +488,44 @@ describe('every page opens read-only, and its one Edit shows every change contro
 });
 
 describe('editing a page', () => {
-  each('the forms open in place, save on their own and stay open; Done closes them', async (page) => {
-    await go(page, '#/p/p_all', '#muse-project:not(.hidden)');
-    await expect(page.locator('#muse-p-summary-form').isVisible()).resolves.toBe(false);
-    await toggle(page).click();
-    // In place of the summary as read, its form, holding what is saved.
-    await expect(page.locator('#muse-p-summary-read').isVisible()).resolves.toBe(false);
-    await expect(page.locator('#muse-p-summary-text').inputValue()).resolves.toBe(
-      'The *river* runs between them.'
-    );
-    await page.fill('#muse-p-summary-text', 'The *river* is the border.');
-    await page.click('#muse-p-summary-save');
-    await page.waitForFunction(() => !window.Muse.editing.anyUnsaved());
-    // Saved, still editing; the other forms untouched.
-    expect(await editing(page)).toBe(true);
-    await expect(page.locator('#muse-p-summary-form').isVisible()).resolves.toBe(true);
-    await expect(
-      page.evaluate(() => window.__store.get('muse_projects/p_all').summary)
-    ).resolves.toBe('The *river* is the border.');
-    // "Undo changes" puts a form back as it is saved.
-    await page.fill('#muse-p-head-short', 'Not this');
-    await page.click('#muse-p-head-cancel');
-    await expect(page.locator('#muse-p-head-short').inputValue()).resolves.toBe(
-      'Two kingdoms and a river'
-    );
-    // Nothing is unsaved now, so Done asks nothing.
-    let asked = false;
-    page.once('dialog', (d) => {
-      asked = true;
-      return d.dismiss();
-    });
-    await toggle(page).click();
-    expect(asked).toBe(false);
-    await expect(page.locator('#muse-p-summary em').innerText()).resolves.toBe('river');
-    await expect(page.locator('#muse-p-summary').innerText()).resolves.toMatch(/the border/);
-  });
+  each(
+    'the forms open in place, save on their own and stay open; Done closes them',
+    async (page) => {
+      await go(page, '#/p/p_all', '#muse-project:not(.hidden)');
+      await expect(page.locator('#muse-p-summary-form').isVisible()).resolves.toBe(false);
+      await toggle(page).click();
+      // In place of the summary as read, its form, holding what is saved.
+      await expect(page.locator('#muse-p-summary-read').isVisible()).resolves.toBe(false);
+      await expect(page.locator('#muse-p-summary-text').inputValue()).resolves.toBe(
+        'The *river* runs between them.'
+      );
+      await page.fill('#muse-p-summary-text', 'The *river* is the border.');
+      await page.click('#muse-p-summary-save');
+      await page.waitForFunction(() => !window.Muse.editing.anyUnsaved());
+      // Saved, still editing; the other forms untouched.
+      expect(await editing(page)).toBe(true);
+      await expect(page.locator('#muse-p-summary-form').isVisible()).resolves.toBe(true);
+      await expect(
+        page.evaluate(() => window.__store.get('muse_projects/p_all').summary)
+      ).resolves.toBe('The *river* is the border.');
+      // "Undo changes" puts a form back as it is saved.
+      await page.fill('#muse-p-head-short', 'Not this');
+      await page.click('#muse-p-head-cancel');
+      await expect(page.locator('#muse-p-head-short').inputValue()).resolves.toBe(
+        'Two kingdoms and a river'
+      );
+      // Nothing is unsaved now, so Done asks nothing.
+      let asked = false;
+      page.once('dialog', (d) => {
+        asked = true;
+        return d.dismiss();
+      });
+      await toggle(page).click();
+      expect(asked).toBe(false);
+      await expect(page.locator('#muse-p-summary em').innerText()).resolves.toBe('river');
+      await expect(page.locator('#muse-p-summary').innerText()).resolves.toMatch(/the border/);
+    }
+  );
 
   each('an unsaved part warns on Done; staying keeps it, leaving drops it', async (page) => {
     await go(page, '#/p/p_all/e/el_peter', '#muse-element:not(.hidden)');
@@ -554,7 +562,7 @@ describe('editing a page', () => {
     await page.fill('#muse-c-text', 'Long, and sharp.');
     // A link away: stay, and the address is put back.
     page.once('dialog', (d) => d.dismiss());
-    await page.click('#muse-c-back');
+    await page.click('#muse-c-trail a:first-child');
     await page.waitForTimeout(150);
     await expect(page.evaluate(() => window.location.hash)).resolves.toBe('#/p/p_all/c/cl_sword');
     await expect(page.locator('#muse-class').isVisible()).resolves.toBe(true);
@@ -562,7 +570,7 @@ describe('editing a page', () => {
     expect(await editing(page)).toBe(true);
     // Again, and leave: the project opens read-only, the class unchanged.
     page.once('dialog', (d) => d.accept());
-    await page.click('#muse-c-back');
+    await page.click('#muse-c-trail a:first-child');
     await page.waitForSelector('#muse-project:not(.hidden)');
     expect(await editing(page)).toBe(false);
     await expect(
@@ -571,7 +579,7 @@ describe('editing a page', () => {
   });
 
   each('a draft with a Save of its own warns too: lanes and the calendar', async (page) => {
-    await go(page, '#/p/p_all', '#muse-project:not(.hidden)');
+    await go(page, '#/p/p_all/settings', '#muse-settings:not(.hidden)');
     await toggle(page).click();
     await page.fill('#muse-l-new-name', 'South front');
     await page.click('#muse-l-add');

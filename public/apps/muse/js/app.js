@@ -4,6 +4,7 @@
   // The Muse's start and its routes (M-101 / #889; M-102 / #890):
   //   #/                  the home page: your projects
   //   #/p/<id>            a project's home
+  //   #/p/<id>/settings   its settings (M-602)
   //   #/p/<id>/t/<type>   a list of one type's elements
   //   #/p/<id>/e/<el>     an element's page
   //   #/p/<id>/e/<el>/m/<schematic>[/<point>]  its page, open at a schematic (M-202)
@@ -19,6 +20,7 @@
   var VIEWS = [
     'home',
     'project',
+    'settings',
     'type',
     'element',
     'class',
@@ -66,6 +68,13 @@
           Muse.search.sync(!!ok);
           if (ok) Muse.timelinePage.opened(pick);
         });
+    }
+    var set = /^#\/p\/([^/]+)\/settings\/?$/.exec(hash);
+    if (set) {
+      return Muse.settingsPage.show(decodeURIComponent(set[1])).then(function (ok) {
+        view(ok ? 'settings' : 'missing', hash);
+        Muse.search.sync(!!ok);
+      });
     }
     var m = /^#\/p\/([^/]+)(?:\/(t|e|c|s)\/([^/]+)(?:\/m\/([^/]+)(?:\/([^/]+))?)?)?\/?$/.exec(hash);
     if (m) {
@@ -126,6 +135,7 @@
         Muse.editing.init();
         Muse.home.init();
         Muse.project.init();
+        Muse.settingsPage.init();
         Muse.fieldEditor.init();
         Muse.lanes.init();
         Muse.typeList.init();
