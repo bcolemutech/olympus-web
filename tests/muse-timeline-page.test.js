@@ -192,9 +192,7 @@ const WAR_PROJECT = {
       { id: 'lpeter', name: 'Peter’s own', element: 'el_peter' },
     ],
     fields: {
-      character: [
-        { key: 'born_ab', label: 'Born', kind: 'date', timeline: { significance: 4 } },
-      ],
+      character: [{ key: 'born_ab', label: 'Born', kind: 'date', timeline: { significance: 4 } }],
     },
   },
   ...Object.fromEntries(
@@ -322,7 +320,9 @@ describe('the timeline, on a desktop and an iPad (TV2)', () => {
         'el_war:',
       ]);
       // Every point drawn is 4 or 5; the epochs show always, the siege (3) thinner.
-      d.drawn.filter((h) => !h.bar).forEach((h) => expect(h.significance).toBeGreaterThanOrEqual(4));
+      d.drawn
+        .filter((h) => !h.bar)
+        .forEach((h) => expect(h.significance).toBeGreaterThanOrEqual(4));
       expect(at['el_war:'].thin).toBe(false);
       expect(at['el_siege:'].thin).toBe(true);
       // The siege, the war's part in its own lane, sits in the row under it.
@@ -429,70 +429,79 @@ describe('the timeline, on a desktop and an iPad (TV2)', () => {
     }
   );
 
-  run('with "Edit" on, a tap in a lane opens a new event at that date and in that lane', async (page) => {
-    let d = await frame(page);
-    // Zoomed in to months, so the tap names a month.
-    d = await zoomTo(page, { year: 1194, month: 7 }, 4);
-    await page.click('#muse-tl-edit');
-    await expect(page.locator('#muse-tl-edit').getAttribute('aria-pressed')).resolves.toBe('true');
-    await expect(page.locator('#muse-tl-edit-hint').isVisible()).resolves.toBe(true);
-    const spot = await inLane(page, 'lsouth', { year: 1194, month: 7, day: 15 });
-    await page.mouse.click(spot.x, spot.y);
-    await page.waitForSelector('#muse-tl-new-form:not(.hidden)');
-    await expect(page.locator('#muse-tl-new-lane').inputValue()).resolves.toBe('lsouth');
-    await expect(page.locator('[aria-label="Date: year"]').inputValue()).resolves.toBe('1194');
-    await expect(page.locator('[aria-label="Date: month"]').inputValue()).resolves.toBe('7');
-    // A name is needed.
-    await page.click('#muse-tl-new-btn');
-    await expect(page.locator('#muse-tl-new-error').innerText()).resolves.toMatch(/name/i);
-    await page.fill('#muse-tl-new-name', 'The Burning of Sallow');
-    await page.selectOption('#muse-tl-new-significance', '3');
-    d = await page.evaluate(() => window.Muse.timelinePage.debug());
-    await page.click('#muse-tl-new-btn');
-    await page.waitForSelector('#muse-tl-new-form.hidden', { state: 'attached' });
-    // Made, as an event in that lane at that date, and picked.
-    const made = await page.evaluate(() =>
-      [...window.__store.entries()].find(([, v]) => v.name === 'The Burning of Sallow')
-    );
-    expect(made[1]).toMatchObject({
-      type: 'event',
-      when: { year: 1194, month: 7 },
-      significance: 3,
-      lane: 'lsouth',
-    });
-    await page.waitForSelector('#muse-tl-card:not(.hidden)');
-    await expect(page.locator('#muse-tl-card-name').innerText()).resolves.toBe(
-      'The Burning of Sallow'
-    );
-    d = await frame(page, d.stats.frames);
-    const id = made[0].split('/').pop();
-    expect(drawn(d)[id + ':']).toMatchObject({ lane: 'lsouth' });
+  run(
+    'with "Edit" on, a tap in a lane opens a new event at that date and in that lane',
+    async (page) => {
+      let d = await frame(page);
+      // Zoomed in to months, so the tap names a month.
+      d = await zoomTo(page, { year: 1194, month: 7 }, 4);
+      await page.click('#muse-tl-edit');
+      await expect(page.locator('#muse-tl-edit').getAttribute('aria-pressed')).resolves.toBe(
+        'true'
+      );
+      await expect(page.locator('#muse-tl-edit-hint').isVisible()).resolves.toBe(true);
+      const spot = await inLane(page, 'lsouth', { year: 1194, month: 7, day: 15 });
+      await page.mouse.click(spot.x, spot.y);
+      await page.waitForSelector('#muse-tl-new-form:not(.hidden)');
+      await expect(page.locator('#muse-tl-new-lane').inputValue()).resolves.toBe('lsouth');
+      await expect(page.locator('[aria-label="Date: year"]').inputValue()).resolves.toBe('1194');
+      await expect(page.locator('[aria-label="Date: month"]').inputValue()).resolves.toBe('7');
+      // A name is needed.
+      await page.click('#muse-tl-new-btn');
+      await expect(page.locator('#muse-tl-new-error').innerText()).resolves.toMatch(/name/i);
+      await page.fill('#muse-tl-new-name', 'The Burning of Sallow');
+      await page.selectOption('#muse-tl-new-significance', '3');
+      d = await page.evaluate(() => window.Muse.timelinePage.debug());
+      await page.click('#muse-tl-new-btn');
+      await page.waitForSelector('#muse-tl-new-form.hidden', { state: 'attached' });
+      // Made, as an event in that lane at that date, and picked.
+      const made = await page.evaluate(() =>
+        [...window.__store.entries()].find(([, v]) => v.name === 'The Burning of Sallow')
+      );
+      expect(made[1]).toMatchObject({
+        type: 'event',
+        when: { year: 1194, month: 7 },
+        significance: 3,
+        lane: 'lsouth',
+      });
+      await page.waitForSelector('#muse-tl-card:not(.hidden)');
+      await expect(page.locator('#muse-tl-card-name').innerText()).resolves.toBe(
+        'The Burning of Sallow'
+      );
+      d = await frame(page, d.stats.frames);
+      const id = made[0].split('/').pop();
+      expect(drawn(d)[id + ':']).toMatchObject({ lane: 'lsouth' });
 
-    // A tap on an item while editing picks it, as ever; its card offers its edit.
-    const ford = drawn(d)['el_ford:'];
-    const box = await page.locator('#muse-tl-canvas').boundingBox();
-    await page.mouse.click(box.x + ford.x1 + 4, box.y + (ford.y1 + ford.y2) / 2);
-    await expect(page.locator('#muse-tl-card-name').innerText()).resolves.toBe('Battle of the Ford');
-    await expect(page.locator('#muse-tl-new-form').isHidden()).resolves.toBe(true);
-    await expect(page.locator('#muse-tl-card-edit').isVisible()).resolves.toBe(true);
+      // A tap on an item while editing picks it, as ever; its card offers its edit.
+      const ford = drawn(d)['el_ford:'];
+      const box = await page.locator('#muse-tl-canvas').boundingBox();
+      await page.mouse.click(box.x + ford.x1 + 4, box.y + (ford.y1 + ford.y2) / 2);
+      await expect(page.locator('#muse-tl-card-name').innerText()).resolves.toBe(
+        'Battle of the Ford'
+      );
+      await expect(page.locator('#muse-tl-new-form').isHidden()).resolves.toBe(true);
+      await expect(page.locator('#muse-tl-card-edit').isVisible()).resolves.toBe(true);
 
-    // "Done" hides tap-to-add again.
-    await page.click('#muse-tl-edit');
-    await expect(page.locator('#muse-tl-edit').textContent()).resolves.toMatch(/^\s*Edit\s*$/);
-    await page.mouse.click(spot.x + 30, spot.y);
-    await page.waitForTimeout(100);
-    await expect(page.locator('#muse-tl-new-form').isHidden()).resolves.toBe(true);
+      // "Done" hides tap-to-add again.
+      await page.click('#muse-tl-edit');
+      await expect(page.locator('#muse-tl-edit').textContent()).resolves.toMatch(/^\s*Edit\s*$/);
+      await page.mouse.click(spot.x + 30, spot.y);
+      await page.waitForTimeout(100);
+      await expect(page.locator('#muse-tl-new-form').isHidden()).resolves.toBe(true);
 
-    // The card's "Edit it" opens the element's page with its form open.
-    await page.click('#muse-tl-edit');
-    await page.mouse.click(box.x + ford.x1 + 4, box.y + (ford.y1 + ford.y2) / 2);
-    await page.click('#muse-tl-card-edit');
-    await page.waitForSelector('#muse-element:not(.hidden)');
-    await page.waitForSelector('#muse-e-form:not(.hidden)');
-    await expect(page.locator('#muse-e-name-input').inputValue()).resolves.toBe(
-      'Battle of the Ford'
-    );
-  });
+      // The card's "Edit it" opens the element's page for editing (M-601), its
+      // form open.
+      await page.click('#muse-tl-edit');
+      await page.mouse.click(box.x + ford.x1 + 4, box.y + (ford.y1 + ford.y2) / 2);
+      await page.click('#muse-tl-card-edit');
+      await page.waitForSelector('#muse-element:not(.hidden)');
+      await page.waitForSelector('#muse-e-form:not(.hidden)');
+      await expect(page.locator('#muse-e-edit').getAttribute('aria-pressed')).resolves.toBe('true');
+      await expect(page.locator('#muse-e-name-input').inputValue()).resolves.toBe(
+        'Battle of the Ford'
+      );
+    }
+  );
 
   run('hiding a lane, a class and an element narrow what shows (TV3)', async (page) => {
     // What the lanes and filters keep, after the frame that follows a change.
@@ -689,7 +698,11 @@ describe('speed (D15)', () => {
         summary: '',
         cover: null,
         updatedAt: 1,
-        lanes: ['la', 'lb', 'lc', 'ld', 'le'].map((id) => ({ id, name: 'Lane ' + id, element: null })),
+        lanes: ['la', 'lb', 'lc', 'ld', 'le'].map((id) => ({
+          id,
+          name: 'Lane ' + id,
+          element: null,
+        })),
         fields: {
           character: [
             { key: 'born_ab', label: 'Born', kind: 'date', timeline: { significance: 2 } },

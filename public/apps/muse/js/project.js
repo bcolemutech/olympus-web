@@ -6,6 +6,11 @@
   // view), its sections, one per element type with counts, and its settings
   // (rename, delete with confirmation). The cover is picked from the Image
   // Studio, uploaded or from its library (IM1; M-104).
+  //
+  // It opens for reading (M-601; QM9–QM13): the page's Edit opens the
+  // heading's and the summary's forms in place, and shows the Add and New
+  // buttons, the lanes, the fields, versions, rename and delete. Each form
+  // saves on its own and stays open; "Undo changes" puts it back as saved.
 
   var Muse = window.Muse;
   var state = Muse.state;
@@ -57,17 +62,18 @@
     document.title = p.title + ' — The Muse';
   }
 
+  // Opens the heading's form as the project is saved, or closes it.
   function editHead(open) {
     var p = project();
-    Muse.show(Muse.$('muse-p-head-form'), open);
-    Muse.show(Muse.$('muse-p-head-edit'), !open);
+    var form = Muse.$('muse-p-head-form');
+    Muse.show(form, open);
     Muse.say(Muse.$('muse-p-head-error'), '');
+    Muse.editing.clean(form);
     if (open) {
       Muse.$('muse-p-head-title').value = p.title;
       Muse.$('muse-p-head-short').value = p.short;
       coverAdder.reset();
       setCover(p.cover);
-      Muse.$('muse-p-head-title').focus();
     }
   }
 
@@ -91,14 +97,14 @@
   }
 
   function editSummary(open) {
-    Muse.show(Muse.$('muse-p-summary-form'), open);
+    var form = Muse.$('muse-p-summary-form');
+    Muse.show(form, open);
     Muse.show(Muse.$('muse-p-summary-read'), !open);
     Muse.say(Muse.$('muse-p-summary-error'), '');
+    Muse.editing.clean(form);
     if (open) {
-      var text = Muse.$('muse-p-summary-text');
-      text.value = project().summary;
+      Muse.$('muse-p-summary-text').value = project().summary;
       preview(false);
-      text.focus();
     }
   }
 
@@ -197,11 +203,9 @@
       Muse.$('muse-p-head-cover-remove').addEventListener('click', function () {
         setCover(null);
       });
-      Muse.$('muse-p-head-edit').addEventListener('click', function () {
-        editHead(true);
-      });
+      // "Undo changes": the form as the project is saved.
       Muse.$('muse-p-head-cancel').addEventListener('click', function () {
-        editHead(false);
+        editHead(true);
       });
       Muse.$('muse-p-head-form').addEventListener('submit', function (event) {
         event.preventDefault();
@@ -214,18 +218,15 @@
           Muse.$('muse-p-head-error'),
           Muse.$('muse-p-head-save')
         ).then(function (ok) {
-          if (ok) editHead(false);
+          if (ok) editHead(Muse.editing.on());
         });
       });
 
       // Typing @ in the summary offers elements to link (EL6).
       Muse.suggest.mention(Muse.$('muse-p-summary-text'));
 
-      Muse.$('muse-p-summary-edit').addEventListener('click', function () {
-        editSummary(true);
-      });
       Muse.$('muse-p-summary-cancel').addEventListener('click', function () {
-        editSummary(false);
+        editSummary(true);
       });
       Muse.$('muse-p-summary-write').addEventListener('click', function () {
         preview(false);
@@ -240,7 +241,7 @@
           Muse.$('muse-p-summary-error'),
           Muse.$('muse-p-summary-save')
         ).then(function (ok) {
-          if (ok) editSummary(false);
+          if (ok) editSummary(Muse.editing.on());
         });
       });
 
@@ -251,7 +252,9 @@
           Muse.$('muse-p-rename-error'),
           Muse.$('muse-p-rename-btn')
         ).then(function (ok) {
-          if (ok) Muse.say(Muse.$('muse-p-rename-done'), 'Renamed.');
+          if (!ok) return;
+          Muse.editing.clean(Muse.$('muse-p-rename-form'));
+          Muse.say(Muse.$('muse-p-rename-done'), 'Renamed.');
         });
       });
 
@@ -265,6 +268,26 @@
 
       versionBox = Muse.versionForm.mount(Muse.$('muse-p-versions-box'), function () {
         return { projectId: project().id, collection: null, id: null };
+      });
+
+      // The page's Edit (M-601): the forms open in place; Done closes them
+      // and puts back what wasn't saved.
+      Muse.editing.when('project', function (on) {
+        if (!project()) return;
+        editHead(on);
+        editSummary(on);
+        if (on) return;
+        confirmDelete(false);
+        versionBox.reset();
+        Muse.fieldEditor.reset();
+        Muse.lanes.show();
+        Muse.classifications.stopEditing();
+        Muse.$('muse-p-rename-title').value = project().title;
+        Muse.say(Muse.$('muse-p-rename-done'), '');
+        Muse.say(Muse.$('muse-p-rename-error'), '');
+      });
+      Muse.editing.unsaved('project', function () {
+        return Muse.lanes.dirty() || Muse.fieldEditor.dirty();
       });
     },
 
