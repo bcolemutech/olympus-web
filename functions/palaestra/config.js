@@ -1,0 +1,102 @@
+/* global module, window */
+(function () {
+  'use strict';
+
+  // The Palaestra's static config (planning/the-palaestra-design.md §4.3, §10;
+  // P-102 / #957): the tiers, the rating engine's constants and the defaults
+  // for a new league. This file is the same, byte for byte, in
+  // functions/palaestra/config.js (a test fails if the copies differ), since
+  // functions/ deploys on its own: the page shows what the server works out
+  // from the very same numbers (D2). Changing a constant that the ratings
+  // depend on (HALF_LIFE_DAYS, PRIOR_SIGMA, BR_WEIGHT) is a recompute.
+
+  // The default starter rating of a new player (RA10): Tier 4, Pike.
+  var DEFAULT_SEED = 400;
+
+  // Games before a player is established; until then the rating shown blends
+  // the seed with the fit (RA6, §4.2).
+  var PROVISIONAL_GAMES = 30;
+
+  // A game's weight halves every this many days (RA9, §4.1).
+  var HALF_LIFE_DAYS = 365;
+
+  // The spread of the weak prior around a player's seed (§4.1).
+  var PRIOR_SIGMA = 150;
+
+  // A break-and-run weighs this many games for the runner's win and the
+  // opponent's loss, where games are scored one by one (RA8).
+  var BR_WEIGHT = 1.5;
+
+  // The nine tiers, weakest first (RA3, §4.3). `min` is the lowest rating in
+  // the tier, on the Fargo scale; the next tier's `min` is where it ends.
+  var TIERS = [
+    { tier: 1, name: 'Minnow', min: -Infinity, tagline: 'Just got in the water' },
+    { tier: 2, name: 'Guppy', min: 300, tagline: 'Finding the pocket' },
+    { tier: 3, name: 'Perch', min: 350, tagline: 'Making the easy ones' },
+    { tier: 4, name: 'Pike', min: 400, tagline: 'Starting to bite' },
+    { tier: 5, name: 'Barracuda', min: 450, tagline: 'Runs out the easy racks' },
+    { tier: 6, name: 'Marlin', min: 500, tagline: 'Plays position on purpose' },
+    { tier: 7, name: 'Hammerhead', min: 550, tagline: 'Dangerous from anywhere' },
+    { tier: 8, name: 'Great White', min: 600, tagline: "Don't leave them a shot" },
+    { tier: 9, name: 'Megalodon', min: 650, tagline: 'Ancient, apex, unbeatable' },
+  ];
+
+  // What a new league starts with (§7, §10): the race's scale and its limits,
+  // who breaks after the first rack, the share of pairings that moves the
+  // cycle on, how many cycles behind is overdue, and the cycle limit (null
+  // for an open-ended league).
+  var DEFAULT_LEAGUE_SETTINGS = {
+    raceScale: 1.0,
+    raceMin: 2,
+    raceMax: 9,
+    breakFormat: 'alternate',
+    advanceThreshold: 0.75,
+    overdueThreshold: 2,
+    cycleLimit: null,
+  };
+
+  // The race bonus a tournament round adds to the base race (§8.1, TO3): none
+  // in the early rounds, one in the semifinals, two in the final.
+  var DEFAULT_ROUND_BONUSES = { early: 0, semifinals: 1, finals: 2 };
+
+  // The tier a rating falls in: the strongest tier whose `min` it reaches, so
+  // 299 is Tier 1 and 300 Tier 2, 649 Tier 8 and 650 Tier 9. A rating can be
+  // fractional (the shown rating blends the seed and the fit); anything that
+  // isn't a number has no tier.
+  function tierFor(rating) {
+    if (typeof rating !== 'number' || Number.isNaN(rating)) return null;
+    var found = TIERS[0];
+    for (var i = 1; i < TIERS.length; i++) {
+      if (rating >= TIERS[i].min) found = TIERS[i];
+    }
+    return found;
+  }
+
+  function freeze(value) {
+    if (value && typeof value === 'object') {
+      Object.keys(value).forEach(function (key) {
+        freeze(value[key]);
+      });
+      Object.freeze(value);
+    }
+    return value;
+  }
+
+  var api = freeze({
+    DEFAULT_SEED: DEFAULT_SEED,
+    PROVISIONAL_GAMES: PROVISIONAL_GAMES,
+    HALF_LIFE_DAYS: HALF_LIFE_DAYS,
+    PRIOR_SIGMA: PRIOR_SIGMA,
+    BR_WEIGHT: BR_WEIGHT,
+    TIERS: TIERS,
+    DEFAULT_LEAGUE_SETTINGS: DEFAULT_LEAGUE_SETTINGS,
+    DEFAULT_ROUND_BONUSES: DEFAULT_ROUND_BONUSES,
+    tierFor: tierFor,
+  });
+
+  if (typeof window !== 'undefined') {
+    window.Palaestra = window.Palaestra || {};
+    window.Palaestra.config = api;
+  }
+  if (typeof module === 'object' && module.exports) module.exports = api;
+})();

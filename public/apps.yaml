@@ -59,6 +59,17 @@ apps:
     enabled: true
     order: 14
 
+  # Opened by the palaestra claim; its admin is the `palaestra` role of admin
+  # (the `roles` claim, set in The Pantheon).
+  - id: palaestra
+    name: The Palaestra
+    description: Handicapped pool leagues
+    icon: "\U0001F3B1"
+    type: embedded
+    path: /apps/palaestra/
+    enabled: true
+    order: 15
+
   # ── MCP connectors (used from Claude; no web UI) ────────
   # `connector` is the URL to add in Claude. The Grand Hall tile copies it.
   - id: scriptorium

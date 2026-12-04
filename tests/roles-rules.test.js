@@ -2,10 +2,11 @@
 
 /**
  * The hasRole(appId, role) helper in firestore.rules (P-101 / #956): true only
- * for a token whose `roles` claim holds that role for that app. No collection
- * uses it yet (the Palaestra's come in P-102), so the real rules file is read
- * and a probe collection that allows reads by hasRole is added to it; the
- * helper under test is the file's own.
+ * for a token whose `roles` claim holds that role for that app. The
+ * Palaestra's collections use it paired with hasApp (P-102); this tests the
+ * helper on its own, so the real rules file is read and a probe collection that
+ * allows reads by hasRole is added to it; the helper under test is the file's
+ * own.
  *
  * Run: firebase emulators:exec --only firestore --project demo-olympus-rules-test \
  *        "cd tests && npx jest roles-rules --verbose"

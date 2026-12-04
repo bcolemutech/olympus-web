@@ -1,0 +1,95 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>The Palaestra — Olympus</title>
+
+    <!-- Firebase SDK (compat) -->
+    <script defer src="/__/firebase/12.9.0/firebase-app-compat.js"></script>
+    <script defer src="/__/firebase/12.9.0/firebase-auth-compat.js"></script>
+    <script defer src="/__/firebase/12.9.0/firebase-firestore-compat.js"></script>
+    <script defer src="/__/firebase/init.js?useEmulator=true"></script>
+
+    <!-- Shared Olympus styles -->
+    <link rel="stylesheet" href="/styles/app.css" />
+
+    <!-- App-specific styles -->
+    <link rel="stylesheet" href="/apps/palaestra/palaestra.css" />
+  </head>
+  <body>
+    <!-- Shared header — rendered by app-header.js -->
+    <div id="appHeader"></div>
+
+    <!-- Auth guard — shown while checking auth state -->
+    <div class="app-loading" id="app-loading">
+      <div class="app-spinner"></div>
+      <p class="app-loading-text">Chalking the cue&hellip;</p>
+    </div>
+
+    <!-- Main content — hidden until authenticated and allowed in -->
+    <main class="app-main pal-main hidden" id="app-main">
+      <!-- ── The home screen ── -->
+      <section id="pal-home" aria-labelledby="pal-home-title">
+        <h1 class="app-title pal-title" id="pal-home-title">The Palaestra</h1>
+        <p class="app-subtitle">Handicapped pool leagues</p>
+        <div class="app-divider pal-divider"></div>
+
+        <p class="pal-error hidden" id="pal-home-error" role="alert"></p>
+
+        <h2 class="pal-heading">Your leagues</h2>
+        <ul class="pal-leagues" id="pal-leagues"></ul>
+
+        <!-- An empty state that teaches (§13.1) -->
+        <div class="pal-card pal-empty hidden" id="pal-leagues-empty">
+          <p class="pal-empty-title">No leagues yet.</p>
+          <p>
+            A league admin adds you to a league. Once you are in one, its standings show here, with
+            the opponents you can play next and the race you would play against each: the games each
+            of you has to win, set by your ratings.
+          </p>
+        </div>
+
+        <!-- Admin entry points: for an app admin only. Each is added by its
+             story (P-201 onwards), so each is marked as coming. -->
+        <nav class="pal-dock hidden" id="pal-admin" aria-label="Admin">
+          <h2 class="pal-heading">Admin</h2>
+          <ul class="pal-admin-list">
+            <li>
+              <button type="button" class="pal-btn" aria-disabled="true" data-entry="players">
+                Players <span class="pal-soon">Coming soon</span>
+              </button>
+            </li>
+            <li>
+              <button type="button" class="pal-btn" aria-disabled="true" data-entry="leagues">
+                Leagues <span class="pal-soon">Coming soon</span>
+              </button>
+            </li>
+          </ul>
+        </nav>
+      </section>
+    </main>
+
+    <!-- Shared header component -->
+    <script src="/js/components/app-header.js"></script>
+
+    <!-- The Palaestra's modules, in dependency order -->
+    <script src="/apps/palaestra/js/config.js"></script>
+    <script src="/apps/palaestra/js/state.js"></script>
+    <script src="/apps/palaestra/js/home.js"></script>
+    <script src="/apps/palaestra/js/app.js"></script>
+
+    <script>
+      document.addEventListener('DOMContentLoaded', function () {
+        firebase.auth().onAuthStateChanged(function (user) {
+          if (!user) {
+            window.location.href = '/';
+            return;
+          }
+          window.OlympusHeader.render('The Palaestra');
+          window.Palaestra.app.init(user);
+        });
+      });
+    </script>
+  </body>
+</html>

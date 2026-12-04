@@ -10,7 +10,8 @@
       map as loomGetMap sends it, drawn with the painter, the fog and the
       tokens. The click menu is the real one, drawn with Preact and htm (the
       same versions as the page's, from the tests' copy; tests/loom-objects-
-      menu.test.js, L-926 / #730).
+      menu.test.js, L-926 / #730), from the click actions' registry (actions.js;
+      tests/loom-click-actions.test.js, L-741 / #940).
     -->
     <link rel="stylesheet" href="/apps/loom/loom.css" />
     <style>
@@ -55,6 +56,7 @@
     <script src="/apps/loom/js/iso.js"></script>
     <script src="/apps/loom/js/paint.js"></script>
     <script src="/apps/loom/js/engine.js"></script>
+    <script src="/apps/loom/js/actions.js"></script>
     <script src="/apps/loom/js/draw.js"></script>
     <script src="/apps/loom/js/battle.js"></script>
     <script src="/apps/loom/js/town.js"></script>
@@ -70,7 +72,10 @@
           engine.mount(document.getElementById('panel'), {
             bounds: () => window.__bounds(),
             onTap(point) {
-              if (window.__level === 'battle') Loom.battle.tap(point, engine.camera.view);
+              Loom[window.__level].tap(point, engine.camera.view);
+            },
+            onDoubleTap(point) {
+              Loom[window.__level].doubleTap(point, engine.camera.view);
             },
             onHover() {},
             onCamera: () => engine.draw(),
