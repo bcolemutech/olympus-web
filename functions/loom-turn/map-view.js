@@ -21,6 +21,7 @@ const ground = require('../loom-canon/ground');
 const artOf = require('../loom-canon/art');
 const townSeen = require('./town-seen');
 const { foundIn } = require('./town-found');
+const { canEnter } = require('./entering');
 const townPaths = require('../loom-canon/town-paths');
 const seen = require('./seen');
 const travel = require('../loom-canon/travel');
@@ -96,6 +97,8 @@ function mapView(canonWorld, save, record, townRecord) {
     }
     if (geo.markerType) row.markerType = geo.markerType;
     if (place.retired) row.retired = true;
+    // Enter (L-742): it can be gone into now, from where the save stands.
+    if (canEnter(canonWorld, save, id)) row.enter = true;
     // A settlement visited before that isn't a neighbour (L-384; JA6): its
     // journey from here, for the world map's Journey to (its time and the
     // towns passed), or `false` when no way the save knows leads there.
@@ -380,6 +383,8 @@ function townView(canonWorld, save, discovered, townRecord) {
     const position = positionIn(place);
     if (position) row.position = position;
     if (place.retired) row.retired = true;
+    // Enter (L-742): it can be gone into now, from where the save stands.
+    if (canEnter(canonWorld, save, place.id, found)) row.enter = true;
     return row;
   });
 

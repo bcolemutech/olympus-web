@@ -835,7 +835,7 @@
       var ground = Loom.wildView.groundAt(world.data, [at.x, at.y]);
       var s = world.preview && world.preview.summary;
       return {
-        thing: { kind: 'ground', cross: world.preview },
+        thing: { kind: 'ground', cross: world.preview, point: { x: at.x, y: at.y } },
         title: ground ? title(ground) : 'Open country',
         subtitle: s ? s.line : 'No way across country that you can take.',
       };

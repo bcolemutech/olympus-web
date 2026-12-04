@@ -717,6 +717,50 @@ function travelOf(action) {
   };
 }
 
+// A Look chosen from a map's menu (#672, L-742), its fields checked: on a
+// battle map a square, a door, an object or someone; elsewhere a place, a
+// route, or a spot of ground (in the street, `street`; else open country, in
+// the map's own units). Null when it isn't one.
+function lookOf(action) {
+  const name = (v) => typeof v === 'string' && /^[A-Za-z0-9_-]{1,80}$/.test(v);
+  const coord = (n, max) => Number.isFinite(n) && n >= 0 && n <= max;
+  if (action.place !== undefined)
+    return name(action.place) ? { verb: 'look', place: action.place } : null;
+  if (action.person !== undefined) {
+    return name(action.person) ? { verb: 'look', person: action.person } : null;
+  }
+  if (action.route !== undefined) {
+    const r = action.route;
+    return r && typeof r === 'object' && name(r.from) && name(r.to)
+      ? { verb: 'look', route: { from: r.from, to: r.to } }
+      : null;
+  }
+  if (action.point !== undefined) {
+    const p = action.point;
+    const street = action.street === true;
+    const max = street ? 1000 : 1e6;
+    return p && typeof p === 'object' && coord(p.x, max) && coord(p.y, max)
+      ? { verb: 'look', point: { x: p.x, y: p.y }, ...(street ? { street: true } : {}) }
+      : null;
+  }
+  if (action.door !== undefined) {
+    return typeof action.door === 'string' && /^[a-z0-9][a-z0-9-]{0,39}$/.test(action.door)
+      ? { verb: 'look', door: action.door }
+      : null;
+  }
+  if (action.object !== undefined) {
+    return typeof action.object === 'string' && /^[A-Za-z0-9_-]{1,60}$/.test(action.object)
+      ? { verb: 'look', object: action.object }
+      : null;
+  }
+  const c = action.cell;
+  return c &&
+    typeof c === 'object' &&
+    [c.x, c.y].every((n) => Number.isInteger(n) && n >= 0 && n < maps.MAX_SIDE)
+    ? { verb: 'look', cell: { x: c.x, y: c.y } }
+    : null;
+}
+
 exports.loomPlayTurn = onCall(async (request) => {
   const uid = requireLoomAuth(request);
 
@@ -813,15 +857,14 @@ exports.loomPlayTurn = onCall(async (request) => {
       objectId(action.object) &&
       typeof action.act === 'string' &&
       /^[a-z][a-z0-9-]{0,23}$/.test(action.act);
-    // "What's here?" on a battle map (#672): a square, a door or an object.
-    const looking =
+    // "What's here?" on a battle map (#672), and Look at anything (L-742).
+    const looking = typeof action === 'object' && action.verb === 'look' && lookOf(action);
+    // Enter (L-742): onto a place's map from where the save stands.
+    const entering =
       typeof action === 'object' &&
-      action.verb === 'look' &&
-      (action.door !== undefined
-        ? typeof action.door === 'string' && /^[a-z0-9][a-z0-9-]{0,39}$/.test(action.door)
-        : action.object !== undefined
-          ? objectId(action.object)
-          : isCell(action.cell));
+      action.verb === 'enter' &&
+      typeof action.place === 'string' &&
+      /^[A-Za-z0-9_-]{1,80}$/.test(action.place);
     // Taking a level offered at a long rest (L-843): the choices are checked
     // by the advancement module.
     const levelling =
@@ -860,6 +903,7 @@ exports.loomPlayTurn = onCall(async (request) => {
       !resting &&
       !tactic &&
       !looking &&
+      !entering &&
       !suggestion &&
       !levelling
     ) {
@@ -872,7 +916,9 @@ exports.loomPlayTurn = onCall(async (request) => {
           '{ verb: "rest", rest: "short" | "long" }, { verb: "dash" | "dodge" | "withdraw" | "stand" }, ' +
           '{ verb: "ready", attack?, target? }, { verb: "use", feature: <feature id> }, ' +
           '{ verb: "object", object: <object id>, act: <action id> }, ' +
-          '{ verb: "look", cell: { x, y } | door: <door id> | object: <object id> }, ' +
+          '{ verb: "look", cell: { x, y } | door: <door id> | object: <object id> | ' +
+          'person: <character id> | place: <place id> | route: { from, to } | ' +
+          'point: { x, y }, street? }, { verb: "enter", place: <place id> }, ' +
           '{ verb: "suggested", text, act?: { verb, target? } }, { verb: "confirm" }, ' +
           '{ verb: "levelUp", choices: { attributes?, skills?, traits?, attacks? } }, ' +
           '{ verb: "token", token: { image?, crop? } | null }, ' +
@@ -932,49 +978,47 @@ exports.loomPlayTurn = onCall(async (request) => {
                             : {}),
                         }
                       : action.verb === 'look'
-                        ? action.door !== undefined
-                          ? { verb: 'look', door: action.door }
-                          : action.object !== undefined
-                            ? { verb: 'look', object: action.object }
-                            : { verb: 'look', cell: { x: action.cell.x, y: action.cell.y } }
-                        : action.verb === 'object'
-                          ? { verb: 'object', object: action.object, act: action.act }
-                          : action.verb === 'door'
-                            ? { verb: 'door', door: action.door, open: action.open }
-                            : action.verb === 'rest'
-                              ? { verb: 'rest', rest: action.rest }
-                              : ['dash', 'dodge', 'withdraw', 'stand', 'ready', 'use'].includes(
-                                    action.verb
-                                  )
-                                ? {
-                                    verb: action.verb,
-                                    ...(action.attack ? { attack: action.attack } : {}),
-                                    ...(action.target ? { target: action.target } : {}),
-                                    ...(action.feature ? { feature: action.feature } : {}),
-                                  }
-                                : action.verb === 'attack'
+                        ? lookOf(action)
+                        : action.verb === 'enter'
+                          ? { verb: 'enter', place: action.place }
+                          : action.verb === 'object'
+                            ? { verb: 'object', object: action.object, act: action.act }
+                            : action.verb === 'door'
+                              ? { verb: 'door', door: action.door, open: action.open }
+                              : action.verb === 'rest'
+                                ? { verb: 'rest', rest: action.rest }
+                                : ['dash', 'dodge', 'withdraw', 'stand', 'ready', 'use'].includes(
+                                      action.verb
+                                    )
                                   ? {
-                                      verb: 'attack',
-                                      target: action.target,
+                                      verb: action.verb,
                                       ...(action.attack ? { attack: action.attack } : {}),
-                                      ...(action.subdue ? { subdue: true } : {}),
+                                      ...(action.target ? { target: action.target } : {}),
+                                      ...(action.feature ? { feature: action.feature } : {}),
                                     }
-                                  : action.verb === 'end-turn' ||
-                                      action.verb === 'continue' ||
-                                      action.verb === 'confirm' ||
-                                      action.verb === 'search'
-                                    ? { verb: action.verb }
-                                    : action.point !== undefined
-                                      ? {
-                                          verb: action.verb,
-                                          point: { x: action.point.x, y: action.point.y },
-                                        }
-                                      : typeof action.target === 'string'
-                                        ? { verb: action.verb, target: action.target }
-                                        : {
-                                            verb: 'move',
-                                            cell: { x: action.cell.x, y: action.cell.y },
-                                          },
+                                  : action.verb === 'attack'
+                                    ? {
+                                        verb: 'attack',
+                                        target: action.target,
+                                        ...(action.attack ? { attack: action.attack } : {}),
+                                        ...(action.subdue ? { subdue: true } : {}),
+                                      }
+                                    : action.verb === 'end-turn' ||
+                                        action.verb === 'continue' ||
+                                        action.verb === 'confirm' ||
+                                        action.verb === 'search'
+                                      ? { verb: action.verb }
+                                      : action.point !== undefined
+                                        ? {
+                                            verb: action.verb,
+                                            point: { x: action.point.x, y: action.point.y },
+                                          }
+                                        : typeof action.target === 'string'
+                                          ? { verb: action.verb, target: action.target }
+                                          : {
+                                              verb: 'move',
+                                              cell: { x: action.cell.x, y: action.cell.y },
+                                            },
           }
         : { actionText: actionText.trim() }),
     });

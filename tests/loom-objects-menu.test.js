@@ -10,7 +10,7 @@
  *
  *   - a click on an object opens its menu with its card across the top: its
  *     art, name, description and state, and below, each action at its AP
- *     cost; "What's here?" last;
+ *     cost; "Look at …" last (L-742);
  *   - what is shown follows what the server sent: the key makes it Unlock,
  *     without it the lock is picked (a long action); once open, what it
  *     holds is on the card and nothing is left to do;
@@ -191,7 +191,7 @@ describe.each(['d20-fantasy', 'pool-scifi'])('an object’s menu and card under 
     expect(menu.card.art).toMatch(/chest\.svg$/);
     expect(menu.items).toEqual([
       { label: 'Unlock', note: `${prices.of('object')} AP`, disabled: false },
-      { label: "What's here?", note: 'Free', disabled: false },
+      { label: 'Look at the chest', note: 'Free', disabled: false },
     ]);
     // Never what it holds, nor what unlocks it, nor how hard the lock is.
     const html = await page.evaluate(() => document.querySelector('.loom-map-menu').innerHTML);
@@ -232,7 +232,7 @@ describe.each(['d20-fantasy', 'pool-scifi'])('an object’s menu and card under 
     const menu = await menuOf(page);
     expect(menu.subtitle).toBe('Object · open');
     expect(menu.card.lines).toEqual(['Open.', 'It holds a silver dagger and 12 gold pieces.']);
-    expect(menu.items.map((i) => i.label)).toEqual(["What's here?"]);
+    expect(menu.items.map((i) => i.label)).toEqual(['Look at the chest']);
     await page.close();
   });
 
@@ -289,15 +289,15 @@ describe.each(['d20-fantasy', 'pool-scifi'])('an object’s menu and card under 
     const menu = await menuOf(page);
     expect(menu.items).toEqual([
       { label: 'Unlock', note: 'A turn is under way.', disabled: true },
-      { label: "What's here?", note: 'A turn is under way.', disabled: true },
+      { label: 'Look at the chest', note: 'A turn is under way.', disabled: true },
     ]);
     await page.close();
   });
 
-  withBrowser('"What\'s here?" looks at the object, for nothing', async () => {
+  withBrowser('Look at it (L-742) looks at the object, for nothing', async () => {
     const page = await shown(sentTo(system, stand, { inventory: ['brass key'] }));
     await clickAt(page, CHEST);
-    await page.click('.loom-map-menu-item:has-text("What\'s here?")');
+    await page.click('.loom-map-menu-item:has-text("Look at the chest")');
     expect(await callsOf(page)).toEqual([['look', { object: 'chest' }, 'look at the chest']]);
     await page.close();
   });

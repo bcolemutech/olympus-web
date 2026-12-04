@@ -318,8 +318,10 @@ describe('the way across country, previewed', () => {
     const menu = await menuOf(page);
     expect(menu.title).toBe('Forest');
     expect(menu.subtitle).toMatch(/^about \d+(\.\d)? miles · /);
-    expect(menu.items).toHaveLength(1);
+    // Travel across country, then Look at the country there (L-742).
+    expect(menu.items).toHaveLength(2);
     expect(menu.items[0].label).toMatch(/^Travel across country · /);
+    expect(menu.items[1].label).toBe('Look');
     const card = await cardOf(page);
     expect(card.text).toContain('Forest');
     expect(card.buttons.map((b) => b.id)).toEqual(['loom-wild-set-out']);
@@ -476,7 +478,7 @@ describe('a journey under way', () => {
     const menu = await menuOf(page);
     expect(menu.items.map((i) => i.label.split(' · ')[0])).toEqual([
       'Travel across country',
-      'Look',
+      'Look at Carrow',
     ]);
     // The preview starts from the camp, not the town left behind.
     const shown = await page.evaluate(() => Loom.world.previewed());
