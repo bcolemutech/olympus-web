@@ -38,6 +38,10 @@ Categories/subcategories
 
 App registry
 
+## The `roles` claim and `hasRole`
+
+App-level roles are a `roles` map in a user's custom claims, such as `{ palaestra: 'admin' }` (P-101), set from The Pantheon by `setUserAppRole`. `firestore.rules` reads it with `hasRole(appId, role)`, true only when the token's `roles` is a map holding that role for that app. It says nothing about app access, so a rule pairs it with `hasApp(appId)`. `storage.rules` has no such helper yet.
+
 ## `pool_handicap/{userId}`
 
 **Access:** Self read/write only

@@ -174,8 +174,9 @@ Access is controlled via Firebase custom claims. Users have an `apps[]` array an
 
 - `hasAdmin()` — checks `request.auth.token.admin == true`
 - `hasApp('symposium')` — checks if `'symposium'` is in the user's apps claim
+- `hasRole('palaestra', 'admin')` — checks the `roles` claim, a map of app to role (P-101); pair it with `hasApp`
 
-The Cloud Functions in `functions/index.js` manage these claims via `setAdminRole`, `removeAdminRole`, and `manageAccess`.
+The Cloud Functions in `functions/index.js` manage these claims via `setAdminRole`, `removeAdminRole`, `manageAccess` and `setUserAppRole` (roles, from The Pantheon; the roles each app allows are in `functions/app-roles.js`).
 
 ### Shared Components
 
@@ -247,6 +248,7 @@ Functions v2, all exported from `functions/index.js`. Everything is a Callable e
 - `listUsers` — Admin only. List all Auth users
 - `inviteUser` — Admin only. Create new user account
 - `manageAccess` — Admin only. Add/remove app from user's claims
+- `setUserAppRole` — Admin only. Set or remove a user's role in one app (the `roles` claim; P-101)
 - `setUserDisabled` — Admin only. Enable/disable a user
 - `loomCreateSave` / `loomDeleteSave` — `loom` claim (own saves). Start or delete a game; a new game's character is made from the player's choices by the world's system's method (`creation`, checked by `functions/loom-canon/creation.js`), or is the world's premade one (`rules.startingSheet`)
 - `loomCreationRules` — `loom` claim. How a new character is made in a world, for the new-game form: the method and its settings, each score's modifier, the skills and traits to choose; or that it's premade; and the world's player portraits (L-933)
