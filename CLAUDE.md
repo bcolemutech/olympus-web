@@ -46,6 +46,7 @@ npm run format
 - **The Cartographer** — `public/apps/cartographer/`: Turns Azgaar maps into Loom worlds; MCP connector at `/mcp/cartographer`
 - **The Muse** — `public/apps/muse/`: World bibles and manuscripts (M-100 shipped: projects from M-101, elements and custom fields from M-102, relationships, @-links and search from M-103, photo libraries from M-104, versions from M-105, the connector and full-text search from M-106; M-200 shipped: classifications from M-201, schematics from M-202; M-300 shipped: the calendar from M-301, events and epochs from M-302, the timeline view from M-303; every page reads first, with one Edit, from M-601, `editing.js`); opened by the `muse` claim; MCP connector at `/mcp/muse`; page reference in [`docs/reference/muse-client.md`](docs/reference/muse-client.md)
 - **The Image Studio** — `public/apps/studio/`: The library of art for worlds: browse, search, look at, upload and download images. Opened by the `cartographer` or `muse` claim (`claim:` in `apps.yaml`); its MCP tools are in the Cartographer connector, and without worlds in the Muse's
+- **The Palaestra** — `public/apps/palaestra/`: Handicapped pool leagues (P-102: the page's home screen, its static config and its rules; players, leagues, matches and the connector come with P-200); opened by the `palaestra` claim, its admin by the `palaestra` role of `admin` (P-101). Details: [`docs/reference/palaestra-client.md`](docs/reference/palaestra-client.md)
 - **Scriptorium** — _(MCP connector only)_: Notes managed from Claude at `/mcp/scriptorium`
 
 ---
@@ -99,7 +100,8 @@ olympus-web/
 │       ├── loom/                  # The Loom game client
 │       ├── cartographer/          # The Cartographer: map upload, worlds, publish
 │       ├── studio/                # The Image Studio: the image library
-│       └── muse/                  # The Muse: world bibles (projects, elements)
+│       ├── muse/                  # The Muse: world bibles (projects, elements)
+│       └── palaestra/             # The Palaestra: handicapped pool leagues
 ├── functions/
 │   ├── index.js                   # All Cloud Function exports (admin, Loom, Cartographer, MCP)
 │   ├── gemini.js                  # Gemini/Vertex AI callGemini helper (extracted for testability)
@@ -108,6 +110,7 @@ olympus-web/
 │   ├── loom-models.js             # Loom save and turn document shapes
 │   ├── loom-modules/              # Game-system modules (Phase 9): combat/ (settings, fights, attacks, strikes, play), wilds/ (off-road travel's settings, navigation, events)
 │   ├── cartographer/              # Azgaar parse → map → load, import and publish service
+│   ├── palaestra/                 # The Palaestra on the server: config.js, shared with the page (P-102)
 │   ├── muse/                      # The Muse on the server: the page's plans (shared), versions, store and search (M-105, M-106)
 │   └── mcp/                       # MCP host, OAuth server, registry, apps/ (scriptorium, cartographer, muse)
 ├── tests/                         # Jest suites (rules, Loom, Cartographer, MCP) + fixtures/
@@ -183,6 +186,7 @@ The Cloud Functions in `functions/index.js` manage these claims via `setAdminRol
 - **`public/js/components/app-header.js`** — Navigation header with back button, user menu, logout. All apps include this via `<script>`.
 - **`public/styles/app.css`** — Base stylesheet. All apps link this in addition to their own CSS.
 - **Shared with the server** — `town-paths.js`, `map-geometry.js`, `materials.js` (with each art set's manifest copied to `functions/loom-canon/art-sets/<set>.json`), `map-paths.js` and `wild-paths.js` live in both `functions/loom-canon/` and `public/apps/loom/js/` with identical bytes, since `functions/` deploys on its own. A test fails if the copies differ: edit both.
+- **The Palaestra's `config.js`** is likewise the same bytes in `public/apps/palaestra/js/` and `functions/palaestra/` (P-102); a test fails if they differ: edit both
 
 ---
 
@@ -219,6 +223,9 @@ npm run deploy            # Deploy hosting only (production)
 - `symposium_categories/{id}` — `hasApp('symposium')`. Categories/subcategories
 - `apps/{appId}` — `hasApp(appId)` or admin. App registry
 - `pool_handicap/{userId}` — Self read/write only. Billiards handicap data
+- `palaestra_players/{id}` (+ `history`) — `hasApp('palaestra')`, read only. Players and their ratings (P-102 rules; written by P-201 onwards)
+- `palaestra_leagues/{id}` (+ `standings`, `pairings`), `palaestra_matches/{id}`, `palaestra_tournaments/{id}` — Members (`memberUids`), admins (`admins`) and app admins, read only. Leagues, their standings and pairings, matches and tournaments
+- `palaestra_audit/{id}` — App admins, and a league's admins for its entries (`leagueId`), read only. The Palaestra's change log
 - `loom_worlds/{worldId}` — `hasApp('cartographer')`; `hasApp('loom')` for published only. Worlds (with a `brief`, L-711), Cartographer drafts and published, with subcollections (`locations`, `factions`, `regions`, `characters`, `lore`, `places`, `battleMaps`, `statBlocks`, `maps`); maps' geometry, materials, art sets, decor, usable objects, hidden things and spawns
 - `loom_saves/{saveId}` (+ `loom_turns`) — Owner with `hasApp('loom')`, read only. Game saves and turn history: clock, character sheet, where it stands (`at`; in the wilds, a point), a journey across country, turn and AP, fight, figures, secrets, spawns, level offers
 - `loom_world_state/{worldId}` — `hasApp('loom')`, read only. Shared world state
