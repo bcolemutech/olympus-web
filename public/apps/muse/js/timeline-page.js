@@ -791,9 +791,7 @@
       return Muse.project.load(projectId).then(function (found) {
         if (!found) return false;
         var p = state.project;
-        var back = Muse.$('muse-tl-back');
-        back.href = projectHash();
-        back.textContent = '← ' + p.title;
+        Muse.trail.set('muse-tl-trail', [{ text: 'Timeline' }]);
         document.title = 'Timeline — ' + p.title;
         v.scale = TV.makeScale(cal());
         v.hidden = {};

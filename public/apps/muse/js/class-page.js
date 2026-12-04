@@ -164,9 +164,12 @@
     var classification = state.tree.classifications[c.classification];
     var type = classification && Muse.TYPE[classification.type];
     document.title = c.name + ' — ' + state.project.title;
-    var back = Muse.$('muse-c-back');
-    back.href = projectHash();
-    back.textContent = '← ' + state.project.title;
+    Muse.trail.set(
+      'muse-c-trail',
+      (type ? [{ text: type.name, hash: projectHash() + '/t/' + type.id }] : []).concat([
+        { text: c.name },
+      ])
+    );
     Muse.$('muse-c-kind').textContent = 'Class' + (type ? ' of ' + type.name.toLowerCase() : '');
     Muse.$('muse-c-name').textContent = c.name;
     drawPath(c);

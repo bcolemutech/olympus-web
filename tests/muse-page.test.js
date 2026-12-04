@@ -481,6 +481,7 @@ describe('the home page', () => {
       'Concepts 0',
       'Events 0',
       'Epochs 0',
+      'Timeline',
     ]);
     // Back home, it is listed first.
     await page.click('.muse-back');
@@ -504,6 +505,11 @@ describe('a project’s home', () => {
   const openSea = async (page) => {
     await page.click('.muse-project-card[data-id="p_sea"]');
     await page.waitForSelector('#muse-project:not(.hidden)');
+  };
+  // The project's Settings page, from its home.
+  const openSettings = async (page) => {
+    await page.click('#muse-p-settings-open');
+    await page.waitForSelector('#muse-settings:not(.hidden)');
   };
 
   each('renders its summary as Markdown, safely', async (page) => {
@@ -605,11 +611,14 @@ describe('a project’s home', () => {
 
   each('is renamed in its settings', async (page) => {
     await openSea(page);
+    await openSettings(page);
     await edit(page);
     await page.fill('#muse-p-rename-title', 'The Sunken Crown');
     await page.click('#muse-p-rename-btn');
     await page.waitForSelector('#muse-p-rename-done:not(.hidden)');
-    await expect(page.locator('#muse-p-title').innerText()).resolves.toBe('The Sunken Crown');
+    await expect(page.locator('#muse-set-trail .muse-trail-step').innerText()).resolves.toBe(
+      'The Sunken Crown'
+    );
     expect((await stored(page))['muse_projects/p_sea'].title).toBe('The Sunken Crown');
     // An empty name is refused before anything is sent.
     await edit(page);
@@ -621,6 +630,7 @@ describe('a project’s home', () => {
 
   each('is deleted only once confirmed', async (page) => {
     await openSea(page);
+    await openSettings(page);
     await edit(page);
     await page.click('#muse-p-delete');
     await expect(page.locator('#muse-p-delete-name').innerText()).resolves.toBe(
@@ -736,6 +746,8 @@ describe('elements (M-102)', () => {
 
   each('custom fields are added in the project’s settings and filled in', async (page) => {
     await openIsles(page);
+    await page.click('#muse-p-settings-open');
+    await page.waitForSelector('#muse-settings:not(.hidden)');
     await edit(page);
     await page.click('#muse-f-types [data-type="faction"]');
     await expect(page.locator('#muse-f-empty').isVisible()).resolves.toBe(true);
@@ -768,6 +780,8 @@ describe('elements (M-102)', () => {
     defs.faction.forEach((d) => expect(d.key).toMatch(/^[a-z][a-z0-9_]+$/));
 
     // A faction with them filled in; a bad number is refused first.
+    await page.click('#muse-set-trail a:first-child');
+    await page.waitForSelector('#muse-project:not(.hidden)');
     await page.click('.muse-section-tile[data-type="faction"]');
     await edit(page);
     await page.click('#muse-t-new-open');
@@ -807,7 +821,7 @@ describe('elements (M-102)', () => {
       await expect(
         page.locator('#muse-e-residence-input, #muse-e-appearance-card:not(.hidden)').count()
       ).resolves.toBe(0);
-      await page.click('#muse-e-back');
+      await page.click('#muse-e-trail a:last-of-type');
       await page.waitForSelector('#muse-type:not(.hidden)');
     }
     await expect(page.locator('.muse-el-row-name').allInnerTexts()).resolves.toEqual([
@@ -825,7 +839,7 @@ describe('elements (M-102)', () => {
     await page.click('#muse-e-save');
     await done(page);
     await page.waitForSelector('#muse-e-read:not(.hidden)');
-    await page.click('#muse-e-back');
+    await page.click('#muse-e-trail a:last-of-type');
     await page.waitForSelector('#muse-type:not(.hidden)');
     await expect(page.locator('.muse-el-row-name').allInnerTexts()).resolves.toEqual([
       'Abyssal Rite',
@@ -849,7 +863,7 @@ describe('elements (M-102)', () => {
     const bell = (await elementsIn(page, 'p_isle')).find((e) => e.name === 'Bell-lore');
     expect(bell.retired).toBe(true);
     expect((await indexOf(page, 'p_isle')).entries[bell.id]).toBeUndefined();
-    await page.click('#muse-e-back');
+    await page.click('#muse-e-trail a:last-of-type');
     await page.waitForSelector('#muse-type:not(.hidden)');
     await expect(page.locator('.muse-el-row-name').allInnerTexts()).resolves.toEqual([
       'Abyssal Rite',
@@ -911,7 +925,7 @@ describe('links, relationships and search (M-103)', () => {
     );
     await expect(row.locator('mark').innerText()).resolves.toBe('bells');
     await expect(page.locator('#muse-s-status').innerText()).resolves.toBe('One element.');
-    await expect(page.locator('#muse-s-back').innerText()).resolves.toMatch(/The Court/);
+    await expect(page.locator('#muse-s-trail').innerText()).resolves.toMatch(/The Court/);
 
     // Searching again from its own box; nothing found says so.
     await page.fill('#muse-s-box', 'nothing');
@@ -1316,7 +1330,7 @@ describe('photo libraries (M-104)', () => {
       await expect(page.locator(tile('img_up2', 'later')).isDisabled()).resolves.toBe(true);
 
       // It shows in the list, by its primary photo.
-      await page.click('#muse-e-back');
+      await page.click('#muse-e-trail a:last-of-type');
       await page.waitForSelector('#muse-type:not(.hidden)');
       await page.waitForSelector('.muse-el-row[data-id="el_peter"] .muse-el-thumb-img');
       await expect(
@@ -1580,10 +1594,10 @@ describe('versions (M-105)', () => {
   each('the project’s version is kept from its settings', async (page) => {
     await goTo(
       page,
-      '#/p/p_court',
+      '#/p/p_court/settings',
       () =>
-        !document.getElementById('muse-project').classList.contains('hidden') &&
-        document.getElementById('muse-p-title').textContent === 'The Court'
+        !document.getElementById('muse-settings').classList.contains('hidden') &&
+        document.getElementById('muse-p-rename-title').value === 'The Court'
     );
     await edit(page);
     await page.fill('#muse-p-versions-box-name', 'Draft one');
@@ -1631,9 +1645,11 @@ describe('versions (M-105)', () => {
 
   test('deleting a project deletes its versions', async () => {
     if (!browser) return;
-    const { context, page, errors } = await open(SCREENS.desktop, { hash: '#/p/p_isle' });
+    const { context, page, errors } = await open(SCREENS.desktop, {
+      hash: '#/p/p_isle/settings',
+    });
     try {
-      await page.waitForSelector('#muse-project:not(.hidden)');
+      await page.waitForSelector('#muse-settings:not(.hidden)');
       await edit(page);
       await page.click('#muse-p-versions-box-save');
       await saved(page);
@@ -1696,7 +1712,7 @@ describe('classifications (M-201)', () => {
   each(
     'a tree made on the home, an object classified as Longsword, the list filtered by Sword',
     async (page) => {
-      await goTo(page, '#/p/p_arms', shown('muse-project'));
+      await goTo(page, '#/p/p_arms/settings', shown('muse-settings'));
       await expect(page.locator('#muse-cf-empty').isVisible()).resolves.toBe(true);
 
       // A classification for objects.
@@ -1950,7 +1966,7 @@ describe('classifications (M-201)', () => {
   });
 
   each('a classification is made single only when no element holds two', async (page) => {
-    await goTo(page, '#/p/p_kit', shown('muse-project'));
+    await goTo(page, '#/p/p_kit/settings', shown('muse-settings'));
     await edit(page);
     await page.click('.muse-cf-mode-btn');
     await page.waitForFunction(
@@ -1963,7 +1979,7 @@ describe('classifications (M-201)', () => {
     await done(page);
     await page.waitForSelector('#muse-e-read:not(.hidden)');
     await expect(page.locator('#muse-e-classes .muse-class-path').count()).resolves.toBe(2);
-    await goTo(page, '#/p/p_kit', shown('muse-project'));
+    await goTo(page, '#/p/p_kit/settings', shown('muse-settings'));
     await edit(page);
     await page.waitForSelector('.muse-cf-mode-btn');
     await page.click('.muse-cf-mode-btn');
@@ -1987,7 +2003,7 @@ describe('classifications (M-201)', () => {
       await expect(page.locator('#muse-c-path').innerText()).resolves.toBe(
         'Weapons › Sword › Double Edge › Longsword'
       );
-      await goTo(page, '#/p/p_kit', shown('muse-project'));
+      await goTo(page, '#/p/p_kit/settings', shown('muse-settings'));
       await expect(page.locator('.muse-tree-name').count()).resolves.toBe(4);
       const overflow = await page.evaluate(
         () => document.documentElement.scrollWidth - document.documentElement.clientWidth
@@ -2639,11 +2655,11 @@ describe('the calendar (M-301)', () => {
           return;
         }
         const { context, page, errors } = await open(options, {
-          hash: '#/p/p_cal',
+          hash: '#/p/p_cal/settings',
           extra: CAL_PROJECT,
         });
         try {
-          await page.waitForSelector('#muse-project:not(.hidden)');
+          await page.waitForSelector('#muse-settings:not(.hidden)');
           await fn(page);
           expect(errors).toEqual([]);
           const overflow = await page.evaluate(
@@ -2952,7 +2968,7 @@ describe('events, epochs and lanes (M-302)', () => {
     async (page) => {
       // The home has a tile for each new type.
       const tiles = await texts(page.locator('.muse-section-tile'));
-      expect(tiles.slice(-2)).toEqual(['Events 1', 'Epochs 1']);
+      expect(tiles.slice(-3)).toEqual(['Events 1', 'Epochs 1', 'Timeline']);
 
       // A new event, by its name; then its date, significance, lane and epoch.
       await go(page, '#/p/p_war/t/event', '#muse-type:not(.hidden)');
@@ -3103,6 +3119,7 @@ describe('events, epochs and lanes (M-302)', () => {
   run(
     'lanes are made, linked, ordered and removed; a removed lane leaves its events in none',
     async (page) => {
+      await go(page, '#/p/p_war/settings', '#muse-settings:not(.hidden)');
       expect(await page.locator('#muse-l-list .muse-l-row').count()).toBe(2);
       await edit(page);
       await page.fill('#muse-l-new-name', 'South front');
@@ -3151,6 +3168,7 @@ describe('events, epochs and lanes (M-302)', () => {
   run(
     'a date field marked on the timeline, and one that ends it, make a life one bar; the characters follow',
     async (page) => {
+      await go(page, '#/p/p_war/settings', '#muse-settings:not(.hidden)');
       await edit(page);
       await page.click('[data-type="character"].muse-tab');
       await page.fill('#muse-f-new-label', 'Died');
@@ -3257,9 +3275,9 @@ describe('around the edges', () => {
   run(
     'deleting a project deletes its elements and index',
     SCREENS.desktop,
-    { hash: '#/p/p_isle' },
+    { hash: '#/p/p_isle/settings' },
     async (page) => {
-      await page.waitForSelector('#muse-project:not(.hidden)');
+      await page.waitForSelector('#muse-settings:not(.hidden)');
       await edit(page);
       await page.click('#muse-p-delete');
       await page.click('#muse-p-delete-yes');

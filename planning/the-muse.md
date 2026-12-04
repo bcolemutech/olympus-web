@@ -288,7 +288,7 @@ All under `muse_projects/{projectId}`. Owner only: rules check `resource.data.ow
 Built next, before M-400 (PL11).
 
 - **One Edit button on every page** (QM9–QM14; M-601): every page opens read-only; Edit shows every change control in place, Done hides them; parts save on their own with a warning for unsaved ones; New only while editing; photos browsed without it.
-- **The project home and Settings** (QM1–QM5; M-602): cover, title, short line, summary, stats (counts, photos, the timeline's span, last changed) and group tiles with the Timeline among them; a Settings page for classifications, lanes, fields, the calendar, versions, rename and delete; a trail back on every page.
+- **The project home and Settings** (QM1–QM5; M-602, built 2026-12-04): cover, title, short line, summary, stats (counts, photos, the timeline's span, last changed) and group tiles with the Timeline among them; a Settings page for classifications, lanes, fields, the calendar, versions, rename and delete; a trail back on every page.
 - **Reading** (QM6–QM8; M-603): lists as rows with a thumbnail and first line, the filter behind a button; element, class and schematic pages in reading order, empty sections hidden, long ones folded on a phone.
 
 ### M-400 Versions and export
