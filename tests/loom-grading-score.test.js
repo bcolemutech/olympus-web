@@ -222,7 +222,7 @@ describe('the registry', () => {
       const [table, key] = c.id.split('.');
       expect(c.weight).toBe(WEIGHTS[table][key]);
     }
-    expect(RUBRIC_VERSION).toBe(17);
+    expect(RUBRIC_VERSION).toBe(18);
   });
 
   test('the weights in the table are the criteria’s, kind by kind', () => {
@@ -395,6 +395,85 @@ describe('point of interest and place criteria', () => {
       have: 10,
       want: QUALITY.words.place,
     });
+  });
+});
+
+describe('custom actions (L-743; click-actions.md §4.7)', () => {
+  const LEVER = { id: 'pull', label: 'Pull the lever', rule: 'The gate rises.' };
+  const withActions = (map) => ({
+    ...map,
+    features: [{ ...map.features[0], actions: [LEVER] }, ...map.features.slice(1)],
+  });
+
+  test('a battle map wants a feature with an action: a bonus, so no map is marked down', () => {
+    const w = world();
+    expect(check('battleMap.actions', w, MAP)).toMatchObject({
+      progress: 0,
+      have: 0,
+      want: 1,
+      message: expect.stringContaining('set_actions'),
+    });
+    expect(check('battleMap.actions', w, withActions(MAP))).toEqual({ progress: 1 });
+    // A feature whose action is no good counts for nothing.
+    const bad = { ...MAP, features: [{ ...MAP.features[0], actions: [{ id: 'x' }] }] };
+    expect(check('battleMap.actions', w, bad).progress).toBe(0);
+    // It is a bonus: the score without it is full, and with it can't pass 100.
+    expect(criterion('battleMap.actions')).toMatchObject({ bonus: true, weight: 10 });
+    const plain = gradeBattleMap(w, MAP);
+    expect(plain.score).toBeGreaterThanOrEqual(0);
+    expect(gradeBattleMap(w, withActions(MAP)).score).toBeGreaterThanOrEqual(plain.score);
+    expect(gradeBattleMap(w, withActions(MAP)).score).toBeLessThanOrEqual(100);
+  });
+
+  test('a place or point of interest wants something to do there', () => {
+    const w = world();
+    const inn = w.places.plc_inn;
+    // Its own map has features but no actions: nothing to do yet.
+    expect(check('place.actions', w, inn, 'place')).toMatchObject({
+      progress: 0,
+      message: expect.stringContaining('set_actions'),
+    });
+    // An action on the place itself.
+    expect(check('place.actions', w, { ...inn, actions: [LEVER] }, 'place')).toEqual({
+      progress: 1,
+    });
+    // Or on a feature of its own map.
+    const featured = { ...w, battleMaps: { ...w.battleMaps, bm_inn: withActions(MAP) } };
+    expect(check('place.actions', featured, inn, 'place')).toEqual({ progress: 1 });
+    // Or on an object of it.
+    const lever = {
+      ...MAP,
+      geometry: {
+        ...(MAP.geometry || {}),
+        objects: [{ id: 'lever', kind: 'lever', actions: [LEVER] }],
+      },
+    };
+    const objected = { ...w, battleMaps: { ...w.battleMaps, bm_inn: lever } };
+    expect(check('place.actions', objected, inn, 'place')).toEqual({ progress: 1 });
+    // A generic map is shared by many places: its features aren't this one's.
+    const generic = {
+      ...w,
+      battleMaps: { ...w.battleMaps, bm_inn: { ...withActions(MAP), generic: { kind: 'tavern' } } },
+    };
+    expect(check('place.actions', generic, inn, 'place').progress).toBe(0);
+    // A point of interest the same.
+    const ruin = w.locations.ruin;
+    expect(check('place.actions', w, ruin, 'poi').progress).toBe(0);
+    expect(check('place.actions', w, { ...ruin, actions: [LEVER] }, 'poi')).toEqual({
+      progress: 1,
+    });
+    expect(criterion('place.actions')).toMatchObject({ bonus: true, weight: 5 });
+  });
+
+  test('a bonus adds points over the rest and never takes any away', () => {
+    const w = world();
+    const inn = w.places.plc_inn;
+    const without = gradePlace(w, inn, { layers });
+    const withOne = gradePlace(w, { ...inn, actions: [LEVER] }, { layers });
+    expect(withOne.score).toBeGreaterThanOrEqual(without.score);
+    expect(withOne.score).toBeLessThanOrEqual(100);
+    expect(without.checklist.map((i) => i.criterion)).toContain('place.actions');
+    expect(withOne.checklist.map((i) => i.criterion)).not.toContain('place.actions');
   });
 });
 
@@ -739,7 +818,10 @@ describe('character, battle map, realm and world criteria', () => {
       );
       const graded = gradeBattleMap(w, big);
       expect(graded).toMatchObject({ score: 100, band: 'legendary' });
-      expect(graded.checklist.map((i) => i.criterion)).toEqual(['battleMap.art']);
+      expect(graded.checklist.map((i) => i.criterion)).toEqual([
+        'battleMap.actions',
+        'battleMap.art',
+      ]);
     });
 
     test('the work list names what lacks art', () => {

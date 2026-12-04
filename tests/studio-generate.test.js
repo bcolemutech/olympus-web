@@ -166,7 +166,16 @@ const CELLAR = {
   // Stored as the tools store it: a wall down its middle with a door, and a cask.
   geometry: require('../functions/loom-canon/map-geometry').normalize({
     ground: [{ id: 'floor', material: 'stone', shape: { rect: { x: 0, y: 0, w: 80, h: 45 } } }],
-    walls: [{ id: 'w1', material: 'stone', points: [[40, 0], [40, 45]] }],
+    walls: [
+      {
+        id: 'w1',
+        material: 'stone',
+        points: [
+          [40, 0],
+          [40, 45],
+        ],
+      },
+    ],
     doors: [{ id: 'd1', wall: 'w1', from: [40, 20], to: [40, 25] }],
     objects: [{ id: 'cask', kind: 'barrel', at: [15, 15] }],
   }),

@@ -102,6 +102,7 @@ async function newPage(options = {}) {
       'moveToCell',
       'doorAction',
       'objectAction',
+      'customAction',
       'lookAt',
       'enter',
       'suggest',
@@ -863,4 +864,123 @@ describe('Look and Enter (L-742)', () => {
       await page.close();
     }
   );
+});
+
+// ── Custom actions (L-743) ────────────────────────────────────────────
+
+describe.each(['d20-fantasy', 'pool-scifi'])('custom actions (L-743) under %s', (id) => {
+  const system = BUILT_IN[id];
+  // Mira, in the room, with two things to do; the second is dearer.
+  const ask = { id: 'ask-rumours', label: 'Ask for rumours', category: 'talk', cost: 3 };
+  const MIRA = { id: 'mira', name: 'Mira', x: 4, y: 6, actions: [ask] };
+
+  withBrowser('a character’s action is in their menu at its cost, and is taken', async () => {
+    const page = await newPage();
+    await showBattle(page, sentTo(system, { x: 1, y: 3 }, { people: [MIRA] }));
+    const at = await squareAt(page, MIRA);
+    await page.mouse.click(at.x, at.y);
+    await page.waitForSelector('.loom-map-menu');
+    const items = (await menuOf(page)).items;
+    expect(items.find((i) => i.label === 'Ask for rumours')).toEqual({
+      label: 'Ask for rumours',
+      note: '3 AP',
+      disabled: false,
+    });
+    await page.click('.loom-map-menu-item:has-text("Ask for rumours")');
+    expect(await callsOf(page)).toEqual([
+      ['customAction', 'mira', 'ask-rumours', 'ask for rumours'],
+    ]);
+    expect(await menuOf(page)).toBeNull();
+    expect(page.errors).toEqual([]);
+    await page.close();
+  });
+
+  withBrowser('a character too far off: greyed out, saying how close to get', async () => {
+    const page = await newPage();
+    const far = { ...MIRA, x: 9, y: 3 };
+    await showBattle(page, sentTo(system, { x: 1, y: 3 }, { people: [far] }));
+    const at = await squareAt(page, far);
+    await page.mouse.click(at.x, at.y);
+    await page.waitForSelector('.loom-map-menu');
+    expect((await menuOf(page)).items.find((i) => i.label === 'Ask for rumours')).toEqual({
+      label: 'Ask for rumours',
+      note: 'Get closer: within 6 squares.',
+      disabled: true,
+    });
+    expect(await callsOf(page)).toEqual([]);
+    await page.close();
+  });
+
+  withBrowser('too little AP: greyed out with what it costs', async () => {
+    const page = await newPage();
+    await showBattle(page, sentTo(system, { x: 1, y: 3 }, { ap: 2, people: [MIRA] }));
+    const at = await squareAt(page, MIRA);
+    await page.mouse.click(at.x, at.y);
+    await page.waitForSelector('.loom-map-menu');
+    expect((await menuOf(page)).items.find((i) => i.label === 'Ask for rumours')).toMatchObject({
+      disabled: true,
+      note: 'Costs 3 AP; you have 2.',
+    });
+    await page.close();
+  });
+
+  withBrowser('a feature’s action: from beside it, taken; from afar, greyed out', async () => {
+    const page = await newPage();
+    const pull = { id: 'pull-lever', label: 'Pull the lever', category: 'interact', cost: 4 };
+    for (const [from, enabled] of [
+      [{ x: 9, y: 6 }, true],
+      [{ x: 7, y: 6 }, false],
+    ]) {
+      const sent = sentTo(system, from);
+      sent.data.features[0].actions = [pull];
+      await showBattle(page, sent);
+      const at = await squareAt(page, ALTAR);
+      await page.mouse.click(at.x, at.y);
+      await page.waitForSelector('.loom-map-menu');
+      const item = (await menuOf(page)).items.find((i) => i.label === 'Pull the lever');
+      expect(item).toMatchObject({ disabled: !enabled });
+      if (enabled) {
+        await page.click('.loom-map-menu-item:has-text("Pull the lever")');
+        expect(await callsOf(page)).toEqual([
+          ['customAction', 'feature:altar', 'pull-lever', 'pull the lever'],
+        ]);
+      } else {
+        expect(item.note).toBe('Walk beside it first.');
+        await page.keyboard.press('Escape');
+      }
+    }
+    expect(page.errors).toEqual([]);
+    await page.close();
+  });
+
+  withBrowser('a place in town: its action in its menu, taken', async () => {
+    const page = await newPage();
+    const data = TOWN();
+    data.places[1].actions = [{ id: 'rent-room', label: 'Rent a room', category: 'talk' }];
+    await showTown(page, data);
+    const at = await townAt(page, { x: 700, y: 520 });
+    await page.mouse.click(at.x, at.y);
+    await page.waitForSelector('.loom-map-menu');
+    expect(await labelsOf(page)).toContain('Rent a room');
+    await page.click('.loom-map-menu-item:has-text("Rent a room")');
+    expect(await callsOf(page)).toEqual([['customAction', 'pl_inn', 'rent-room', 'rent a room']]);
+    expect(page.errors).toEqual([]);
+    await page.close();
+  });
+
+  withBrowser('a place on the world map: its action in its menu, taken', async () => {
+    const page = await newPage();
+    const data = worldMap();
+    const birch = data.places.find((p) => p.id === 'b');
+    birch.actions = [{ id: 'pray', label: 'Pray at the cairn', category: 'inspect' }];
+    await showWorld(page, data);
+    const at = await worldAt(page, { x: 800, y: 200 });
+    await page.mouse.click(at.x, at.y);
+    await page.waitForSelector('.loom-map-menu');
+    expect(await labelsOf(page)).toContain('Pray at the cairn');
+    await page.click('.loom-map-menu-item:has-text("Pray at the cairn")');
+    expect(await callsOf(page)).toEqual([['customAction', 'b', 'pray', 'pray at the cairn']]);
+    expect(page.errors).toEqual([]);
+    await page.close();
+  });
 });

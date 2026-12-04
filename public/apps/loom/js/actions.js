@@ -885,6 +885,125 @@
     },
   });
 
+  // ── Custom actions (L-743; planning/click-actions.md §4.4, CK4) ──
+  // What an author gave a character, a place or a feature to do: "Pull the
+  // lever", "Bribe the guard". They arrive on the thing's row as `actions:
+  // [{ id, label, category, cost? }]` (never the rule, which is the GM's);
+  // each is offered once, in the menu of whatever carries it, and sends
+  // { verb: 'custom', target, actionId }. A place's are sent only while the
+  // player is at it, so they are offered as they come; a character's and a
+  // feature's are greyed out, with the reason, out of reach (the server
+  // checks it again).
+
+  var TALK_RANGE = 6; // squares: a character's custom action, as Talk (§4.3)
+
+  /** The custom actions on a row, or none. */
+  function customOf(row) {
+    return (row && row.actions) || [];
+  }
+
+  /**
+   * Registers custom actions for one kind of thing. `rowOf(thing)` is the row
+   * carrying them, `targetOf(thing)` what the server is told ('feature:id' or
+   * an id), `reach(ctx, thing)` the reason it is out of reach or null, and
+   * `onMap` whether it is paid for in AP (a battle map).
+   */
+  function custom(id, appliesTo, rowOf, targetOf, reach, onMap) {
+    register({
+      id: id,
+      label: function (ctx, thing, a) {
+        return a.label;
+      },
+      category: function (ctx, thing, a) {
+        return a.category || 'interact';
+      },
+      appliesTo: [appliesTo],
+      options: function (ctx, thing) {
+        return customOf(rowOf(thing));
+      },
+      reach: function (ctx, thing) {
+        return Boolean(reach(ctx, thing));
+      },
+      available: function (ctx, thing, a) {
+        var why = reach(ctx, thing);
+        if (why) return why;
+        if (!onMap) return true;
+        if (acted(ctx)) return ACTED;
+        return short(ctx, a.cost) || true;
+      },
+      note: function (ctx, thing, a) {
+        return onMap ? noted(ctx, a.cost, apOff(ctx) ? 'your action' : '') : undefined;
+      },
+      build: function (ctx, thing, a) {
+        return {
+          verb: 'custom',
+          target: targetOf(thing),
+          actionId: a.id,
+          said: a.label.charAt(0).toLowerCase() + a.label.slice(1),
+        };
+      },
+    });
+  }
+
+  custom(
+    'battle.custom.person',
+    'battle:person',
+    function (thing) {
+      return thing.person;
+    },
+    function (thing) {
+      return thing.person.id;
+    },
+    function (ctx, thing) {
+      return distance(thing.here, thing.cell) > TALK_RANGE
+        ? 'Get closer: within ' + TALK_RANGE + ' squares.'
+        : null;
+    },
+    true
+  );
+  custom(
+    'battle.custom.feature',
+    'battle:square',
+    function (thing) {
+      return thing.feature;
+    },
+    function (thing) {
+      return 'feature:' + thing.feature.id;
+    },
+    function (ctx, thing) {
+      return besideFeature(thing) ? null : 'Walk beside it first.';
+    },
+    true
+  );
+  custom(
+    'town.custom.place',
+    'town:place',
+    function (thing) {
+      return thing.place;
+    },
+    function (thing) {
+      return thing.place.id;
+    },
+    function () {
+      return null;
+    },
+    false
+  );
+  custom(
+    'world.custom.place',
+    'world:place',
+    function (thing) {
+      return thing.place;
+    },
+    function (thing) {
+      return thing.place.id;
+    },
+    function () {
+      return null;
+    },
+    false
+  );
+
   // ── Menus ─────────────────────────────────────────
 
   function valueOf(field, ctx, thing, target) {
@@ -915,7 +1034,7 @@
           label: valueOf(action.label, ctx, thing, target),
           note: why || (action.note ? action.note(ctx, thing, target) : undefined),
           disabled: Boolean(why),
-          category: action.category,
+          category: valueOf(action.category, ctx, thing, target),
           primary: Boolean(action.primary),
           outOfReach: Boolean(why && action.reach && action.reach(ctx, thing)),
           build: build,
@@ -996,6 +1115,9 @@
         return;
       case 'object':
         play.objectAction(built.object, built.action, built.said);
+        return;
+      case 'custom':
+        play.customAction(built.target, built.actionId, built.said);
         return;
       case 'look':
         // A place or a route looked at is brought into view as well (L-742).

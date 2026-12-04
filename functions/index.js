@@ -857,6 +857,15 @@ exports.loomPlayTurn = onCall(async (request) => {
       objectId(action.object) &&
       typeof action.act === 'string' &&
       /^[a-z][a-z0-9-]{0,23}$/.test(action.act);
+    // A custom action chosen from a character's, a place's or a feature's menu
+    // (L-743): the thing ("feature:<id>" on this map, else an id) and its action.
+    const custom =
+      typeof action === 'object' &&
+      action.verb === 'custom' &&
+      typeof action.target === 'string' &&
+      /^(feature:)?[A-Za-z0-9_-]{1,80}$/.test(action.target) &&
+      typeof action.actionId === 'string' &&
+      /^[a-z0-9][a-z0-9-]{0,39}$/.test(action.actionId);
     // "What's here?" on a battle map (#672), and Look at anything (L-742).
     const looking = typeof action === 'object' && action.verb === 'look' && lookOf(action);
     // Enter (L-742): onto a place's map from where the save stands.
@@ -898,6 +907,7 @@ exports.loomPlayTurn = onCall(async (request) => {
       !bare &&
       !door &&
       !objecting &&
+      !custom &&
       !moving &&
       !attacking &&
       !resting &&
@@ -916,6 +926,7 @@ exports.loomPlayTurn = onCall(async (request) => {
           '{ verb: "rest", rest: "short" | "long" }, { verb: "dash" | "dodge" | "withdraw" | "stand" }, ' +
           '{ verb: "ready", attack?, target? }, { verb: "use", feature: <feature id> }, ' +
           '{ verb: "object", object: <object id>, act: <action id> }, ' +
+          '{ verb: "custom", target: <id> | "feature:<id>", actionId: <action id> }, ' +
           '{ verb: "look", cell: { x, y } | door: <door id> | object: <object id> | ' +
           'person: <character id> | place: <place id> | route: { from, to } | ' +
           'point: { x, y }, street? }, { verb: "enter", place: <place id> }, ' +
@@ -981,44 +992,46 @@ exports.loomPlayTurn = onCall(async (request) => {
                         ? lookOf(action)
                         : action.verb === 'enter'
                           ? { verb: 'enter', place: action.place }
-                          : action.verb === 'object'
-                            ? { verb: 'object', object: action.object, act: action.act }
-                            : action.verb === 'door'
-                              ? { verb: 'door', door: action.door, open: action.open }
-                              : action.verb === 'rest'
-                                ? { verb: 'rest', rest: action.rest }
-                                : ['dash', 'dodge', 'withdraw', 'stand', 'ready', 'use'].includes(
-                                      action.verb
-                                    )
-                                  ? {
-                                      verb: action.verb,
-                                      ...(action.attack ? { attack: action.attack } : {}),
-                                      ...(action.target ? { target: action.target } : {}),
-                                      ...(action.feature ? { feature: action.feature } : {}),
-                                    }
-                                  : action.verb === 'attack'
+                          : action.verb === 'custom'
+                            ? { verb: 'custom', target: action.target, actionId: action.actionId }
+                            : action.verb === 'object'
+                              ? { verb: 'object', object: action.object, act: action.act }
+                              : action.verb === 'door'
+                                ? { verb: 'door', door: action.door, open: action.open }
+                                : action.verb === 'rest'
+                                  ? { verb: 'rest', rest: action.rest }
+                                  : ['dash', 'dodge', 'withdraw', 'stand', 'ready', 'use'].includes(
+                                        action.verb
+                                      )
                                     ? {
-                                        verb: 'attack',
-                                        target: action.target,
+                                        verb: action.verb,
                                         ...(action.attack ? { attack: action.attack } : {}),
-                                        ...(action.subdue ? { subdue: true } : {}),
+                                        ...(action.target ? { target: action.target } : {}),
+                                        ...(action.feature ? { feature: action.feature } : {}),
                                       }
-                                    : action.verb === 'end-turn' ||
-                                        action.verb === 'continue' ||
-                                        action.verb === 'confirm' ||
-                                        action.verb === 'search'
-                                      ? { verb: action.verb }
-                                      : action.point !== undefined
-                                        ? {
-                                            verb: action.verb,
-                                            point: { x: action.point.x, y: action.point.y },
-                                          }
-                                        : typeof action.target === 'string'
-                                          ? { verb: action.verb, target: action.target }
-                                          : {
-                                              verb: 'move',
-                                              cell: { x: action.cell.x, y: action.cell.y },
-                                            },
+                                    : action.verb === 'attack'
+                                      ? {
+                                          verb: 'attack',
+                                          target: action.target,
+                                          ...(action.attack ? { attack: action.attack } : {}),
+                                          ...(action.subdue ? { subdue: true } : {}),
+                                        }
+                                      : action.verb === 'end-turn' ||
+                                          action.verb === 'continue' ||
+                                          action.verb === 'confirm' ||
+                                          action.verb === 'search'
+                                        ? { verb: action.verb }
+                                        : action.point !== undefined
+                                          ? {
+                                              verb: action.verb,
+                                              point: { x: action.point.x, y: action.point.y },
+                                            }
+                                          : typeof action.target === 'string'
+                                            ? { verb: action.verb, target: action.target }
+                                            : {
+                                                verb: 'move',
+                                                cell: { x: action.cell.x, y: action.cell.y },
+                                              },
           }
         : { actionText: actionText.trim() }),
     });

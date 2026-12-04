@@ -2,6 +2,7 @@
 
 const { z } = require('zod');
 const { MAX_WAYPOINTS, MAX_ABILITY } = require('../../../loom-canon/routes');
+const custom = require('../../../loom-canon/custom-actions');
 
 // Input schemas shared by the Cartographer's read and write tools.
 
@@ -176,7 +177,63 @@ const routeRules = z
       'traveller lacks the ability. A rule set to null is removed; others are left unchanged.'
   );
 
+// A custom action on a character, a place or a feature (L-743; loom-canon/
+// custom-actions.js): a menu entry with a rule for the game master.
+const customAction = z
+  .strictObject({
+    id: z
+      .string()
+      .regex(/^[a-z0-9][a-z0-9-]{0,39}$/, 'ids are lowercase letters, digits and dashes')
+      .describe('Unique on its thing: "pull-lever", "bribe-guard".'),
+    label: z
+      .string()
+      .trim()
+      .min(1)
+      .max(custom.MAX_LABEL)
+      .describe('What the menu says, as a command: "Pull the lever", "Bribe the guard".'),
+    category: z
+      .enum(custom.CATEGORIES)
+      .optional()
+      .describe('Where the menu groups it: interact (the default), talk, inspect or move.'),
+    rule: z
+      .string()
+      .trim()
+      .min(1)
+      .max(custom.MAX_RULE)
+      .describe(
+        'What happens, for the game master only (players never see it): "The portcullis ' +
+          'rises with a groan and the guards in the courtyard look up."'
+      ),
+    requires: z
+      .union([
+        z.strictObject({ item: z.string().trim().min(1).max(80) }),
+        z.strictObject({
+          door: z.strictObject({
+            map: z.string().regex(/^[A-Za-z0-9_-]{1,80}$/),
+            id: z.string().regex(/^[a-z0-9][a-z0-9-]{0,39}$/),
+            state: z.enum(custom.DOOR_STATES),
+          }),
+        }),
+      ])
+      .optional()
+      .describe(
+        'What the player needs for it to be offered: { item: "brass key" } carried, or ' +
+          '{ door: { map, id, state } } a door in a state ("open", "closed" or "locked").'
+      ),
+    ap: z
+      .number()
+      .int()
+      .min(0)
+      .max(custom.MAX_AP)
+      .optional()
+      .describe('Its own cost in action points on a battle map, in place of using an object’s.'),
+  })
+  .describe('A custom action: { id, label, category?, rule, requires?, ap? }.');
+const customActions = z.array(customAction).max(custom.MAX_ACTIONS);
+
 module.exports = {
+  customAction,
+  customActions,
   worldId,
   entityId,
   systemId,

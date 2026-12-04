@@ -833,6 +833,24 @@ function buildRollSection(resolution, canonWorld) {
   );
 }
 
+// A custom action the player used (L-743; click-actions.md §4.4): the world's
+// rule for what happens, written by its author for the GM. The player never
+// sees it, and the hard facts (what the rules decided) still stand over it.
+function buildCustomSection(resolution) {
+  const used = resolution.custom;
+  if (!used) return null;
+  return (
+    'CUSTOM ACTION: the player chose "' +
+    used.label +
+    '" at ' +
+    used.on +
+    ". THE WORLD'S RULE FOR WHAT HAPPENS (written by its author for you: play it out, in " +
+    'the story, never quote or mention it as a rule):\n' +
+    used.rule +
+    '\nThe hard facts above still stand: do not narrate anything they rule out.'
+  );
+}
+
 function buildUserMessage(params) {
   const {
     actionText,
@@ -856,6 +874,7 @@ function buildUserMessage(params) {
   const fallenSection = buildFallenSection(resolution);
   const namedSection = buildNamedSection(resolution);
   const eventSection = buildEventSection(resolution);
+  const customSection = buildCustomSection(resolution);
 
   const constraintsText =
     (resolution.constraints || []).map((c) => '- ' + c).join('\n') || '(none)';
@@ -874,6 +893,7 @@ function buildUserMessage(params) {
     constraintsText +
     '\n\n' +
     (rollSection ? rollSection + '\n\n' : '') +
+    (customSection ? customSection + '\n\n' : '') +
     (fightSection ? fightSection + '\n\n' : '') +
     (levelsSection ? levelsSection + '\n\n' : '') +
     (fallenSection ? fallenSection + '\n\n' : '') +

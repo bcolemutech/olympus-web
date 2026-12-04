@@ -28,6 +28,7 @@ const conditions = require('../loom-canon/conditions');
 const sheets = require('../loom-canon/sheets');
 const mapDoors = require('../loom-canon/doors');
 const mapObjects = require('../loom-canon/objects');
+const customActions = require('../loom-canon/custom-actions');
 const secrets = require('../loom-canon/secrets');
 const noticing = require('./noticing');
 const sight = require('../loom-canon/sight');
@@ -1878,6 +1879,10 @@ function evaluateAction(proposedAction, characterState, dice, canonWorld) {
       constraints: droppedLines(paid).concat(tactic.constraints),
     };
   }
+  // A custom action an author gave a character, a place or a feature (L-743).
+  if (String(proposedAction.verb || '').toLowerCase() === 'custom') {
+    return evaluateCustom(proposedAction, characterState, canonWorld);
+  }
   // An attack at someone on the map (L-822): by the combat module, its
   // reach or range its own; ruled, not narrated, unless a fight starts or
   // ends. Its cost is the attack's own, or the system's (L-832).
@@ -1967,6 +1972,38 @@ function evaluateAction(proposedAction, characterState, dice, canonWorld) {
       fought ? fought.constraints : []
     ),
     ...(fought && fought.fight ? { fight: fought.fight } : {}),
+  };
+}
+
+// A custom action (L-743; planning/click-actions.md §4.4): one an author
+// gave a character, a place or a feature, chosen from the click menu.
+// Turned down plainly, spending nothing, when its target isn't there, is out
+// of sight or reach, or what it requires isn't met; otherwise paid for like
+// using an object, and its rule handed to NARRATE for the GM to play out.
+function evaluateCustom(proposedAction, characterState, canonWorld) {
+  const customs = require('./custom');
+  const plain = (line) => ({ ...blocked(line), plain: true });
+  const params = proposedAction.params || {};
+  const located = customs.locate(canonWorld, characterState, (proposedAction.targets || [])[0]);
+  const action = located && customActions.find(located.thing, String(params.actionId || ''));
+  if (!action) return plain("There's nothing like that to do here.");
+  const no = customs.refusal(canonWorld, characterState, located, action);
+  if (no) return plain(no);
+  const { map } = maps.positionOf(canonWorld || {}, characterState);
+  const paid = payFor(
+    characterState,
+    canonWorld,
+    map,
+    customs.priced(located, action),
+    longKey(proposedAction)
+  );
+  if (paid.refused) return plain(paid.refused);
+  const label = action.label.charAt(0).toLowerCase() + action.label.slice(1);
+  return {
+    outcome: 'success',
+    mutations: paid.free ? [] : [turnSet(paid.turn)],
+    constraints: droppedLines(paid).concat(['You ' + label + '.']),
+    custom: { label: action.label, on: located.name, kind: located.kind, rule: action.rule },
   };
 }
 
@@ -2670,6 +2707,8 @@ function evaluate(
     ...(resolution.held ? { held: Object.freeze({ ...resolution.held }) } : {}),
     // What the named characters chose in the fight (L-825), for the GM.
     ...(resolution.named ? { named: Object.freeze(resolution.named.slice()) } : {}),
+    // A custom action used (L-743) and its rule, for the GM.
+    ...(resolution.custom ? { custom: Object.freeze({ ...resolution.custom }) } : {}),
     // A rest taken (L-827), for the GM.
     ...(resolution.rest ? { rest: Object.freeze({ ...resolution.rest }) } : {}),
     // The time it took and the dawns and dusks on the way (L-373), for the GM (L-375).
