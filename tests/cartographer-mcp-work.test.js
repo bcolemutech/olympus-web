@@ -537,9 +537,9 @@ test('get_character and get_battle_map show their score, band and weighted check
     // Art is a bonus (L-947).
     ['battleMap.art', 5],
     ['battleMap.features', 20],
-    ['battleMap.exits', 20],
     // Features with actions are a bonus (L-743).
     ['battleMap.actions', 10],
+    ['battleMap.exits', 20],
   ]);
   // The gateway has an exit and nothing else.
   expect(map.checklist.find((c) => c.id === 'battleMap.exits').met).toBe(true);

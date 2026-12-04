@@ -811,7 +811,10 @@ test('every action is data: an id, a category, the kinds it applies to, availabl
     expect(typeof a.id).toBe('string');
     expect(ids.has(a.id)).toBe(false);
     ids.add(a.id);
-    expect(Object.keys(actions.CATEGORIES)).toContain(a.category);
+    // A category is a name, or (for actions offered once per option, such as an
+    // author's own, L-743) a function that names it for each.
+    if (typeof a.category === 'function') expect(a.options).toBeDefined();
+    else expect(Object.keys(actions.CATEGORIES)).toContain(a.category);
     expect(a.appliesTo.length).toBeGreaterThan(0);
     a.appliesTo.forEach((k) => expect(k).toMatch(/^(battle|town|world):[a-z]+$/));
     expect(typeof a.available).toBe('function');
