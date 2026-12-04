@@ -3,7 +3,7 @@
 
   // The home page (planning/the-muse.md §5, M-100; M-101 / #889): the
   // owner's projects as cards, with cover, title and short description, and
-  // New project.
+  // New project, shown while the page's Edit is on (M-601).
 
   var Muse = window.Muse;
   var state = Muse.state;
@@ -75,6 +75,11 @@
         openForm(false);
       });
       Muse.$('muse-new-form').addEventListener('submit', submit);
+      Muse.editing.when('home', function (on) {
+        if (on) return;
+        Muse.$('muse-new-form').reset();
+        openForm(false);
+      });
     },
 
     show: function () {
