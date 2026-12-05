@@ -11,6 +11,7 @@ const { townTools } = require('./town-tools');
 const { mapTools } = require('./map-tools');
 const { levelTools } = require('./level-tools');
 const { patchTools } = require('./patch-tools');
+const { actionTools } = require('./action-tools');
 const { generatorTools } = require('./generator-tools');
 const { studioTools } = require('./studio-tools');
 const { materialTools } = require('./material-tools');
@@ -1158,6 +1159,8 @@ function cartographerApp({ reader, writer, art, studio, systems }) {
       ...mapTools({ writer }),
       ...levelTools({ writer, worldFor }),
       ...patchTools({ writer, worldFor }),
+      // Custom actions on characters, places and features (L-743).
+      ...actionTools({ writer }),
       // Seeded generators (L-929): a first draft of a battle map to edit.
       ...generatorTools({ writer }),
       // Materials and the object catalog (L-925): list them, give a world's own art.

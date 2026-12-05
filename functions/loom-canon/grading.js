@@ -55,8 +55,26 @@
 // the isometric view, and only a floor painting earns the art bonus (L-956).
 // 17: a battle map's top-down artwork, shown flat, earns the art bonus and its
 // look in full (L-961).
-const RUBRIC_VERSION = 17;
+const RUBRIC_VERSION = 18;
 // The gate. Above it, the score's band.
+// Custom actions (L-743), for the criteria that ask for them.
+const hasActions = (thing) => require('./custom-actions').actionsOf(thing).length > 0;
+const featuresWithActions = (map) => ((map && map.features) || []).filter(hasActions);
+
+// Whether something can be done at a place (L-743): it has a custom action, or
+// a feature or object of its own battle map does.
+function somethingToDo(world, entity) {
+  if (hasActions(entity)) return true;
+  const maps = require('./maps');
+  if (maps.kindOf(world, entity) !== 'own') return false;
+  const map = maps.mapOf(world, entity);
+  const geometry = (map && map.geometry) || {};
+  return (
+    featuresWithActions(map).length > 0 ||
+    (geometry.objects || []).some((o) => o && Array.isArray(o.actions) && o.actions.length > 0)
+  );
+}
+
 const GRADES = ['unbuilt', 'stub', 'playable'];
 const BANDS = ['unbuilt', 'stub', 'playable', 'rich', 'vivid', 'legendary'];
 const BAND_FROM = Object.freeze({ rich: 40, vivid: 70, legendary: 90 });
@@ -86,11 +104,13 @@ const WEIGHTS = Object.freeze({
     // a bonus too (L-718).
     region: 5,
   },
-  place: { ownMap: 15, mapArt: 5, someone: 15, lore: 30, description: 10, foes: 10 },
+  // actions is a bonus too (L-743).
+  place: { ownMap: 15, mapArt: 5, someone: 15, lore: 30, description: 10, foes: 10, actions: 5 },
   // token is a bonus too (L-934).
   character: { description: 25, lore: 15, faction: 10, sheet: 20, attacks: 15, token: 10 },
   // art is a bonus: points over the 100 the rest make, capped at 100 (L-947).
-  battleMap: { drawn: 30, look: 30, art: 5, features: 20, exits: 20 },
+  // actions is a bonus too (L-743).
+  battleMap: { drawn: 30, look: 30, art: 5, features: 20, exits: 20, actions: 10 },
   // land is a realm's alone: a region's shape is asked of its map (L-718).
   realm: { description: 30, lore: 30, people: 20, land: 20 },
   // A region's wilds (L-368): its danger level, and events that fit its ground.
@@ -118,6 +138,8 @@ const QUALITY = Object.freeze({
   words: { place: 60, character: 40, realm: 80, lore: 60 },
   // Named features a battle map wants.
   features: 2,
+  // Features with a custom action a battle map wants (L-743).
+  featureActions: 1,
   // People found at a point of interest or a place in town, and lore
   // entries about it, that it wants.
   placePeople: 2,
@@ -647,6 +669,30 @@ const CRITERIA = Object.freeze([
     },
   },
   {
+    // Something to do there (L-743; click-actions.md §4.7, CK4): a custom
+    // action on it, or on a feature or object of its own battle map (a
+    // generic map is shared, so its features aren't the place's). A bonus,
+    // as map art is: points over the rest, so a place built without one is
+    // not marked down and the Nisia calibration stands.
+    id: 'place.actions',
+    kinds: ['poi', 'place'],
+    weight: WEIGHTS.place.actions,
+    bonus: true,
+    feature: 'L-743',
+    label: 'Something to do there (a bonus)',
+    need: 'actions',
+    tool: 'set_actions',
+    check: (world, entity) =>
+      somethingToDo(world, entity)
+        ? met()
+        : {
+            progress: 0,
+            message:
+              'Nothing here has a custom action: give it one, or a feature on its own map, with ' +
+              'set_actions.',
+          },
+  },
+  {
     // Foes at a dangerous place (L-824; combat GR1): one with danger set has
     // hostile figures on its battle map or hostile characters found there.
     // Encounter tables join it with wilderness travel and rests (L-827).
@@ -899,6 +945,29 @@ const CRITERIA = Object.freeze([
         have,
         want: QUALITY.features,
         message: `It needs ${QUALITY.features} named features (it has ${have}).`,
+      };
+    },
+  },
+  {
+    // Features with a custom action (L-743; §4.7): "Pull the lever". A bonus.
+    id: 'battleMap.actions',
+    kinds: ['battleMap'],
+    weight: WEIGHTS.battleMap.actions,
+    bonus: true,
+    feature: 'L-743',
+    label: 'Features with actions (a bonus)',
+    need: 'actions',
+    tool: 'set_actions',
+    check: (world, map) => {
+      const have = featuresWithActions(map).length;
+      if (have >= QUALITY.featureActions) return met();
+      return {
+        progress: share(have, QUALITY.featureActions),
+        have,
+        want: QUALITY.featureActions,
+        message:
+          `It needs ${QUALITY.featureActions} feature with a custom action (it has ${have}): ` +
+          'set_actions, target feature.',
       };
     },
   },

@@ -30,6 +30,8 @@ const clock = require('../loom-canon/clock');
 const maps = require('../loom-canon/maps');
 const mapDoors = require('../loom-canon/doors');
 const mapObjects = require('../loom-canon/objects');
+const customActions = require('../loom-canon/custom-actions');
+const customs = require('./custom');
 const mapPaths = require('../loom-canon/map-paths');
 const { systemOf } = require('../loom-canon/checks');
 const { withAp } = require('../loom-canon/sheets');
@@ -612,6 +614,18 @@ async function runTurnPipeline(params) {
     // and the check are the rules' (../loom-turn/adjudicate.js evaluateSearch).
     actionText = 'search the area';
     proposedAction = { verb: 'search', targets: [], params: {} };
+  } else if (action && action.verb === 'custom') {
+    // A custom action chosen from a character's, a place's or a feature's
+    // menu (L-743): no model reads it; ADJUDICATE checks it and NARRATE is
+    // given its rule (./custom.js).
+    const located = customs.locate(canonWorld, save, String(action.target || ''));
+    const chosen = located && customActions.find(located.thing, String(action.actionId || ''));
+    actionText = chosen ? chosen.label : 'do something';
+    proposedAction = {
+      verb: 'custom',
+      targets: [String(action.target || '')],
+      params: { actionId: String(action.actionId || '') },
+    };
   } else if (action && action.verb === 'object') {
     // An object's action chosen from its menu (L-926): no model reads it.
     const here = maps.positionOf(canonWorld, save).map;
@@ -906,6 +920,8 @@ function withFate(canonWorld, save, resolution, told) {
 function townTargetOf(action, canonWorld, save) {
   if (action.point) return { point: action.point };
   if (action.verb === 'continue') return townPlanOf(save) ? { plan: true } : null;
+  // A custom action names its place without walking to it (L-743).
+  if (action.verb === 'custom') return null;
   const place = action.target && (canonWorld.places || {})[action.target];
   if (place && place.locationId === save.location) return { placeId: place.id };
   return null;

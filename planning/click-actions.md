@@ -1,6 +1,6 @@
 # The Loom — Click Actions — Design Document v0.1
 
-**Status:** Decided (2026-10-11); **refreshed 2026-12-02** (§3.1), since L-926 objects and combat built the battle map's menu. Sub-issues L-741 to L-745 filed as #940–#944 (§6); L-741 built 2026-12-04 (the registry, `public/apps/loom/js/actions.js`); L-742 built 2026-12-04 (Look and Enter: `functions/loom-turn/look-around.js`, `entering.js`).
+**Status:** Decided (2026-10-11); **refreshed 2026-12-02** (§3.1), since L-926 objects and combat built the battle map's menu. Sub-issues L-741 to L-745 filed as #940–#944 (§6); L-741 built 2026-12-04 (the registry, `public/apps/loom/js/actions.js`); L-742 built 2026-12-04 (Look and Enter: `functions/loom-turn/look-around.js`, `entering.js`); L-743 built 2026-12-04 (custom actions: `functions/loom-canon/custom-actions.js`, `functions/loom-turn/custom.js`, the `set_actions` tool in `functions/mcp/apps/cartographer/action-tools.js`; the grading bonuses `battleMap.actions` and `place.actions`, rubric 18).
 **Project:** Olympus (`olympus-dfa00`)
 **Epic:** L-740 (#527)
 **Phase:** 7 — Map-first Loom ([`roadmap.md`](./roadmap.md) §4). Follows L-730 (X2).

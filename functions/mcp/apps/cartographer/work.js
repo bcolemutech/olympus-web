@@ -112,6 +112,12 @@ const HOW_TO = {
     'token or portrait, with a crop to frame the face). A character with a stat block shows ' +
     'its picture if they have none of their own. Make one with studio_generate (from a ' +
     'character or stat block).',
+  actions:
+    'Give it something to do: set_actions adds custom actions ("Pull the lever", "Bribe the ' +
+    'guard") to a character, a place or a battle map’s feature, each with a rule for the game ' +
+    'master. A battle map wants a feature with one; a point of interest or a place in town ' +
+    'wants one on itself, or on a feature or object of its own map. A small bonus: a place ' +
+    'can reach the top band without it.',
   tokens:
     'Give each stat block placed on a battle map a token picture: set_token (target ' +
     'statBlock); `lacking` names them. Make them with studio_generate (from a stat block).',
