@@ -712,7 +712,14 @@
     render();
   }
 
+  // Lights what a suggested action is about on the level showing (L-744;
+  // CK5), by its `light`; null puts it out.
+  function light(id) {
+    Loom.engine.light(id || null);
+  }
+
   Loom.map = {
+    light: light,
     resize: resize,
     continuePlan: continuePlan,
     minimap: minimap,

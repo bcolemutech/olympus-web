@@ -133,6 +133,7 @@
     cursor: null, // where the pointer is over the map, in feet (L-942), for seeing behind walls
     cursorPick: null, // what the pointer would pick in isometric (L-953), never faded for it
     lit: null, // what a click would pick, lit (L-953): { hit } or { cell }
+    suggested: null, // what a suggestion is about, lit (L-744): 'door:<id>', 'object:<id>' or a person's id
     litKey: '', // what the lit outline was last drawn for
     wallsLow: null, // the walls-low button (L-953): null until read from the device
     fadeAt: 0, // when the walls last faded for what is behind them
@@ -432,6 +433,7 @@
       battle.cursor = null;
       battle.cursorPick = null;
       battle.lit = null;
+      battle.suggested = null;
     }
     walkIfMoved();
     if (battle.selectedDoor && (!battle.data || !doorById(battle.selectedDoor))) {
@@ -1644,12 +1646,39 @@
     ];
   }
 
+  // What a suggestion is about, lit (L-744; CK5), by the id the server sends
+  // as its `light`: a door ('door:<id>'), an object ('object:<id>') or a
+  // person in sight (their id). A thing this map doesn't have lights nothing;
+  // null puts it out. It shows in every view, over the hover's.
+  function light(id) {
+    var next = id ? String(id) : null;
+    if (next === battle.suggested) return;
+    battle.suggested = next;
+    engine.draw();
+  }
+
+  // What the suggestion lights, as the hover's lit is: { hit } for a door or
+  // an object, { cell, strong } for a person's square; null for nothing
+  // lit, or a target this map doesn't have.
+  function suggestedLit() {
+    var name = battle.suggested;
+    if (!name || !battle.data) return null;
+    if (name.indexOf('door:') === 0) return doorById(name.slice(5)) ? { hit: name } : null;
+    if (name.indexOf('object:') === 0) {
+      var id = name.slice(7);
+      return usable(id) && objectItem(id) ? { hit: id } : null;
+    }
+    var person = personById(name);
+    return person ? { cell: { x: person.x, y: person.y }, strong: true } : null;
+  }
+
   // The lit outline drawn on the scene, in the standing layer's units (in
   // isometric, and flat on artwork): what a click picks, strong; the
-  // square, faint.
+  // square, faint. A suggestion's target (L-744) is lit the same, strong,
+  // in any view, and a person by their square.
   function drawLit(view) {
     var n = battle.nodes;
-    var lit = lights() ? battle.lit : null;
+    var lit = suggestedLit() || (lights() ? battle.lit : null);
     var at = standAt();
     var key = 'battle:' + battle.data.id;
     var poly = null;
@@ -1666,6 +1695,7 @@
         return iso ? Loom.iso.P(p, 0) : p;
       });
     }
+    var strong = Boolean(lit && (lit.hit || lit.strong));
     var sig = poly
       ? [view.scale, at.x, at.y, at.scale]
           .concat(
@@ -1673,7 +1703,7 @@
               return Math.round(p.x * 100) + ',' + Math.round(p.y * 100);
             })
           )
-          .join('|') + (lit.hit ? '|hit' : '')
+          .join('|') + (strong ? '|hit' : '')
       : '';
     if (sig === battle.litKey) return;
     battle.litKey = sig;
@@ -1688,11 +1718,11 @@
       flat.push(p.x, p.y);
     });
     g.poly(flat)
-      .fill({ color: LIT, alpha: lit.hit ? 0.12 : 0.08 })
+      .fill({ color: LIT, alpha: strong ? 0.12 : 0.08 })
       .stroke({
-        width: (lit.hit ? 2 : 1.5) * px,
+        width: (strong ? 2 : 1.5) * px,
         color: LIT,
-        alpha: lit.hit ? 0.95 : 0.55,
+        alpha: strong ? 0.95 : 0.55,
         join: 'round',
       });
   }
@@ -2582,6 +2612,7 @@
   engine.addLayer('battle', {
     ambient: ambient,
     draw: draw,
+    light: light,
   });
 
   Loom.battle = {
@@ -2620,6 +2651,11 @@
     lit: function () {
       return battle.lit;
     },
+    /** What a suggestion lights now (L-744), for tests: { hit, cell? } or null. */
+    suggested: function () {
+      return suggestedLit();
+    },
+    light: light,
     /** Whether grid maps are drawn in the isometric view (L-951). */
     iso: function () {
       return iso;

@@ -155,6 +155,19 @@
     requestDraw();
   }
 
+  /**
+   * Lights what a suggested action is about (L-744; CK5) on the level showing,
+   * by the id the server sent as its `light`; null puts it out. A level
+   * registers its own `light(id)`; the others are put out, so a light never
+   * waits on a level that comes back later.
+   */
+  function light(id) {
+    Object.keys(engine.layers).forEach(function (name) {
+      var layer = engine.layers[name];
+      if (layer.light) layer.light(name === engine.level ? id : null);
+    });
+  }
+
   // Draws the level showing, once per frame however often it is asked for.
   function requestDraw() {
     if (engine.pending) return;
@@ -754,6 +767,7 @@
     mount: mount,
     addLayer: addLayer,
     setLevel: setLevel,
+    light: light,
     draw: requestDraw,
     setView: setView,
     panBy: panBy,
