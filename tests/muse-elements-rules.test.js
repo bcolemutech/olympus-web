@@ -146,6 +146,7 @@ describe('the owner, through the page’s plans', () => {
       primary: null,
       classes: [],
       timeline: [],
+      first: '',
       shard: '0',
     });
   });
@@ -346,6 +347,76 @@ describe('the element and its line move together', () => {
     );
   });
 
+  test('the first line of the bio is on the element and its line, and they must agree (M-603)', async () => {
+    const ann = db('ann');
+    await assertSucceeds(
+      commit(
+        ann,
+        model.planCreate(
+          'p1',
+          'el_peter',
+          'character',
+          checked('character', { name: 'Peter', bio: '# Peter\n\nA king.' }),
+          model.readIndex([])
+        )
+      )
+    );
+    expect((await current(ann, 'p1', 'el_peter')).first).toBe('Peter');
+    expect((await readIndex(ann, 'p1')).entries.el_peter.first).toBe('Peter');
+    const line = (entry) =>
+      setDoc(
+        doc(ann, 'muse_projects', 'p1', 'index', '0'),
+        { entries: { el_peter: entry }, last: 'el_peter' },
+        { merge: true }
+      );
+    const entry = (await readIndex(ann, 'p1')).entries.el_peter;
+    delete entry.shard;
+    await assertSucceeds(line(entry));
+    // A line that says something else, or nothing, or not text, is refused.
+    await assertFails(line({ ...entry, first: 'Something else' }));
+    await assertFails(line({ ...entry, first: '' }));
+    await assertFails(line({ ...entry, first: 7 }));
+    // A change to the bio writes the new first line in both. (The rules can't
+    // read it from the bio: the page and the connector work it out, and the
+    // rules keep the element's and its line agreeing.)
+    const peter = await current(ann, 'p1', 'el_peter');
+    const changed = model.checkElement('character', { bio: 'Now a ghost.' }, { current: peter });
+    await assertSucceeds(commit(ann, model.planUpdate('p1', peter, changed.value)));
+    expect((await readIndex(ann, 'p1')).entries.el_peter.first).toBe('Now a ghost.');
+  });
+
+  test('an element and a line saved before M-603, with no first line, still agree', async () => {
+    const ann = db('ann');
+    const writes = model.planCreate(
+      'p1',
+      'el_peter',
+      'character',
+      checked('character', { name: 'Peter' }),
+      model.readIndex([])
+    );
+    delete writes[0].data.first;
+    const lineOf = writes[1].data.entries.el_peter;
+    expect(lineOf.first).toBe('');
+    await assertSucceeds(commit(ann, writes));
+    // Its photos change, as the page does, without a bio check: still agreed.
+    const peter = await current(ann, 'p1', 'el_peter');
+    expect(peter.first).toBeUndefined();
+    await assertSucceeds(
+      commit(ann, [
+        {
+          op: 'update',
+          path: 'muse_projects/p1/elements/el_peter',
+          data: { images: [], primary: null, updatedAt: model.NOW },
+        },
+        {
+          op: 'merge',
+          path: 'muse_projects/p1/index/0',
+          data: { entries: { el_peter: model.entryOf(peter) }, last: 'el_peter' },
+        },
+      ])
+    );
+  });
+
   test('retiring without taking the line away, or taking it away alone, is refused', async () => {
     const ann = db('ann');
     await makePeter(ann);
@@ -406,6 +477,8 @@ describe('badly shaped elements are refused', () => {
     'a residence on a faction': { type: 'faction', residence: 'el_sea' },
     'an appearance on an object': { type: 'object', appearance: 'Shiny' },
     'a residence that isn’t an id': { residence: 42 },
+    'a first line that isn’t text': { first: 7 },
+    'a first line too long': { first: 'x'.repeat(161) },
   };
 
   Object.entries(bad).forEach(([name, overrides]) => {

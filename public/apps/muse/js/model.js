@@ -20,16 +20,21 @@
   //                the epoch it is part of or null
   //     timeline   what it puts on the timeline (M-302, D13), worked out on every
   //                save and copied to its index line
+  //     first      the first line of its bio as a reader sees it (M-603, QM6),
+  //                at most LIMITS.first characters, worked out on every save and
+  //                copied to its index line; an element saved before M-603 has
+  //                none until its next save
   //     shard      the index document that lists it (fixed)
   //     retired    a retired element keeps its page but leaves the index
   //     createdAt, updatedAt
   //
   //   muse_projects/{p}/index/{shard}
-  //     entries    { <id>: { type, name, aliases, primary, classes, timeline } },
+  //     entries    { <id>: { type, name, aliases, primary, classes, timeline, first } },
   //                at most SHARD_SIZE; the page loads every shard once, for lists,
   //                search and links; `classes` (M-201, D3) lets a list be
   //                filtered by a class from the index alone, and `timeline`
-  //                (M-302, D13) draws the timeline from it
+  //                (M-302, D13) draws the timeline from it, and `first` (M-603)
+  //                gives a list its row's line without a read per element
   //     last       the id this write changed: the rules check that entry
   //                against the element written in the same batch, and the
   //                element against its entry, so neither moves alone
@@ -80,6 +85,7 @@
     appearance: 50000,
     images: 200,
     imageId: 200,
+    first: 160,
   };
   var SHARD_SIZE = 500;
   var NOW = links.NOW;
@@ -98,7 +104,32 @@
       primary: element.primary === undefined ? null : element.primary,
       classes: (element.classes || []).slice(),
       timeline: copy(element.timeline || []),
+      first: typeof element.first === 'string' ? element.first : '',
     };
+  }
+
+  // The first line of a bio as a reader sees it (M-603, QM6): the first line
+  // with words in it, its Markdown marks left out (links by their words, a
+  // heading's # and a list's bullet dropped, emphasis and code marks removed),
+  // at most LIMITS.first characters, cut at a word with "…".
+  function firstLineOf(bio) {
+    var lines = String(bio === undefined || bio === null ? '' : bio).split(/\r?\n/);
+    for (var i = 0; i < lines.length; i++) {
+      var text = lines[i]
+        .replace(/!\[([^\]]*)\]\([^)\s]*\)/g, '$1')
+        .replace(/\[([^\]]+)\]\([^)\s]*\)/g, '$1')
+        .replace(/^[ \t]*(?:#{1,6}|>|[-*+]|\d+[.)])[ \t]+/, '')
+        .replace(/[*_`~]+/g, '')
+        .replace(/\s+/g, ' ')
+        .trim();
+      if (!text || /^[-=_*\s]+$/.test(text)) continue;
+      if (text.length <= LIMITS.first) return text;
+      var cut = text.slice(0, LIMITS.first - 1);
+      var space = cut.lastIndexOf(' ');
+      if (space > LIMITS.first / 2) cut = cut.slice(0, space);
+      return cut.replace(/[\s.,;:!?-]+$/, '') + '…';
+    }
+    return '';
   }
 
   function copy(value) {
@@ -227,6 +258,8 @@
     } else if (has('when') || has('significance') || has('lane') || has('partOf')) {
       return { error: 'Only events and epochs have a date, significance, lane and epoch.' };
     }
+    // The first line of its bio (M-603), copied to its index line.
+    out.first = firstLineOf(out.bio);
     // What it puts on the timeline (D13), copied to its index line.
     out.timeline = timeline.itemsOf(Object.assign({ type: type }, out), context.defs || []);
     // The elements its texts link to (EL6), kept in step with every save.
@@ -434,6 +467,7 @@
       mentions: checked.mentions || [],
       classes: checked.classes || [],
       timeline: checked.timeline || [],
+      first: checked.first || '',
       shard: shard,
       retired: false,
       createdAt: NOW,
@@ -506,6 +540,7 @@
     DELETE: DELETE,
     entryOf: entryOf,
     checkNames: checkNames,
+    firstLineOf: firstLineOf,
     checkElement: checkElement,
     addPhotos: addPhotos,
     removePhoto: removePhoto,

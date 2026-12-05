@@ -29,14 +29,10 @@
     return projectHash() + '/c/' + encodeURIComponent(id);
   }
 
+  // An element in the class: its photo, name, the class it is in (or its
+  // type) and the first line of its bio (M-603).
   function elementRow(id, path) {
-    var entry = state.index.entries[id];
-    var a = Muse.el('a', 'muse-el-row');
-    a.href = projectHash() + '/e/' + encodeURIComponent(id);
-    a.dataset.id = id;
-    a.appendChild(Muse.el('span', 'muse-el-row-name', entry.name));
-    a.appendChild(Muse.el('span', 'muse-el-row-aliases', path || Muse.TYPE[entry.type].one));
-    return a;
+    return Muse.rows.element(id, { note: path || Muse.TYPE[state.index.entries[id].type].one });
   }
 
   function byName(ids) {
@@ -85,6 +81,8 @@
       list.appendChild(a);
     });
     Muse.show(Muse.$('muse-c-subs-empty'), !kids.length);
+    // With none, the section is left out while reading (M-603).
+    Muse.$('muse-c-subclasses').classList.toggle('muse-empty-section', !kids.length);
     Muse.show(Muse.$('muse-c-sub-open'), c.depth < C.LIMITS.depth);
   }
 
@@ -125,6 +123,7 @@
     });
     Muse.show(Muse.$('muse-c-below-wrap'), below.length > 0);
     Muse.show(Muse.$('muse-c-in-empty'), !all.length);
+    Muse.$('muse-c-members').classList.toggle('muse-empty-section', !all.length);
   }
 
   function drawMentions(c) {
@@ -175,8 +174,7 @@
     drawPath(c);
     var view = Muse.$('muse-c-description');
     Muse.markdown.into(view, c.description, { except: c.id });
-    Muse.show(view, !!c.description.trim());
-    Muse.show(Muse.$('muse-c-description-empty'), !c.description.trim());
+    Muse.$('muse-c-read').classList.toggle('muse-empty-section', !c.description.trim());
     drawSubclasses(c);
     drawMembers(c);
     gallery.show();
