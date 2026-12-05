@@ -28,6 +28,7 @@ const ground = require('../../../loom-canon/ground');
 const { whyClosed } = require('../../../cartographer/service');
 const { validateSheet } = require('../../../loom-canon/sheets');
 const brief = require('../../../loom-canon/brief');
+const playSettings = require('../../../loom-canon/play-settings');
 const realms = require('../../../loom-canon/realms');
 const { REGION_DANGER } = require('../../../loom-canon/wild-plan');
 const { createScratchWorld, MIN_MAP, MAX_MAP } = require('../../../cartographer/scratch');
@@ -778,7 +779,9 @@ function writeTools({ writer, systems, studio }) {
         'over its system’s, false turning travel off the road off, null the system’s own), ' +
         'or its brief (brief: { genre, tone, era, artDirection }, the ' +
         'fields you give; "" clears one), or its art (art.set: the art set its maps are drawn with, ' +
-        'from list_art_sets; "classic", the built-in one, unless set). Fields you omit are ' +
+        'from list_art_sets; "classic", the built-in one, unless set), or how it is played ' +
+        '(play.suggestionTargets: false stops the map lighting what a suggested action is about ' +
+        'when a player hovers it; true, the default, lights it). Fields you omit are ' +
         'left unchanged. ' +
         editNote,
       inputSchema: {
@@ -851,6 +854,20 @@ function writeTools({ writer, systems, studio }) {
               'and objects are drawn with. Anything the set lacks is drawn with the built-in ' +
               'art; an object’s own art (set_object_art) still comes first.'
           ),
+        play: z
+          .object({
+            suggestionTargets: z
+              .boolean()
+              .optional()
+              .describe(
+                'Whether hovering a suggested action lights its target on the map (L-744): ' +
+                  'false turns it off, for a world where it would give too much away; true, ' +
+                  'the default, lights it.'
+              ),
+          })
+          .strict()
+          .optional()
+          .describe('How it is played: { suggestionTargets }.'),
       },
       annotations: replacing,
       handler: async (ctx, args) => {
@@ -866,7 +883,13 @@ function writeTools({ writer, systems, studio }) {
           'wilds',
           'brief',
           'art',
+          'play',
         ]);
+        if (args.play && !playSettings.FIELDS.some((f) => args.play[f] !== undefined)) {
+          throw new ToolError(
+            `Nothing to change: give at least one of ${playSettings.FIELDS.join(', ')} in play.`
+          );
+        }
         if (args.brief && !Object.values(args.brief).some((value) => value !== undefined)) {
           throw new ToolError(
             `Nothing to change: give at least one of ${brief.FIELDS.join(', ')} in the brief.`
@@ -974,10 +997,23 @@ function writeTools({ writer, systems, studio }) {
           if (args.art && args.art.set !== ((world.art || {}).set || artSets.DEFAULT_SET)) {
             fields['art.set'] = args.art.set;
           }
+          // How it is played (L-744): what differs from the default is kept.
+          if (args.play)
+            Object.assign(fields, playSettings.playChanges(world, args.play, FieldValue.delete()));
           if (Object.keys(fields).length) e.updateWorld(fields);
           return {
             updated: Object.keys(fields).map((f) => f.replace('rules.', '')),
             ...(args.art ? { art: { set: args.art.set } } : {}),
+            ...(args.play
+              ? {
+                  play: {
+                    suggestionTargets:
+                      args.play.suggestionTargets === undefined
+                        ? playSettings.suggestionTargetsOn(world)
+                        : args.play.suggestionTargets,
+                  },
+                }
+              : {}),
             world: {
               name: fields.name || world.name,
               ...(system ? { system: { id: system.id, name: system.name } } : {}),

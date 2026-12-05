@@ -68,6 +68,7 @@
     near: 0xffb74d,
     here: 0xffb74d,
     selected: 0xffffff,
+    lit: 0xffe082, // what a suggestion is about (L-744)
     walk: 0xffb74d,
     target: 0xffffff,
     you: 0xffffff,
@@ -81,6 +82,7 @@
     turn: null, // loomGetMap's `turn`
     positions: {}, // id → { x, y, auto }
     selected: null, // a place id
+    lit: null, // a place id a suggestion is about (L-744)
     art: null, // the town's image (L-347; Loom.draw.art): its copy, then the full image
     target: null, // where a walk would go (L-664): { point } or { placeId }
     preview: null, // the walk there, as the server would find it
@@ -802,6 +804,13 @@
       var here = place.id === data.here;
       var shut = !place.open || place.retired;
       var r = 8;
+      if (place.id === town.lit) {
+        // What a suggestion is about (L-744): a glowing ring round the place.
+        pins
+          .circle(s.x, s.y, 19)
+          .fill({ color: COLOURS.lit, alpha: 0.18 })
+          .stroke({ width: 3, color: COLOURS.lit, alpha: 0.95 });
+      }
       if (here) pins.circle(s.x, s.y, 14).stroke({ width: 2, color: COLOURS.here });
       if (place.entranceFor) pins.roundRect(s.x - r, s.y - r, r * 2, r * 2, 3);
       else pins.circle(s.x, s.y, r);
@@ -1150,7 +1159,18 @@
     return any;
   }
 
-  engine.addLayer('town', { draw: draw, ambient: ambient });
+  /**
+   * Lights the place a suggestion is about (L-744; CK5), by its id; a place
+   * this town doesn't have, or null, lights nothing.
+   */
+  function light(id) {
+    var next = id ? String(id) : null;
+    if (next === town.lit) return;
+    town.lit = next;
+    engine.draw();
+  }
+
+  engine.addLayer('town', { draw: draw, ambient: ambient, light: light });
 
   Loom.town = {
     BOUNDS: BOUNDS,
@@ -1167,6 +1187,11 @@
     tap: tap,
     doubleTap: doubleTap,
     hover: hover,
+    light: light,
+    /** The place a suggestion lights now (L-744), for tests: its id, or null. */
+    lit: function () {
+      return town.lit && placeById(town.lit) ? town.lit : null;
+    },
     continuePlan: continuePlan,
     minimap: minimap,
     renderInfo: renderInfo,

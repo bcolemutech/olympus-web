@@ -68,6 +68,7 @@
     selected: 0xffffff,
     label: 0xe0e0e0,
     labelClosed: 0x9ca3af,
+    lit: 0xffe082, // what a suggestion is about (L-744)
     preview: 0x80deea,
     journey: 0xfff59d,
     camp: 0xd7b98a,
@@ -79,6 +80,7 @@
     data: null,
     selected: null, // a place id
     hovered: null, // a place id
+    lit: null, // a place id a suggestion is about (L-744)
     look: null, // what Look is showing: { kind: 'route', link } or null
     art: null, // the map's art (Loom.draw.art): its copy, then the full image
     nodes: null, // the PixiJS objects, built on first draw
@@ -631,6 +633,14 @@
       var r = radiusOf(p);
       var here = p.id === data.here;
       var selected = p.id === world.selected;
+      var lit = p.id === world.lit;
+      if (lit) {
+        // What a suggestion is about (L-744): a glowing ring round the place.
+        pins
+          .circle(s.x, s.y, r + 9)
+          .fill({ color: COLOURS.lit, alpha: 0.18 })
+          .stroke({ width: 3, color: COLOURS.lit, alpha: 0.95 });
+      }
       if (here) pins.circle(s.x, s.y, r + 5).stroke({ width: 2, color: COLOURS.here });
       var fill = here ? COLOURS.here : p.open ? COLOURS.open : COLOURS.closed;
       var edge = selected ? COLOURS.selected : p.open || here ? COLOURS.edge : COLOURS.closedEdge;
@@ -642,7 +652,7 @@
       }
       pins.fill({ color: fill }).stroke({ width: edgeWidth, color: edge });
       if (!p.open) padlock(pins, s.x + r + 2, s.y - r - 3);
-      if (here || selected || p.id === world.hovered || view.scale > LABEL_ALL_SCALE) {
+      if (here || selected || lit || p.id === world.hovered || view.scale > LABEL_ALL_SCALE) {
         var label = labelFor(p);
         label.position.set(s.x, s.y + r + 4);
         label.visible = true;
@@ -1073,9 +1083,21 @@
     };
   }
 
+  /**
+   * Lights the place a suggestion is about (L-744; CK5), by its id, labelled;
+   * a place this map doesn't have, or null, lights nothing.
+   */
+  function light(id) {
+    var next = id ? String(id) : null;
+    if (next === world.lit) return;
+    world.lit = next;
+    engine.draw();
+  }
+
   engine.addLayer('world', {
     draw: draw,
     hit: hit,
+    light: light,
   });
 
   Loom.world = {
@@ -1084,6 +1106,11 @@
     tap: tap,
     doubleTap: doubleTap,
     hover: hover,
+    light: light,
+    /** The place a suggestion lights now (L-744), for tests: its id, or null. */
+    lit: function () {
+      return world.lit && placeById(world.lit) ? world.lit : null;
+    },
     minimap: minimap,
     renderInfo: renderInfo,
     frame: frame,
