@@ -289,7 +289,7 @@ Built next, before M-400 (PL11).
 
 - **One Edit button on every page** (QM9–QM14; M-601): every page opens read-only; Edit shows every change control in place, Done hides them; parts save on their own with a warning for unsaved ones; New only while editing; photos browsed without it.
 - **The project home and Settings** (QM1–QM5; M-602, built 2026-12-04): cover, title, short line, summary, stats (counts, photos, the timeline's span, last changed) and group tiles with the Timeline among them; a Settings page for classifications, lanes, fields, the calendar, versions, rename and delete; a trail back on every page.
-- **Reading** (QM6–QM8; M-603): lists as rows with a thumbnail and first line, the filter behind a button; element, class and schematic pages in reading order, empty sections hidden, long ones folded on a phone.
+- **Reading** (QM6–QM8; M-603, built 2026-12-04): lists as rows with a thumbnail and first line, the filter behind a button; element, class and schematic pages in reading order, empty sections hidden, long ones folded on a phone.
 
 ### M-400 Versions and export
 
@@ -458,6 +458,13 @@ Built next, before M-400 (PL11).
 | M-604 | Testing the epic by hand                           | #975  | M-601–M-603 | Sonnet |
 
 M-602 and M-603 can be built side by side once M-601 is in.
+
+**Decided while building M-603 (2026-12-04):**
+
+- **The first line is its own index field, `first`** (QM6), worked out by `model.js` `firstLineOf` (the first line with words, its Markdown marks dropped, links by their words, at most 160 characters, cut at a word with "…") on every save and kept on the element as well as its line, because the rules can only compare the line with the element. A line from before M-603 reads as "" and shows no first line until its element is next saved; nothing backfills.
+- **Empty sections are left out by a class** (`muse-empty-section`), hidden only while reading, so Edit still shows where to add. The bio has no heading of its own.
+- **Folding is one helper** (`fold.js`), by `data-fold-items`, folding at 600 px or less, while reading, from 3 items; the heading carries the count and a ▸ or ▾. A schematic's points fold the same way; its picture and a picked point's card stay in view.
+- **The Filter button** says what is kept ("Filter · Sword") when its choice is closed, so a hidden filter is never a hidden one.
 
 ### Later epics (planned; filed when next)
 

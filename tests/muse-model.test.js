@@ -238,6 +238,7 @@ describe('an element’s own fields', () => {
       appearance: 'Tall',
       residence: 'el_sea',
       timeline: [],
+      first: '',
     });
     expect(
       model.checkElement('character', { name: 'P', residence: 'el_crown' }, { elementType }).error
@@ -253,6 +254,7 @@ describe('an element’s own fields', () => {
         fields: {},
         mentions: [],
         timeline: [],
+        first: 'Rules',
       }
     );
     expect(model.checkElement('concept', { name: 'X', residence: 'el_sea' }, {}).error).toMatch(
@@ -284,7 +286,70 @@ describe('an element’s own fields', () => {
       appearance: 'Tall',
       residence: 'el_old_home',
       timeline: [],
+      first: 'New',
     });
+  });
+});
+
+// ── The first line of a bio (M-603, QM6) ──────────
+
+describe('the first line of a bio', () => {
+  const first = model.firstLineOf;
+
+  test('is the first line with words in it, without Markdown marks', () => {
+    expect(first('')).toBe('');
+    expect(first(null)).toBe('');
+    expect(first('\n\n   \nA king under the sea.\nHis court is cold.')).toBe(
+      'A king under the sea.'
+    );
+    expect(first('# The King\n\nRuled **long** and _well_.')).toBe('The King');
+    expect(first('> A *quote* of `code`')).toBe('A quote of code');
+    expect(first('- one\n- two')).toBe('one');
+    expect(first('1. first\n2. second')).toBe('first');
+    expect(first('---\n\nAfter the rule.')).toBe('After the rule.');
+  });
+
+  test('shows a link by its words, an @-link too', () => {
+    expect(first('Son of [Marek](muse:el/el_marek), ally of [the Crown](https://x.test/a).')).toBe(
+      'Son of Marek, ally of the Crown.'
+    );
+    expect(first('![A map](https://x.test/m.png) of the coast')).toBe('A map of the coast');
+  });
+
+  test('is cut at a word, with an ellipsis, at the limit', () => {
+    const long = 'word '.repeat(80).trim();
+    const out = first(long);
+    expect(out.length).toBeLessThanOrEqual(model.LIMITS.first);
+    expect(out.endsWith('…')).toBe(true);
+    expect(out).toMatch(/word…$/);
+    // One long word is cut where it is.
+    const solid = first('x'.repeat(500));
+    expect(solid).toHaveLength(model.LIMITS.first);
+    expect(solid.endsWith('…')).toBe(true);
+    expect(first('y'.repeat(model.LIMITS.first))).toBe('y'.repeat(model.LIMITS.first));
+  });
+
+  test('goes on the element and its index line, with every save', () => {
+    const checked = model.checkElement(
+      'character',
+      { name: 'Peter', bio: 'A king under the sea.\n\nMore.' },
+      { defs: [] }
+    ).value;
+    expect(checked.first).toBe('A king under the sea.');
+    const writes = model.planCreate('p1', 'el_peter', 'character', checked, model.readIndex([]));
+    expect(writes[0].data.first).toBe('A king under the sea.');
+    expect(writes[1].data.entries.el_peter.first).toBe('A king under the sea.');
+    // An index line written before M-603 reads as having none.
+    const old = { type: 'character', name: 'Old', aliases: [], primary: null };
+    expect(model.entryOf(old).first).toBe('');
+    // A change to the bio brings the line up to date, and another keeps it.
+    const current = { ...writes[0].data, id: 'el_peter' };
+    const changed = model.checkElement('character', { bio: 'Now a ghost.' }, { defs: [], current });
+    expect(model.planUpdate('p1', current, changed.value)[1].data.entries.el_peter.first).toBe(
+      'Now a ghost.'
+    );
+    const renamed = model.checkElement('character', { name: 'Pete' }, { defs: [], current });
+    expect(renamed.value.first).toBe('A king under the sea.');
   });
 });
 

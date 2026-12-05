@@ -11,6 +11,9 @@
   // (Markdown) and link to any element (SC5). Every element's page also says
   // where it is marked, a link that opens the plan at its pin (SC9).
   //
+  // Read as a page (M-603; QM8): the picture, then the picked point's card,
+  // then the points, which fold on a phone when there are many.
+  //
   // Seen from M-203's testing (2026-11-25): the section opens for reading,
   // the picture the card's full width and its points below it; the page's
   // Edit (M-601; QM9) shows what changes them (adding one, rename, order,
@@ -156,6 +159,8 @@
     });
     Muse.show(tabs, sc.list.length > 0);
     Muse.show(node('muse-e-sc-empty'), sc.list.length === 0);
+    // With none, the section is left out while reading (M-603).
+    node('muse-e-schematics').classList.toggle('muse-empty-section', sc.list.length === 0);
     node('muse-e-sc-count').textContent = sc.list.length ? String(sc.list.length) : '';
   }
 
@@ -479,11 +484,18 @@
     ui.card = Muse.el('div', 'muse-sc-card hidden');
     ui.card.id = 'muse-sc-card';
     side.appendChild(ui.card);
+    // The points, under their own heading, which folds them on a phone
+    // when there are many (M-603; QM8, ./fold.js).
+    var points = Muse.el('div', 'muse-sc-points-fold');
+    points.dataset.foldItems = '#muse-sc-points > li';
+    points.appendChild(Muse.el('h3', 'muse-heading muse-sc-points-heading', 'Points'));
     ui.list = Muse.el('ol', 'muse-sc-points');
     ui.list.id = 'muse-sc-points';
-    side.appendChild(ui.list);
+    points.appendChild(ui.list);
     ui.empty = Muse.el('p', 'muse-empty');
-    side.appendChild(ui.empty);
+    points.appendChild(ui.empty);
+    side.appendChild(points);
+    Muse.fold.wire(points);
     return side;
   }
 

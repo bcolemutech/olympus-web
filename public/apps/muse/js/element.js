@@ -15,6 +15,12 @@
   // any level (CL2). A location's or object's schematics, and where an element
   // is marked on one, are drawn by ./schematic-page.js (M-202).
   //
+  // It reads like an encyclopedia entry (M-603; QM7): its photos, name and
+  // aliases at the top, then the bio, then details, appearance,
+  // relationships, parts, events, mentions, where it is marked and its
+  // schematics; a section with nothing in it is left out while reading
+  // (`muse-empty-section`), and long ones fold on a phone (./fold.js).
+  //
   // It opens for reading (M-601; QM9–QM13). The page's Edit opens the form
   // in place of the reading, and shows the photos' and schematics' tools,
   // the relationships' Add, Edit and Remove, versions, and Retire or Bring it
@@ -99,7 +105,8 @@
         );
       } else fact(list, def.label, F.format(def, value), def.key);
     });
-    Muse.show(Muse.$('muse-e-facts-empty'), list.children.length === 0);
+    // Nothing filled in: the card is left out while reading (QM7).
+    Muse.$('muse-e-facts-card').classList.toggle('muse-empty-section', list.children.length === 0);
   }
 
   // A class's path, each class a link to its page.
@@ -157,8 +164,7 @@
     if (hasLooks) Muse.markdown.into(Muse.$('muse-e-appearance'), e.appearance, own);
     var bio = Muse.$('muse-e-bio');
     Muse.markdown.into(bio, e.bio, own);
-    Muse.show(bio, !!e.bio.trim());
-    Muse.show(Muse.$('muse-e-bio-empty'), !e.bio.trim());
+    Muse.$('muse-e-bio-card').classList.toggle('muse-empty-section', !e.bio.trim());
   }
 
   // ── Editing ─────────────────────────────────────

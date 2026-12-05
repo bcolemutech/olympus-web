@@ -16,6 +16,12 @@ The Muse's page (`public/apps/muse/`): vanilla JavaScript in the IIFE pattern, o
 - `#/p/<id>/calendar`: the calendar (`calendar`, `calendar-page.js`)
 - `#/p/<id>/timeline[/<element|->[/<pick>]]`: the timeline (`timeline`, `timeline-page.js`)
 
+## Made for reading (M-603)
+
+- **A group's list** (`type-list.js`, `rows.js`): each row (`Muse.rows.element(id, { note?, classes? })`, also used by a class's page) has a thumbnail (the primary photo, or the first letter), the name and aliases, and the first line of the bio (`.muse-el-row-first`, two lines at most) from the index's `first`; a line saved before M-603 has none until its element is next saved. The class filter is behind `#muse-t-filter-open` ("Filter", or "Filter · <class>" while one is kept; shown only when the type has classifications).
+- **An element's page** reads in this order: its photos, name and aliases, the bio (no heading), details, appearance, relationships, parts, events, mentioned in, marked on, schematics; then, while editing, the form, versions and Retire. A section with nothing in it carries `muse-empty-section` and is `display: none` while reading (shown while editing, so there is somewhere to add); a file sets it where it draws (`element.js`, `relationships.js`, `gallery.js`, `schematic-page.js`, `class-page.js`).
+- **Folding** (`fold.js`): a section marked `data-fold-items="<selector>"` is wired at start (`Muse.fold.wire(node)` for one made later, like a schematic's points): its heading becomes a button with the count ("Relationships · 5 ▸"), and what follows is `.muse-fold-body`. At 600 px or less, while reading, with `Muse.fold.FOLD_AT` (3) items or more, it starts folded and a tap toggles it; otherwise (wider, editing, a schematic's full screen, fewer items) the button is disabled and the section open. It follows its own changes (a `MutationObserver`); `Muse.fold.reset()` runs as each route opens. Sections: an element's relationships, parts, events, mentions and marked on; a class's subclasses, elements and mentions; a schematic's points.
+
 ## One Edit for a page (M-601)
 
 The home and the trail (M-602):
@@ -35,4 +41,4 @@ Every page opens read-only (QM9–QM13). `editing.js` holds one edit state for t
 
 ## Tests
 
-The page is tested in headless Chrome with Firebase stubbed (`tests/helpers/muse-stub.js`): `tests/muse-page.test.js` (each story's flows), `tests/muse-timeline-page.test.js`, and `tests/muse-edit.test.js` (M-601: on every page, at a desktop's and a phone's size, nothing that changes anything is shown or reached by Tab while reading, Edit shows every change control, Done hides them, and unsaved parts warn). The page tests' `edit(page)` and `done(page)` helpers turn a page's Edit on and off.
+The page is tested in headless Chrome with Firebase stubbed (`tests/helpers/muse-stub.js`): `tests/muse-page.test.js` (each story's flows), `tests/muse-timeline-page.test.js`, and `tests/muse-reading.test.js` (M-603: rows, empty sections left out, reading order, folding), and `tests/muse-edit.test.js` (M-601: on every page, at a desktop's and a phone's size, nothing that changes anything is shown or reached by Tab while reading, Edit shows every change control, Done hides them, and unsaved parts warn). The page tests' `edit(page)` and `done(page)` helpers turn a page's Edit on and off.

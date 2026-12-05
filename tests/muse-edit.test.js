@@ -280,6 +280,8 @@ const READING = [
   /^muse-sc-(full|in|out|fit|full-close|full-points)$/,
   /^muse-sc-full-edit$/,
   /^muse-t-filter$/,
+  /^muse-t-filter-open$/,
+  /^button\.muse-fold-btn:/,
   /^muse-tl-(canvas|class|concern|in|out|all|card-close)$/,
   /^button\.muse-chip:/,
 ];

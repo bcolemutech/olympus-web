@@ -196,6 +196,8 @@
       // Reading one photo, the strip would only show it again.
       Muse.show(strip, count > (editing ? 0 : 1));
       Muse.show(node('-photos-empty'), count === 0);
+      // With none, the section is left out while reading (M-603).
+      node('-photos').classList.toggle('muse-empty-section', count === 0);
       node('-photos-count').textContent = count ? String(count) : '';
       Muse.show(node('-photos-add'), editing);
     }
