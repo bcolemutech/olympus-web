@@ -1,6 +1,6 @@
 # The Palaestra — Design Document v0.1
 
-**Status:** P-100 Foundations shipped (P-101, P-102); P-200 in progress (P-201 players and invites built; P-202 and P-203 next). Gap sheet answered 2026-12-02 and open questions 2026-12-03 (§0). Epics P-100 to P-500 filed 2026-12-03 (#951–#955); stories for P-100 and P-200 filed (§16), the rest filed when next.
+**Status:** P-100 Foundations shipped (P-101, P-102); P-200 in progress (P-201 players and invites, P-202 leagues and pairings built; P-203 next). Gap sheet answered 2026-12-02 and open questions 2026-12-03 (§0). Epics P-100 to P-500 filed 2026-12-03 (#951–#955); stories for P-100 and P-200 filed (§16), the rest filed when next.
 **Project:** Olympus (`olympus-dfa00`)
 **Phase:** The Palaestra, its own app and phase, prefix **P-**, label `palaestra`, milestone #28 The Palaestra.
 **App:** `public/apps/palaestra/`, opened by a `palaestra` claim. **MCP connector:** `/mcp/palaestra`.
@@ -322,11 +322,11 @@ palaestra_players/{playerId}
 palaestra_leagues/{leagueId}
   name, status(active|archived), admins[], playerIds[], memberUids[],
   settings{ raceScale, raceMin, raceMax, breakFormat,
-            advanceThreshold, overdueThreshold, cycleLimit|null, pointsScheme },
+            advanceThreshold, overdueThreshold, cycleLimit|null },
   currentCycle, createdAt
   /standings/{playerId}  points, mw, ml, gw, gl, hillLosses, forfeitsFor,
                          forfeitsAgainst, behind, name, tier, displayRating
-  /pairings/{aId_bId}    a, b, played, lastMatchId, lastPlayedAt, overdue
+  /pairings/{aId_bId}    a, b, played, waived, lastMatchId, lastPlayedAt, overdue
 
 palaestra_matches/{matchId}
   leagueId, tournamentId|null, round|null, playerIds[2],
@@ -346,11 +346,11 @@ palaestra_tournaments/{tid}
 palaestra_audit/{id}  actor, action, leagueId|null, target, before, after, at
 ```
 
-A pairing's id is its two players' ids joined by `_`, the smaller first (`pairingId` in `functions/palaestra/players.js`, P-201). A player's `uid` is the Olympus account linked to the record, and a league's `memberUids` hold its linked players' uids (kept by the link and merge callables).
+A pairing's `played` counts the cycles it is settled for, by a match or by a waiver (`waived` of them, P-202): a player leaving a league waives their unplayed pairings (LG11), which stay for good, so one added back carries on. A pairing's id is its two players' ids joined by `_`, the smaller first (`pairingId` in `functions/palaestra/players.js`, P-201). A player's `uid` is the Olympus account linked to the record, and a league's `memberUids` hold its linked players' uids (kept by the link and merge callables).
 
 The audit entry names its league (`leagueId`, null outside a league) so the rules can show a league's admins their league's entries (D1; P-102).
 
-Static config (`public/apps/palaestra/js/config.js` and `functions/palaestra/config.js`, the same bytes; D2; P-102): `TIERS` and `tierFor(rating)`, `DEFAULT_SEED` (400), `PROVISIONAL_GAMES` (30), `HALF_LIFE_DAYS` (365), `PRIOR_SIGMA` (150), `BR_WEIGHT` (1.5), `DEFAULT_LEAGUE_SETTINGS` and `DEFAULT_ROUND_BONUSES` (`{ early: 0, semifinals: 1, finals: 2 }`). `pointsScheme` is not in the defaults yet: LG6 and LG9 fix the points, and P-202 adds the setting if a league may change them.
+Static config (`public/apps/palaestra/js/config.js` and `functions/palaestra/config.js`, the same bytes; D2; P-102): `TIERS` and `tierFor(rating)`, `DEFAULT_SEED` (400), `PROVISIONAL_GAMES` (30), `HALF_LIFE_DAYS` (365), `PRIOR_SIGMA` (150), `BR_WEIGHT` (1.5), `DEFAULT_LEAGUE_SETTINGS` and `DEFAULT_ROUND_BONUSES` (`{ early: 0, semifinals: 1, finals: 2 }`). `LEAGUE_LIMITS` (P-202) holds the settings' ranges, at most 64 players and 20 admins in a league, and the break formats. There is no `pointsScheme` (decided in P-202): LG6 and LG9 fix the points.
 
 ---
 

@@ -65,6 +65,22 @@
   // in the early rounds, one in the semifinals, two in the final.
   var DEFAULT_ROUND_BONUSES = { early: 0, semifinals: 1, finals: 2 };
 
+  // What a league's settings may be (P-202): the ends of each number, and the
+  // formats of break after the first rack (§6.1). A league has at most
+  // `maxPlayers`, which keeps its pairings, one for every two of them, to a few
+  // thousand. The settings screen's inputs and the server's checks read these.
+  var LEAGUE_LIMITS = {
+    raceScale: { min: 0.25, max: 3 },
+    raceMin: { min: 2, max: 15 },
+    raceMax: { min: 2, max: 15 },
+    advanceThreshold: { min: 0.5, max: 1 },
+    overdueThreshold: { min: 1, max: 10 },
+    cycleLimit: { min: 1, max: 100 },
+    maxPlayers: 64,
+    maxAdmins: 20,
+    breakFormats: ['alternate', 'winner'],
+  };
+
   // The tier a rating falls in: the strongest tier whose `min` it reaches, so
   // 299 is Tier 1 and 300 Tier 2, 649 Tier 8 and 650 Tier 9. A rating can be
   // fractional (the shown rating blends the seed and the fit); anything that
@@ -99,6 +115,7 @@
     TIERS: TIERS,
     DEFAULT_LEAGUE_SETTINGS: DEFAULT_LEAGUE_SETTINGS,
     DEFAULT_ROUND_BONUSES: DEFAULT_ROUND_BONUSES,
+    LEAGUE_LIMITS: LEAGUE_LIMITS,
     tierFor: tierFor,
   });
 

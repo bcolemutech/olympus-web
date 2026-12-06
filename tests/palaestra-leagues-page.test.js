@@ -1,0 +1,798 @@
+'use strict';
+
+/**
+ * The Palaestra's Leagues screen and a league's page (planning/the-palaestra-
+ * design.md §13.1 to §13.3; P-202 / #959) in headless Chrome, on the real page
+ * and scripts with Firebase stubbed by a small in-memory Firestore and the
+ * three league callables: an app admin makes a league from the Leagues screen,
+ * adds players to it, removes one, and saves its settings; the league page's
+ * tabs, its Players tab with each member's tier, and who sees Settings and the
+ * add and remove buttons (an app admin, a league's admin, never a plain
+ * member). On a phone it doesn't scroll sideways and its controls are 48 px.
+ *
+ * It needs Playwright and its Chromium; where the browser is missing the
+ * suite is skipped, with a note.
+ *
+ * Run: cd tests && npx jest palaestra-leagues-page --verbose
+ */
+
+const { serveFixtures } = require('./helpers/fixture-server');
+
+let chromium = null;
+let devices = {};
+try {
+  ({ chromium, devices } = require('playwright'));
+} catch {
+  chromium = null;
+}
+
+jest.setTimeout(120000);
+
+let browser = null;
+let server = null;
+let origin = '';
+
+beforeAll(async () => {
+  if (!chromium) return;
+  try {
+    browser = await chromium.launch();
+  } catch {
+    browser = null;
+    return;
+  }
+  ({ server, origin } = await serveFixtures());
+});
+
+afterAll(async () => {
+  if (browser) await browser.close();
+  if (server) await new Promise((resolve) => server.close(resolve));
+});
+
+const PHONE = devices['iPhone 13'] || { viewport: { width: 390, height: 844 }, hasTouch: true };
+const DESKTOP = { viewport: { width: 1280, height: 900 } };
+const APP_ADMIN = { apps: ['palaestra'], roles: { palaestra: 'admin' } };
+const PLAYER = { apps: ['palaestra'] };
+
+const stat = { matches: 0, matchesWon: 0, breakAndRuns: 0, breakIns: 0, moneyScratches: 0 };
+const player = (name, over = {}) => ({
+  name,
+  nickname: null,
+  uid: null,
+  seedRating: 400,
+  displayRating: 400,
+  provisional: true,
+  games: 0,
+  leagueIds: [],
+  stats: stat,
+  ...over,
+});
+const PLAYERS = {
+  p1: player('Ann Lee', { uid: 'u-ann', displayRating: 455.2, games: 41, leagueIds: ['tue'] }),
+  p2: player('Bob Marsh', { nickname: 'The Shark', displayRating: 650, leagueIds: ['tue'] }),
+  p3: player('Cy Young', { uid: 'u-cy', displayRating: 310, games: 12, leagueIds: ['tue'] }),
+  p4: player('Dee Wu', { displayRating: 520 }),
+  p5: player('Eli Fox', { displayRating: 380 }),
+};
+const DEFAULTS = {
+  raceScale: 1,
+  raceMin: 2,
+  raceMax: 9,
+  breakFormat: 'alternate',
+  advanceThreshold: 0.75,
+  overdueThreshold: 2,
+  cycleLimit: null,
+};
+const LEAGUES = {
+  tue: {
+    name: 'Tuesday 8-ball',
+    status: 'active',
+    admins: ['lea', 'u-ann'],
+    playerIds: ['p1', 'p2', 'p3'],
+    memberUids: ['u-ann', 'u-cy'],
+    settings: DEFAULTS,
+    currentCycle: 1,
+  },
+  thu: {
+    name: 'Thursday 9-ball',
+    status: 'archived',
+    admins: ['lea'],
+    playerIds: [],
+    memberUids: [],
+    settings: DEFAULTS,
+    currentCycle: 1,
+  },
+};
+
+// Firebase, stubbed: a signed-in user with a token's claims; collections that
+// answer doc().get(), where(array-contains), orderBy and limit; and the three
+// league callables, which change the in-memory data as the server would and
+// answer with a message (or fail with `callError`). Calls are in window.__calls
+// and reads in window.__queries.
+function stub({ uid, claims, players, leagues, callError }) {
+  const queries = [];
+  const calls = [];
+  window.__queries = queries;
+  window.__calls = calls;
+  window.__data = { palaestra_players: players, palaestra_leagues: leagues };
+  const data = window.__data;
+  const snapshot = (docs) => ({
+    size: docs.length,
+    empty: docs.length === 0,
+    docs,
+    forEach: (fn) => docs.forEach(fn),
+  });
+  const makeQuery = (name, filters, order, max) => ({
+    orderBy: (field) => makeQuery(name, filters, field, max),
+    where: (field, op, value) => makeQuery(name, [...filters, { field, op, value }], order, max),
+    limit: (n) => makeQuery(name, filters, order, n),
+    get() {
+      queries.push({ name, filters, order, limit: max });
+      if (window.__failReads)
+        return Promise.reject(new Error('Missing or insufficient permissions.'));
+      const rows = data[name] || {};
+      const ids = Object.keys(rows)
+        .filter((id) =>
+          filters.every(
+            (f) => f.op === 'array-contains' && (rows[id][f.field] || []).includes(f.value)
+          )
+        )
+        .sort((a, b) =>
+          order ? String(rows[a][order]).localeCompare(String(rows[b][order])) : a < b ? -1 : 1
+        );
+      return Promise.resolve(
+        snapshot(
+          ids.slice(0, max).map((id) => ({ id, data: () => JSON.parse(JSON.stringify(rows[id])) }))
+        )
+      );
+    },
+  });
+  const collection = (name) => ({
+    ...makeQuery(name, [], null, undefined),
+    doc: (id) => ({
+      get() {
+        queries.push({ name, doc: id });
+        if (window.__failReads)
+          return Promise.reject(new Error('Missing or insufficient permissions.'));
+        const row = (data[name] || {})[id];
+        return Promise.resolve({ id, exists: !!row, data: () => JSON.parse(JSON.stringify(row)) });
+      },
+    }),
+  });
+
+  const handlers = {
+    palaestraCreateLeague(payload) {
+      const id = `new${Object.keys(data.palaestra_leagues).length}`;
+      data.palaestra_leagues[id] = {
+        name: payload.name,
+        status: 'active',
+        admins: [],
+        playerIds: [],
+        memberUids: [],
+        settings: { ...window.__defaults },
+        currentCycle: 1,
+      };
+      return { message: `Made the league ${payload.name}.`, data: { league: { id } } };
+    },
+    palaestraUpdateLeague(payload) {
+      const league = data.palaestra_leagues[payload.leagueId];
+      league.name = payload.name;
+      league.status = payload.status;
+      league.settings = { ...league.settings, ...payload.settings };
+      league.admins = payload.admins;
+      return { message: `Updated ${league.name}.`, data: { league: { id: payload.leagueId } } };
+    },
+    palaestraSetLeaguePlayers(payload) {
+      const league = data.palaestra_leagues[payload.leagueId];
+      (payload.add || []).forEach((id) => {
+        league.playerIds.push(id);
+        data.palaestra_players[id].leagueIds.push(payload.leagueId);
+      });
+      (payload.remove || []).forEach((id) => {
+        league.playerIds = league.playerIds.filter((p) => p !== id);
+        data.palaestra_players[id].leagueIds = data.palaestra_players[id].leagueIds.filter(
+          (l) => l !== payload.leagueId
+        );
+      });
+      return { message: `${league.name}: changed.`, data: {} };
+    },
+  };
+  const httpsCallable = (name) => (payload) => {
+    calls.push({ name, payload: JSON.parse(JSON.stringify(payload)) });
+    if (callError) return Promise.reject(new Error(callError));
+    return Promise.resolve({ data: { success: true, ...handlers[name](payload) } });
+  };
+  const user = uid
+    ? {
+        uid,
+        displayName: 'Tester',
+        email: 'tester@example.com',
+        getIdTokenResult: () => Promise.resolve({ claims }),
+      }
+    : null;
+  window.firebase = {
+    auth: () => ({ onAuthStateChanged: (cb) => cb(user), signOut: () => Promise.resolve() }),
+    firestore: () => ({ collection }),
+    functions: () => ({ httpsCallable }),
+    analytics: () => ({ logEvent() {} }),
+  };
+}
+
+async function openPage({
+  screen = DESKTOP,
+  uid = 'boss',
+  claims = APP_ADMIN,
+  failReads,
+  hash,
+  callError,
+}) {
+  const context = await browser.newContext(screen);
+  const page = await context.newPage();
+  const errors = [];
+  page.on('pageerror', (err) => errors.push(err.message));
+  await page.route('**/__/firebase/**', (route) =>
+    route.fulfill({ contentType: 'text/javascript', body: '' })
+  );
+  await page.route(`${origin}/`, (route) =>
+    route.fulfill({ contentType: 'text/html', body: '<title>The Grand Hall</title>' })
+  );
+  await page.addInitScript(
+    (options) => {
+      window.__failReads = options.failReads;
+      window.__defaults = options.defaults;
+    },
+    { failReads, defaults: DEFAULTS }
+  );
+  await page.addInitScript(stub, {
+    uid,
+    claims,
+    players: PLAYERS,
+    leagues: LEAGUES,
+    callError,
+  });
+  await page.goto(`${origin}/apps/palaestra/index.html${hash || ''}`);
+  return { context, page, errors };
+}
+
+const run = (name, options, fn) =>
+  test(name, async () => {
+    if (!browser) {
+      console.warn(`Skipped "${name}": Playwright's Chromium isn't installed here.`);
+      return;
+    }
+    const { context, page, errors } = await openPage(options);
+    try {
+      await fn(page);
+      expect(errors).toEqual([]);
+    } finally {
+      await context.close();
+    }
+  });
+
+const calls = (page) => page.evaluate(() => window.__calls);
+const members = (page) => page.locator('#pal-league-members .pal-player-name').allInnerTexts();
+const visible = (page, selector) => page.locator(selector).isVisible();
+const tabs = (page) => page.locator('#pal-league-tabs [data-tab]:not(.hidden)').allInnerTexts();
+const TUE = '#league/tue/players';
+
+describe('the Leagues screen', () => {
+  run(
+    'an app admin opens Leagues from home: every league, with its status and counts',
+    {},
+    async (page) => {
+      const entry = page.locator('[data-entry="leagues"]');
+      await entry.waitFor();
+      // It is a button like Players now, not a "coming soon" one.
+      await expect(entry.getAttribute('aria-disabled')).resolves.toBeNull();
+      await expect(entry.innerText()).resolves.toBe('Leagues');
+      await entry.click();
+      await page.locator('#pal-leagues-list .pal-league').first().waitFor();
+      expect(page.url()).toMatch(/#leagues$/);
+      await expect(
+        page.locator('#pal-leagues-list .pal-league-name').allInnerTexts()
+      ).resolves.toEqual(['Thursday 9-ball', 'Tuesday 8-ball']);
+      await expect(page.locator('#pal-leagues-count').innerText()).resolves.toBe('2 leagues');
+      await expect(
+        page.locator('#pal-leagues-list .pal-league[data-id="tue"] .pal-tag').allInnerTexts()
+      ).resolves.toEqual(['Active', '3 players', '2 admins']);
+      await expect(
+        page.locator('#pal-leagues-list .pal-league[data-id="thu"] .pal-tag').first().innerText()
+      ).resolves.toBe('Archived');
+      await page.locator('#pal-leagues-back').click();
+      await page.locator('#pal-home:not(.hidden)').waitFor();
+    }
+  );
+
+  run(
+    'a player never gets it: its address is home and no league list is read',
+    { claims: PLAYER, uid: 'zed', hash: '#leagues' },
+    async (page) => {
+      await page.locator('#pal-home:not(.hidden)').waitFor();
+      await expect(visible(page, '#pal-leagues-page')).resolves.toBe(false);
+      await expect(visible(page, '[data-entry="leagues"]')).resolves.toBe(false);
+    }
+  );
+
+  run(
+    'a league made from it opens on its Players tab with what was done said',
+    { hash: '#leagues' },
+    async (page) => {
+      await page.locator('#pal-leagues-list .pal-league').first().waitFor();
+      await page.locator('#pal-leagues-add').click();
+      await expect(visible(page, '#pal-league-new')).resolves.toBe(true);
+      await page.locator('#pal-f-league-name').fill('  Friday 10-ball ');
+      await page.locator('#pal-league-new button[type=submit]').click();
+      await page.locator('#pal-league:not(.hidden)').waitFor();
+      await page.locator('#pal-league-title:not(:empty)').waitFor();
+      expect((await calls(page))[0]).toEqual({
+        name: 'palaestraCreateLeague',
+        payload: { name: 'Friday 10-ball' },
+      });
+      expect(page.url()).toMatch(/#league\/new2\/players$/);
+      await expect(page.locator('#pal-league-title').textContent()).resolves.toBe('Friday 10-ball');
+      await expect(page.locator('#pal-league-status').innerText()).resolves.toBe(
+        'Made the league Friday 10-ball. Add its players next.'
+      );
+      await expect(page.locator('#pal-league-members-empty').innerText()).resolves.toMatch(
+        /^No players yet\. Add the players/
+      );
+    }
+  );
+
+  run(
+    'a refusal is shown in the form, which stays open',
+    { hash: '#leagues', callError: 'Only a Palaestra admin may make a league.' },
+    async (page) => {
+      await page.locator('#pal-leagues-list .pal-league').first().waitFor();
+      await page.locator('#pal-leagues-add').click();
+      await page.locator('#pal-f-league-name').fill('X');
+      await page.locator('#pal-league-new button[type=submit]').click();
+      await expect(page.locator('#pal-league-new [role=alert]').innerText()).resolves.toBe(
+        'Only a Palaestra admin may make a league.'
+      );
+      await expect(visible(page, '#pal-league-new')).resolves.toBe(true);
+      await page.keyboard.press('Escape');
+      await expect(visible(page, '#pal-league-new')).resolves.toBe(false);
+    }
+  );
+});
+
+describe('a league’s page', () => {
+  run(
+    'opens from home, and its tabs and Players tab show members with their tier',
+    {},
+    async (page) => {
+      await page.locator('.pal-league[data-id="tue"] a').click();
+      await page.locator('#pal-league-title:not(:empty)').waitFor();
+      expect(page.url()).toMatch(/#league\/tue$/);
+      await expect(page.locator('#pal-league-title').textContent()).resolves.toBe('Tuesday 8-ball');
+      await expect(tabs(page)).resolves.toEqual([
+        'Standings',
+        'Matches',
+        'Players',
+        'Tournaments',
+        'Settings',
+      ]);
+      await expect(page.locator('#pal-league-tabs [aria-selected=true]').innerText()).resolves.toBe(
+        'Standings'
+      );
+      await expect(visible(page, '#pal-tab-standings')).resolves.toBe(true);
+      await expect(page.locator('#pal-tab-standings .pal-empty-title').innerText()).resolves.toBe(
+        'No standings yet.'
+      );
+
+      await page.locator('[data-tab="players"]').click();
+      await page.locator('#pal-league-members .pal-player').first().waitFor();
+      expect(page.url()).toMatch(/#league\/tue\/players$/);
+      await expect(visible(page, '#pal-tab-standings')).resolves.toBe(false);
+      await expect(members(page)).resolves.toEqual(['Ann Lee', 'Bob Marsh', 'Cy Young']);
+      await expect(
+        page.locator('.pal-player[data-id="p1"] .pal-tag').allInnerTexts()
+      ).resolves.toEqual(['Tier 5 · Barracuda', '455 rating']);
+      // Provisional is said in words, with its progress.
+      await expect(
+        page.locator('.pal-player[data-id="p3"] .pal-tag').allInnerTexts()
+      ).resolves.toEqual(['Tier 2 · Guppy', '310 rating', 'Provisional · 12/30 games']);
+      await expect(
+        page.locator('.pal-player[data-id="p2"] .pal-nickname').innerText()
+      ).resolves.toBe('“The Shark”');
+      await expect(page.locator('#pal-league-tags .pal-tag').allInnerTexts()).resolves.toEqual([
+        'App admin',
+        'Active',
+        '3 players',
+      ]);
+    }
+  );
+
+  run(
+    'Matches and Tournaments are empty for now, and the back button leaves',
+    { hash: '#league/tue/matches' },
+    async (page) => {
+      await page.locator('#pal-league-tabs:not(.hidden)').waitFor();
+      await expect(page.locator('#pal-tab-matches .pal-empty-title').innerText()).resolves.toBe(
+        'No matches yet.'
+      );
+      await page.locator('[data-tab="tournaments"]').click();
+      await expect(page.locator('#pal-tab-tournaments .pal-empty-title').innerText()).resolves.toBe(
+        'No tournaments yet.'
+      );
+      await page.locator('#pal-league-back').click();
+      await page.locator('#pal-leagues-page:not(.hidden)').waitFor();
+    }
+  );
+
+  run(
+    'a league that can’t be read, or isn’t there, says so',
+    { hash: '#league/nope' },
+    async (page) => {
+      await page.locator('#pal-league-error:not(.hidden)').waitFor();
+      await expect(page.locator('#pal-league-error').innerText()).resolves.toBe(
+        'The league couldn’t be loaded: There is no such league.'
+      );
+      await expect(visible(page, '#pal-league-tabs')).resolves.toBe(false);
+    }
+  );
+
+  run(
+    'a league whose read is refused says so',
+    { hash: '#league/tue', failReads: true },
+    async (page) => {
+      await page.locator('#pal-league-error:not(.hidden)').waitFor();
+      await expect(page.locator('#pal-league-error').innerText()).resolves.toMatch(
+        /^The league couldn’t be loaded: Missing or insufficient permissions\./
+      );
+    }
+  );
+});
+
+describe('who sees what', () => {
+  run(
+    'a plain member has no Settings tab, add or remove, and its address gives Standings',
+    { claims: PLAYER, uid: 'u-cy', hash: '#league/tue/settings' },
+    async (page) => {
+      await page.locator('#pal-league-tabs:not(.hidden)').waitFor();
+      await expect(tabs(page)).resolves.toEqual(['Standings', 'Matches', 'Players', 'Tournaments']);
+      await expect(visible(page, '#pal-tab-settings')).resolves.toBe(false);
+      await expect(visible(page, '#pal-tab-standings')).resolves.toBe(true);
+      await page.locator('[data-tab="players"]').click();
+      await page.locator('#pal-league-members .pal-player').first().waitFor();
+      await expect(visible(page, '#pal-league-add')).resolves.toBe(false);
+      await expect(page.locator('[data-action="remove"]').count()).resolves.toBe(0);
+      await expect(page.locator('#pal-league-tags .pal-tag').first().innerText()).resolves.toBe(
+        'Player'
+      );
+      await expect(page.locator('#pal-league-back').innerText()).resolves.toBe('← The Palaestra');
+      // The league page asked for the league and its members, and no list of all players.
+      const queries = await page.evaluate(() => window.__queries);
+      expect(
+        queries.filter((q) => q.name === 'palaestra_players').every((q) => q.filters.length)
+      ).toBe(true);
+    }
+  );
+
+  run(
+    'a league’s admin has Settings, add and remove, but isn’t an app admin',
+    { claims: PLAYER, uid: 'lea', hash: TUE },
+    async (page) => {
+      await page.locator('#pal-league-members .pal-player').first().waitFor();
+      await expect(tabs(page)).resolves.toContain('Settings');
+      await expect(visible(page, '#pal-league-add')).resolves.toBe(true);
+      await expect(page.locator('[data-action="remove"]').count()).resolves.toBe(3);
+      await expect(page.locator('#pal-league-tags .pal-tag').first().innerText()).resolves.toBe(
+        'League admin'
+      );
+    }
+  );
+
+  run(
+    'an archived league can’t have its players changed, and says how to',
+    { hash: '#league/thu/players' },
+    async (page) => {
+      await page.locator('#pal-league-tabs:not(.hidden)').waitFor();
+      await expect(visible(page, '#pal-league-add')).resolves.toBe(false);
+      await expect(visible(page, '#pal-league-archived')).resolves.toBe(true);
+      await expect(page.locator('#pal-league-members-empty').innerText()).resolves.toMatch(
+        /^No players yet/
+      );
+    }
+  );
+});
+
+describe('adding and removing players', () => {
+  run(
+    'the picker lists players not in the league, searches, and adds those ticked',
+    { hash: TUE },
+    async (page) => {
+      await page.locator('#pal-league-members .pal-player').first().waitFor();
+      await page.locator('#pal-league-add').click();
+      await page.locator('#pal-picks .pal-pick').first().waitFor();
+      await expect(page.locator('#pal-picks .pal-pick').allInnerTexts()).resolves.toEqual([
+        'Dee Wu · Tier 6 · Marlin',
+        'Eli Fox · Tier 3 · Perch',
+      ]);
+      // Nothing ticked: nothing to add.
+      await expect(
+        page.locator('#pal-league-picker button[type=submit]').isDisabled()
+      ).resolves.toBe(true);
+      await page.locator('#pal-f-pick-search').fill('eli');
+      await expect(page.locator('#pal-picks .pal-pick').allInnerTexts()).resolves.toEqual([
+        'Eli Fox · Tier 3 · Perch',
+      ]);
+      await page.locator('#pal-picks input').check();
+      await page.locator('#pal-f-pick-search').fill('dee');
+      await page.locator('#pal-picks input').first().check();
+      // A ticked player stays listed when the search moves off them.
+      await page.locator('#pal-f-pick-search').fill('');
+      await expect(
+        page.locator('#pal-league-picker button[type=submit]').innerText()
+      ).resolves.toBe('Add 2 players');
+      await page.locator('#pal-league-picker button[type=submit]').click();
+      await page.waitForFunction(
+        () => document.querySelectorAll('#pal-league-members .pal-player').length === 5
+      );
+
+      expect((await calls(page))[0]).toEqual({
+        name: 'palaestraSetLeaguePlayers',
+        payload: { leagueId: 'tue', add: ['p4', 'p5'] },
+      });
+      await expect(members(page)).resolves.toEqual([
+        'Ann Lee',
+        'Bob Marsh',
+        'Cy Young',
+        'Dee Wu',
+        'Eli Fox',
+      ]);
+      await expect(page.locator('#pal-league-status').innerText()).resolves.toBe(
+        'Tuesday 8-ball: changed.'
+      );
+      await expect(visible(page, '#pal-league-picker')).resolves.toBe(false);
+      await expect(page.locator('#pal-league-tags .pal-tag').last().innerText()).resolves.toBe(
+        '5 players'
+      );
+    }
+  );
+
+  run('Cancel and Escape close the picker', { hash: TUE }, async (page) => {
+    await page.locator('#pal-league-members .pal-player').first().waitFor();
+    await page.locator('#pal-league-add').click();
+    await page.locator('#pal-picks .pal-pick').first().waitFor();
+    await page.keyboard.press('Escape');
+    await expect(visible(page, '#pal-league-picker')).resolves.toBe(false);
+    await page.locator('#pal-league-add').click();
+    await page.locator('#pal-league-picker button[type=button]').click();
+    await expect(visible(page, '#pal-league-picker')).resolves.toBe(false);
+    expect(await calls(page)).toEqual([]);
+  });
+
+  run(
+    'a refusal is shown in the picker, which stays open',
+    { hash: TUE, callError: 'Tuesday 8-ball is archived.' },
+    async (page) => {
+      await page.locator('#pal-league-members .pal-player').first().waitFor();
+      await page.locator('#pal-league-add').click();
+      await page.locator('#pal-picks input').first().check();
+      await page.locator('#pal-league-picker button[type=submit]').click();
+      await expect(page.locator('#pal-league-picker [role=alert]').innerText()).resolves.toBe(
+        'Tuesday 8-ball is archived.'
+      );
+      await expect(visible(page, '#pal-league-picker')).resolves.toBe(true);
+      await expect(
+        page.locator('#pal-league-picker button[type=submit]').isDisabled()
+      ).resolves.toBe(false);
+    }
+  );
+
+  run(
+    'Remove asks first, says what it does, and Keep leaves them be',
+    { hash: TUE },
+    async (page) => {
+      await page.locator('#pal-league-members .pal-player').first().waitFor();
+      await page.locator('.pal-player[data-id="p2"] [data-action="remove"]').click();
+      await expect(
+        page.locator('.pal-player[data-id="p2"] .pal-confirm').innerText()
+      ).resolves.toMatch(
+        /Remove Bob Marsh\? Their unplayed pairings are waived and they leave the standings\. Matches they played stay/
+      );
+      expect(await calls(page)).toEqual([]);
+      await page
+        .locator('.pal-player[data-id="p2"] .pal-confirm button', { hasText: 'Keep' })
+        .click();
+      await expect(page.locator('.pal-confirm').count()).resolves.toBe(0);
+      await expect(
+        page.locator('.pal-player[data-id="p2"] [data-action="remove"]').isVisible()
+      ).resolves.toBe(true);
+      expect(await calls(page)).toEqual([]);
+    }
+  );
+
+  run(
+    'confirming a removal calls the callable and the member is gone',
+    { hash: TUE },
+    async (page) => {
+      await page.locator('#pal-league-members .pal-player').first().waitFor();
+      await page.locator('.pal-player[data-id="p2"] [data-action="remove"]').click();
+      await page.locator('[data-action="confirm-remove"]').click();
+      await page.waitForFunction(
+        () => document.querySelectorAll('#pal-league-members .pal-player').length === 2
+      );
+      expect((await calls(page))[0]).toEqual({
+        name: 'palaestraSetLeaguePlayers',
+        payload: { leagueId: 'tue', remove: ['p2'] },
+      });
+      await expect(members(page)).resolves.toEqual(['Ann Lee', 'Cy Young']);
+    }
+  );
+});
+
+describe('the settings form', () => {
+  run(
+    'shows the league’s settings, and saves a change through the callable',
+    { hash: '#league/tue/settings' },
+    async (page) => {
+      await page.locator('#pal-league-settings input').first().waitFor();
+      const values = await page.evaluate(() =>
+        ['name', 'scale', 'min', 'max', 'advance', 'overdue', 'limit'].reduce((out, key) => {
+          out[key] = document.getElementById(`pal-s-${key}`).value;
+          return out;
+        }, {})
+      );
+      expect(values).toEqual({
+        name: 'Tuesday 8-ball',
+        scale: '1',
+        min: '2',
+        max: '9',
+        advance: '75',
+        overdue: '2',
+        limit: '',
+      });
+      await expect(page.locator('#pal-s-status').inputValue()).resolves.toBe('active');
+      await expect(page.locator('#pal-s-break').inputValue()).resolves.toBe('alternate');
+      // The inputs carry the server's limits.
+      await expect(page.locator('#pal-s-scale').getAttribute('min')).resolves.toBe('0.25');
+      await expect(page.locator('#pal-s-max').getAttribute('max')).resolves.toBe('15');
+      await expect(page.locator('#pal-s-advance').getAttribute('min')).resolves.toBe('50');
+
+      await page.locator('#pal-s-name').fill('Tuesday nights');
+      await page.locator('#pal-s-scale').fill('1.2');
+      await page.locator('#pal-s-min').fill('3');
+      await page.locator('#pal-s-max').fill('8');
+      await page.locator('#pal-s-break').selectOption('winner');
+      await page.locator('#pal-s-advance').fill('80');
+      await page.locator('#pal-s-overdue').fill('3');
+      await page.locator('#pal-s-limit').fill('6');
+      await page.locator('#pal-league-settings button[type=submit]').click();
+      await page.waitForFunction(
+        () => document.getElementById('pal-league-title').textContent === 'Tuesday nights'
+      );
+
+      const call = (await calls(page))[0];
+      expect(call.name).toBe('palaestraUpdateLeague');
+      expect(call.payload).toEqual({
+        leagueId: 'tue',
+        name: 'Tuesday nights',
+        status: 'active',
+        settings: {
+          raceScale: 1.2,
+          raceMin: 3,
+          raceMax: 8,
+          breakFormat: 'winner',
+          advanceThreshold: 0.8,
+          overdueThreshold: 3,
+          cycleLimit: 6,
+        },
+        admins: ['u-ann', 'lea'],
+      });
+      await expect(page.locator('#pal-league-status').innerText()).resolves.toBe(
+        'Updated Tuesday nights.'
+      );
+      // The form shows what the league has now, and a cleared limit is sent as none.
+      await expect(page.locator('#pal-s-limit').inputValue()).resolves.toBe('6');
+      await page.locator('#pal-s-limit').fill('');
+      await page.locator('#pal-league-settings button[type=submit]').click();
+      await page.waitForFunction(() => window.__calls.length === 2);
+      expect((await calls(page))[1].payload.settings.cycleLimit).toBeNull();
+    }
+  );
+
+  run(
+    'admins are the linked players ticked, plus accounts kept, plus one added by email',
+    { hash: '#league/tue/settings' },
+    async (page) => {
+      await page.locator('#pal-league-settings input').first().waitFor();
+      const labels = await page
+        .locator('#pal-league-settings .pal-checks .pal-check')
+        .allInnerTexts();
+      // Ann and Cy have accounts; 'lea' runs the league but isn't a player in it.
+      expect(labels).toEqual(['Ann Lee', 'Cy Young', 'Another account (lea)']);
+      const checked = await page
+        .locator('.pal-checks input')
+        .evaluateAll((boxes) => boxes.map((b) => b.checked));
+      expect(checked).toEqual([true, false, true]);
+
+      await page.locator('.pal-checks input').nth(0).uncheck();
+      await page.locator('.pal-checks input').nth(1).check();
+      await page.locator('#pal-s-extra').fill('sam@example.com');
+      await page.locator('#pal-league-settings button[type=submit]').click();
+      await page.waitForFunction(() => window.__calls.length === 1);
+      expect((await calls(page))[0].payload.admins).toEqual(['u-cy', 'lea', 'sam@example.com']);
+    }
+  );
+
+  run(
+    'a refusal is shown in the form, and what was typed stays',
+    { hash: '#league/tue/settings', callError: 'Race scale is a number from 0.25 to 3.' },
+    async (page) => {
+      await page.locator('#pal-league-settings input').first().waitFor();
+      await page.locator('#pal-s-scale').fill('7');
+      await page.locator('#pal-league-settings button[type=submit]').click();
+      await expect(page.locator('#pal-settings-error').innerText()).resolves.toBe(
+        'Race scale is a number from 0.25 to 3.'
+      );
+      await expect(page.locator('#pal-s-scale').inputValue()).resolves.toBe('7');
+      await expect(
+        page.locator('#pal-league-settings button[type=submit]').isDisabled()
+      ).resolves.toBe(false);
+    }
+  );
+
+  run(
+    'moving between tabs keeps what is typed in the form',
+    { hash: '#league/tue/settings' },
+    async (page) => {
+      await page.locator('#pal-league-settings input').first().waitFor();
+      await page.locator('#pal-s-name').fill('Draft name');
+      await page.locator('[data-tab="players"]').click();
+      await page.locator('[data-tab="settings"]').click();
+      await expect(page.locator('#pal-s-name').inputValue()).resolves.toBe('Draft name');
+      // Only the league and its members were read, once.
+      const reads = (await page.evaluate(() => window.__queries)).filter((q) => q.doc === 'tue');
+      expect(reads.length).toBe(1);
+    }
+  );
+});
+
+describe('on a phone (§13.1)', () => {
+  run(
+    'the league page doesn’t scroll sideways and its controls are 48 px tall',
+    { screen: PHONE, hash: '#league/tue/players' },
+    async (page) => {
+      await page.locator('#pal-league-members .pal-player').first().waitFor();
+      await page.locator('#pal-league-add').click();
+      await page.locator('#pal-picks .pal-pick').first().waitFor();
+      const measure = () =>
+        page.evaluate(() => ({
+          wide: document.documentElement.scrollWidth > document.documentElement.clientWidth,
+          heights: [...document.querySelectorAll('.pal-btn, .pal-input, .pal-tab, .pal-check')]
+            .filter((n) => n.offsetParent !== null)
+            .map((n) => n.getBoundingClientRect().height),
+        }));
+      let sizes = await measure();
+      expect(sizes.wide).toBe(false);
+      expect(sizes.heights.length).toBeGreaterThan(8);
+      sizes.heights.forEach((h) => expect(h).toBeGreaterThanOrEqual(47.5));
+
+      await page.locator('[data-tab="settings"]').click();
+      await page.locator('#pal-league-settings input').first().waitFor();
+      sizes = await measure();
+      expect(sizes.wide).toBe(false);
+      sizes.heights.forEach((h) => expect(h).toBeGreaterThanOrEqual(47.5));
+    }
+  );
+
+  run(
+    'the Leagues screen’s New league sits at the bottom',
+    { screen: PHONE, hash: '#leagues' },
+    async (page) => {
+      await page.locator('#pal-leagues-list .pal-league').first().waitFor();
+      const box = await page.locator('#pal-leagues-add').boundingBox();
+      const viewport = page.viewportSize();
+      expect(box.height).toBeGreaterThanOrEqual(47.5);
+      expect(box.y + box.height).toBeLessThanOrEqual(viewport.height + 1);
+      expect(box.y).toBeGreaterThan(viewport.height / 2);
+      await expect(
+        page.evaluate(
+          () => document.documentElement.scrollWidth > document.documentElement.clientWidth
+        )
+      ).resolves.toBe(false);
+    }
+  );
+});

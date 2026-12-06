@@ -48,14 +48,71 @@
     node.classList.toggle('hidden', !visible);
   };
 
+  // A labelled field: the label, the input and an optional hint it points at.
+  Palaestra.field = function (id, labelText, input, hint) {
+    var wrap = Palaestra.el('div', 'pal-field');
+    var label = Palaestra.el('label', 'pal-label', labelText);
+    label.htmlFor = id;
+    input.id = id;
+    wrap.appendChild(label);
+    wrap.appendChild(input);
+    if (hint) {
+      var note = Palaestra.el('p', 'pal-hint', hint);
+      note.id = id + '-hint';
+      input.setAttribute('aria-describedby', note.id);
+      wrap.appendChild(note);
+    }
+    return wrap;
+  };
+
+  // An input of a type, with a value and attributes (limits first: a range
+  // input clamps its value to the limits it has when the value is set).
+  Palaestra.input = function (type, value, extra) {
+    var input = Palaestra.el('input', 'pal-input');
+    input.type = type;
+    Object.keys(extra || {}).forEach(function (key) {
+      input.setAttribute(key, extra[key]);
+    });
+    input.value = value === undefined || value === null ? '' : value;
+    return input;
+  };
+
+  // Runs a callable by name.
+  Palaestra.call = function (name, data) {
+    return Palaestra.state.functions.httpsCallable(name)(data);
+  };
+
   // The screens, by their address in the page: '' is home, '#players' the
-  // Players screen (an app admin's). The address makes the browser's back
-  // button work. A screen the user may not open is the home screen.
+  // Players screen and '#leagues' the Leagues screen (an app admin's), and
+  // '#league/<id>' a league's page, on its tab: '#league/<id>/players'. The
+  // address makes the browser's back button work. A screen the user may not
+  // open is the home screen; the rules decide what a league lets them read.
+  var LEAGUE_ID = /^[A-Za-z0-9_-]{1,128}$/;
+  Palaestra.where = function () {
+    var parts = window.location.hash.replace(/^#/, '').split('/');
+    var admin = Palaestra.state.roles.appAdmin;
+    if (parts[0] === 'players' && admin) return { screen: 'players' };
+    if (parts[0] === 'leagues' && admin) return { screen: 'leagues' };
+    if (parts[0] === 'league' && LEAGUE_ID.test(parts[1] || '')) {
+      return { screen: 'league', id: parts[1], tab: parts[2] || 'standings' };
+    }
+    return { screen: 'home' };
+  };
+
+  var SCREENS = {
+    home: ['pal-home', 'home'],
+    players: ['pal-players', 'players'],
+    leagues: ['pal-leagues-page', 'leagues'],
+    league: ['pal-league', 'league'],
+  };
+
   Palaestra.route = function () {
-    var wanted =
-      window.location.hash === '#players' && Palaestra.state.roles.appAdmin ? 'players' : 'home';
-    Palaestra.show(Palaestra.$('pal-home'), wanted === 'home');
-    Palaestra.show(Palaestra.$('pal-players'), wanted === 'players');
-    return wanted === 'players' ? Palaestra.players.show() : Palaestra.home.show();
+    var where = Palaestra.where();
+    Object.keys(SCREENS).forEach(function (name) {
+      Palaestra.show(Palaestra.$(SCREENS[name][0]), name === where.screen);
+    });
+    if (where.screen !== 'league' && Palaestra.league) Palaestra.league.forget();
+    var module = Palaestra[SCREENS[where.screen][1]];
+    return where.screen === 'league' ? module.show(where.id, where.tab) : module.show();
   };
 })();
