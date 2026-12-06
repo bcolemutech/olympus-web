@@ -693,6 +693,74 @@ describe('the settings form', () => {
     }
   );
 
+  // The live race preview (P-204): §5.2's pairs under the settings being typed.
+  const previewRows = (page) =>
+    page.locator('#pal-race-preview tbody tr').evaluateAll((rows) =>
+      rows.map((row) => [...row.cells].map((c) => c.textContent))
+    );
+
+  run(
+    'the race preview shows §5.2, and changing the race scale updates it',
+    { hash: '#league/tue/settings' },
+    async (page) => {
+      await page.locator('#pal-race-preview tbody tr').first().waitFor();
+      await expect(page.locator('#pal-race-preview caption').innerText()).resolves.toBe(
+        'Races under these settings'
+      );
+      expect(await previewRows(page)).toEqual([
+        ['500 vs 500', '5', '5:5', '50.0%'],
+        ['300 vs 300', '3', '3:3', '50.0%'],
+        ['380 vs 330', '4', '4:3', '48.5%'],
+        ['500 vs 400', '5', '7:4', '44.1%'],
+        ['600 vs 400', '5', '7:2', '49.7%'],
+        ['700 vs 450', '6', '9:2', '45.7%'],
+        // The long odds are said in words, not by colour alone.
+        ['650 vs 300', '5', '11:2', '25.4% ⚠ under 35%'],
+      ]);
+
+      // A longer scale: every base grows, the even pairs with it.
+      await page.locator('#pal-s-scale').fill('1.4');
+      const longer = await previewRows(page);
+      expect(longer[0].slice(0, 3)).toEqual(['500 vs 500', '7', '7:7']);
+      expect(longer[1].slice(0, 3)).toEqual(['300 vs 300', '4', '4:4']);
+      expect(longer.map((r) => r[1])).toEqual(['7', '4', '5', '6', '7', '8', '7']);
+
+      // The longest race caps it.
+      await page.locator('#pal-s-max').fill('5');
+      expect((await previewRows(page)).map((r) => r[1])).toEqual([
+        '5',
+        '4',
+        '5',
+        '5',
+        '5',
+        '5',
+        '5',
+      ]);
+
+      // Out of range, it says so instead of a table, and comes back when fixed.
+      await page.locator('#pal-s-scale').fill('7');
+      await expect(page.locator('#pal-race-preview table').count()).resolves.toBe(0);
+      await expect(page.locator('#pal-race-preview').innerText()).resolves.toMatch(
+        /shows once the race scale/
+      );
+      await page.locator('#pal-s-scale').fill('1');
+      await page.locator('#pal-s-min').fill('6');
+      await expect(page.locator('#pal-race-preview table').count()).resolves.toBe(0);
+      await page.locator('#pal-s-max').fill('9');
+      expect((await previewRows(page)).map((r) => r[1])).toEqual([
+        '6',
+        '6',
+        '6',
+        '6',
+        '6',
+        '6',
+        '6',
+      ]);
+      // Nothing is called to work it out: the page has race.js.
+      expect(await calls(page)).toEqual([]);
+    }
+  );
+
   run(
     'admins are the linked players ticked, plus accounts kept, plus one added by email',
     { hash: '#league/tue/settings' },

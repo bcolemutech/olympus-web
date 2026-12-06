@@ -182,6 +182,14 @@ The Muse page's "Search all text" (the header box's last row, `#/p/<id>/s/<words
 
 Runs one studio job, at most 8 at once: a new image, or an edit that becomes an image's next version, made with a Gemini image model on Vertex, its cost recorded; a busy model's 429 queues it again after a wait (L-396)
 
+## `palaestraPreviewRace`
+
+**Who can call:** `palaestra` claim, any user (P-204). The code is `functions/palaestra/preview.js`, over `functions/palaestra/race.js` (the same bytes as the page's copy).
+
+- **In:** `{ playerA, playerB, leagueId?, roundBonus? }`. Two different players' ids; `roundBonus` a whole number from 0 to 5 (default 0); `leagueId` for that league's race settings, otherwise the defaults (`DEFAULT_LEAGUE_SETTINGS`). A league is read only for one the caller may read (a member by `memberUids`, an admin by `admins`, or an app admin); any other, like a missing one, is `not-found`. A player missing is `not-found`, one without a `displayRating` `failed-precondition`.
+- **What it does:** works out the race from the two players' current `displayRating` (design §5.1): the base race from their average under the scale, clamped to the shortest and longest race, the round bonus added, and the targets that bring the weaker player's odds closest to 50% without going over. Nothing is written and nothing is locked (the race is locked when a match starts, P-205); there is no audit entry.
+- **Returns** `{ race, label, strongId, weakerId, warning, players }`: `race` in the shape a match keeps it (`{ [playerA]: target, [playerB]: target, base, roundBonus, ratings: { [id]: displayRating }, p, oddsWeaker }`); `label` stronger first, `7:4`; the stronger and weaker players' ids (null for equal ratings); `warning` when the weaker player's odds are under 35%; and each player's `{ id, name, displayRating, target }`. The `message` says it in words: `Bob Marsh 7 : 4 Ann Lee; Ann Lee's chance 44.1%.`
+
 ## `palaestraRecompute` and the `palaestraOnMatchWrite` trigger
 
 **Who can call:** `palaestraRecompute` is a callable for app admins (`roles.palaestra` is `'admin'`); `palaestraOnMatchWrite` is a Firestore trigger on every write of `palaestra_matches/{matchId}`, not callable (P-203). The code is `functions/palaestra/recompute.js`, over the pure engine `functions/palaestra/rating.js`.

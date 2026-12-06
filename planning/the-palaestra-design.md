@@ -1,6 +1,6 @@
 # The Palaestra — Design Document v0.1
 
-**Status:** P-100 Foundations shipped (P-101, P-102); P-200 in progress (P-201 players and invites, P-202 leagues and pairings, P-203 the rating engine built; P-204 next). Gap sheet answered 2026-12-02 and open questions 2026-12-03 (§0). Epics P-100 to P-500 filed 2026-12-03 (#951–#955); stories for P-100 and P-200 filed (§16), the rest filed when next.
+**Status:** P-100 Foundations shipped (P-101, P-102); P-200 in progress (P-201 players and invites, P-202 leagues and pairings, P-203 the rating engine, P-204 races built; P-205 next). Gap sheet answered 2026-12-02 and open questions 2026-12-03 (§0). Epics P-100 to P-500 filed 2026-12-03 (#951–#955); stories for P-100 and P-200 filed (§16), the rest filed when next.
 **Project:** Olympus (`olympus-dfa00`)
 **Phase:** The Palaestra, its own app and phase, prefix **P-**, label `palaestra`, milestone #28 The Palaestra.
 **App:** `public/apps/palaestra/`, opened by a `palaestra` claim. **MCP connector:** `/mcp/palaestra`.
@@ -189,6 +189,8 @@ The boundaries are on the Fargo scale. Since we don't import real Fargo ratings,
 4. Search candidates with `h ≥ base`, `2 ≤ l ≤ base`, and `|h + l − 2·base| ≤ 3`.
 5. Pick the race that gives the weaker player odds **closest to 50% without going over 50%**. Break ties by total length closest to `2·base`.
 6. If the closest option still leaves the weaker player under 35% (a huge gap at the length cap), show a warning on the match setup screen.
+
+**Built (P-204):** `race.js`, the same bytes in `public/apps/palaestra/js/` and `functions/palaestra/` (D2), works it out: `race(ratingA, ratingB, { settings, roundBonus })` gives the targets, `base` (clamped, before the bonus), `roundBonus` (a whole number 0–5), the ratings, `p`, `oddsWeaker` and `warning`; `forMatch` puts it in the match's shape (§10). The round bonus is added after the clamp, so a final may run past `raceMax`, and the search runs on base + bonus. A tie in odds goes to the total closest to twice the length, then the shorter race. `palaestraPreviewRace` previews it from two players' `displayRating`, under a league's settings (for one the caller may read) or the defaults; the league settings screen shows §5.2's pairs live under the settings being typed.
 
 ### 5.2 Worked examples (default settings)
 

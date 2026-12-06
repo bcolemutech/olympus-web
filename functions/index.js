@@ -641,7 +641,7 @@ exports.inviteUser = onCall(async (request) => {
   return { uid: userRecord.uid, email: email.trim() };
 });
 
-// ── The Palaestra (P-201 to P-203) ──────────────────────────────
+// ── The Palaestra (P-201 to P-204) ──────────────────────────────
 // Handicapped pool leagues. Every write is a callable's, through the Admin SDK
 // with an audit entry (functions/palaestra/audit.js); the page reads only.
 // See planning/the-palaestra-design.md §9, §11.
@@ -707,6 +707,22 @@ exports.palaestraUpdateLeague = onCall(async (request) =>
 // Add players to a league, or remove them (LG11); keeps its pairings in step.
 exports.palaestraSetLeaguePlayers = onCall({ timeoutSeconds: 120 }, async (request) =>
   palaestraLeagues().setPlayers(palaestraAccess.callerOf(request), request.data || {})
+);
+
+let _palaestraRaces;
+function palaestraRaces() {
+  if (!_palaestraRaces) {
+    _palaestraRaces = require('./palaestra/preview').createRacePreviewService({
+      db: getFirestore(),
+    });
+  }
+  return _palaestraRaces;
+}
+
+// The race two players would play, and its odds, without locking it (P-204):
+// any palaestra user, under a league's settings they may read, or the defaults.
+exports.palaestraPreviewRace = onCall(async (request) =>
+  palaestraRaces().preview(palaestraAccess.callerOf(request), request.data || {})
 );
 
 let _palaestraRatings;

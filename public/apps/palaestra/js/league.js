@@ -399,6 +399,7 @@
     node.appendChild(
       field('pal-s-max', 'Longest race', f.raceMax, 'Games the base race can grow to.')
     );
+    node.appendChild(racePreview(f));
     f.breakFormat = select(
       [
         ['alternate', 'Alternate breaks'],
@@ -517,6 +518,92 @@
         }
       );
     };
+  }
+
+  // The live race preview (§13.3, P-204): §5.2's pairs under the race
+  // settings being typed, worked out by race.js, the same code the server
+  // locks a match's race with. It follows every change to the scale, the
+  // shortest and the longest race, and says so when they are out of range.
+  function racePreview(f) {
+    var wrap = el('div', 'pal-race-preview');
+    wrap.id = 'pal-race-preview';
+    var inputs = [f.raceScale, f.raceMin, f.raceMax];
+
+    function settingsTyped() {
+      var settings = {
+        raceScale: Number(f.raceScale.value),
+        raceMin: Number(f.raceMin.value),
+        raceMax: Number(f.raceMax.value),
+      };
+      // An empty box is 0, below every range.
+      var within = function (value, limits, whole) {
+        return (
+          isFinite(value) &&
+          value >= limits.min &&
+          value <= limits.max &&
+          (!whole || value % 1 === 0)
+        );
+      };
+      var ok =
+        within(settings.raceScale, LIMITS.raceScale, false) &&
+        within(settings.raceMin, LIMITS.raceMin, true) &&
+        within(settings.raceMax, LIMITS.raceMax, true) &&
+        settings.raceMin <= settings.raceMax;
+      return ok ? settings : null;
+    }
+
+    function cell(tag, text) {
+      return el(tag, '', text);
+    }
+
+    function draw() {
+      wrap.textContent = '';
+      var settings = settingsTyped();
+      if (!settings) {
+        wrap.appendChild(
+          el(
+            'p',
+            'pal-hint',
+            'The race preview shows once the race scale, shortest and longest race are in range, the shortest no longer than the longest.'
+          )
+        );
+        return;
+      }
+      var table = el('table', 'pal-table');
+      table.appendChild(el('caption', '', 'Races under these settings'));
+      var head = el('tr');
+      ['Ratings', 'Base', 'Race', 'Weaker player’s odds'].forEach(function (text) {
+        var th = cell('th', text);
+        th.scope = 'col';
+        head.appendChild(th);
+      });
+      var thead = el('thead');
+      thead.appendChild(head);
+      table.appendChild(thead);
+      var body = el('tbody');
+      Palaestra.race.PREVIEW_PAIRS.forEach(function (pair) {
+        var result = Palaestra.race.race(pair[0], pair[1], { settings: settings });
+        var row = el('tr');
+        row.appendChild(cell('td', pair[0] + ' vs ' + pair[1]));
+        row.appendChild(cell('td', String(result.base)));
+        row.appendChild(cell('td', Palaestra.race.label(result)));
+        var odds = cell('td', Palaestra.race.percent(result.oddsWeaker));
+        // A long-odds race is said in words, never by colour alone (§13.1).
+        if (result.warning) {
+          odds.appendChild(el('span', 'pal-warn', ' ⚠ under 35%'));
+        }
+        row.appendChild(odds);
+        body.appendChild(row);
+      });
+      table.appendChild(body);
+      wrap.appendChild(table);
+    }
+
+    inputs.forEach(function (i) {
+      i.addEventListener('input', draw);
+    });
+    draw();
+    return wrap;
   }
 
   function adminBox(uid, label, checked) {

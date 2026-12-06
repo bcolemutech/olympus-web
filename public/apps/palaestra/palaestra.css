@@ -333,6 +333,48 @@
   margin-top: 0.75rem;
 }
 
+/* The settings' live race preview (P-204). */
+.pal-race-preview {
+  margin-top: 0.75rem;
+  overflow-x: auto;
+}
+
+.pal-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-variant-numeric: tabular-nums;
+  font-size: 0.9rem;
+}
+
+.pal-table caption {
+  text-align: left;
+  color: var(--pal-muted);
+  font-size: 0.85rem;
+  padding-bottom: 0.25rem;
+}
+
+.pal-table th,
+.pal-table td {
+  text-align: left;
+  padding: 0.4rem 0.5rem 0.4rem 0;
+  border-bottom: 1px solid var(--pal-line);
+}
+
+.pal-table td:first-child {
+  white-space: nowrap;
+}
+
+.pal-table th {
+  color: var(--pal-muted);
+  font-weight: 600;
+}
+
+.pal-warn {
+  color: var(--pal-danger);
+  font-weight: 600;
+  display: inline-block;
+}
+
 /* On a phone the admin entry points sit at the bottom, within a thumb's reach. */
 @media (max-width: 600px) {
   .pal-dock,
