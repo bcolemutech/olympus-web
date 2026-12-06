@@ -5,6 +5,7 @@ const { HttpsError } = require('firebase-functions/v2/https');
 const config = require('./config');
 const { addAudit, plain } = require('./audit');
 const { canManage } = require('./access');
+const { shown } = require('./rating');
 
 /**
  * The Palaestra's players (planning/the-palaestra-design.md §3, §4.2, §9, §10,
@@ -75,18 +76,10 @@ function cleanId(value, what) {
 }
 
 // ── A player's rating, as shown (§4.2) ──────────────────
-// The seed fades out over a player's first games: the shown rating blends it
-// with the fit (the seed itself, while there is no history), and a player is
-// provisional until PROVISIONAL_GAMES.
-function ratingFields(seed, fit, games) {
-  const w = Math.max(0, 1 - games / config.PROVISIONAL_GAMES);
-  const displayRating = w * seed + (1 - w) * (typeof fit === 'number' ? fit : seed);
-  return {
-    displayRating,
-    tier: config.tierFor(displayRating).tier,
-    provisional: games < config.PROVISIONAL_GAMES,
-  };
-}
+// The seed fades out over a player's first games (./rating.js `shown`): the
+// shown rating blends it with the fit, and a player is provisional until
+// PROVISIONAL_GAMES.
+const ratingFields = shown;
 
 const EMPTY_STATS = { matches: 0, matchesWon: 0, breakAndRuns: 0, breakIns: 0, moneyScratches: 0 };
 

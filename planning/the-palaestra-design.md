@@ -1,6 +1,6 @@
 # The Palaestra — Design Document v0.1
 
-**Status:** P-100 Foundations shipped (P-101, P-102); P-200 in progress (P-201 players and invites, P-202 leagues and pairings built; P-203 next). Gap sheet answered 2026-12-02 and open questions 2026-12-03 (§0). Epics P-100 to P-500 filed 2026-12-03 (#951–#955); stories for P-100 and P-200 filed (§16), the rest filed when next.
+**Status:** P-100 Foundations shipped (P-101, P-102); P-200 in progress (P-201 players and invites, P-202 leagues and pairings, P-203 the rating engine built; P-204 next). Gap sheet answered 2026-12-02 and open questions 2026-12-03 (§0). Epics P-100 to P-500 filed 2026-12-03 (#951–#955); stories for P-100 and P-200 filed (§16), the rest filed when next.
 **Project:** Olympus (`olympus-dfa00`)
 **Phase:** The Palaestra, its own app and phase, prefix **P-**, label `palaestra`, milestone #28 The Palaestra.
 **App:** `public/apps/palaestra/`, opened by a `palaestra` claim. **MCP connector:** `/mcp/palaestra`.
@@ -143,6 +143,7 @@ P(A wins a game) = 1 / (1 + 2^(-(R_A - R_B) / 100))
 - **Recency decay:** a game's weight is `0.5^(ageDays / halfLifeDays)`. Default half-life is 365 days (Fargo uses about 3 years; a local league moves faster). Stored in static config.
 - **Prior / anchor:** each player has a weak Gaussian prior centred on their seed (σ = 150). This keeps ratings finite for 0-win players and pins the scale, since Bradley–Terry is otherwise shift-invariant.
 - **Trigger:** a Cloud Function recomputes all ratings after every match is finalized, edited, or voided, and on admin request. Results are written to player docs, plus a history entry per match.
+- **Built (P-203):** `functions/palaestra/rating.js` (pure) fits by Newton steps one player at a time; `palaestraOnMatchWrite` (trigger) and `palaestraRecompute` (callable) run it. A recorded game's break-and-run flag is `'breakAndRun'` (P-302 writes it). The history entry is `{ ratingBefore, ratingAfter, at }`, the shown rating before and after, at the match's `finalAt`; a voided or deleted match loses its entries. Overlapping recomputes take turns through a lease in `palaestra_meta/ratings`, so the last fit includes the last write.
 
 ### 4.2 Seeding and provisional ratings
 
@@ -317,7 +318,7 @@ palaestra_players/{playerId}
   tier, provisional, games, gamesWon,
   stats{ matches, matchesWon, breakAndRuns, breakIns, moneyScratches },
   leagueIds[], createdAt, updatedAt
-  /history/{matchId}  ratingBefore, ratingAfter, at
+  /history/{matchId}  ratingBefore, ratingAfter, at   (shown rating; at = the match's finalAt)
 
 palaestra_leagues/{leagueId}
   name, status(active|archived), admins[], playerIds[], memberUids[],
@@ -344,6 +345,8 @@ palaestra_tournaments/{tid}
   bracket{ nodes[]: id, round, side, slotA, slotB, matchId, nextWin, nextLose }
 
 palaestra_audit/{id}  actor, action, leagueId|null, target, before, after, at
+
+palaestra_meta/ratings  requested, done, pending[]{ matchId, playerIds }, lease?{ holder, until }
 ```
 
 A pairing's `played` counts the cycles it is settled for, by a match or by a waiver (`waived` of them, P-202): a player leaving a league waives their unplayed pairings (LG11), which stay for good, so one added back carries on. A pairing's id is its two players' ids joined by `_`, the smaller first (`pairingId` in `functions/palaestra/players.js`, P-201). A player's `uid` is the Olympus account linked to the record, and a league's `memberUids` hold its linked players' uids (kept by the link and merge callables).
@@ -369,7 +372,7 @@ Static config (`public/apps/palaestra/js/config.js` and `functions/palaestra/con
 | `palaestraForfeit`                                                                    | player or admin | Explicit forfeit                                  |
 | `palaestraOverdueReport` / `ApplySweep`                                               | admin           | Maintenance sweep                                 |
 | `palaestraCreateTournament` / `SetEntrants` / `StartTournament` / `TournamentForfeit` | admin           | Tournaments                                       |
-| `palaestraRecompute` (trigger on `palaestra_matches` write, plus callable)            | system/admin    | Rating fit, then standings, tiers, history        |
+| `palaestraRecompute` (callable) / `palaestraOnMatchWrite` (trigger on match writes)  | system/admin    | Rating fit, then standings, tiers, history        |
 
 All return `{ success, message, data }`, matching the existing Olympus functions.
 

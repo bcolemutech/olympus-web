@@ -88,7 +88,7 @@ Play-invented entities
 
 **Access:** Any user with `hasApp('palaestra')`, read only; every client write denied (P-102)
 
-The Palaestra's players (planning/the-palaestra-design.md §10, D1): a name, their rating (seed, fit and shown), tier, games and stats, and the leagues they are in; `history` holds their rating after each match. No emails are stored. The collections are written by the Palaestra's callables (players from P-201: `palaestraCreatePlayer` and the rest, see `docs/reference/cloud-functions.md`), through the Admin SDK. A player's `uid` is the Olympus account linked to the record (null if none); a league's `memberUids` hold the linked players' uids.
+The Palaestra's players (planning/the-palaestra-design.md §10, D1): a name, their rating (seed, fit and shown), tier, games and stats, and the leagues they are in; `history/{matchId}` holds `{ ratingBefore, ratingAfter, at }`, their shown rating before and after the recompute a final match caused (P-203). `fitRating`, `displayRating`, `tier`, `provisional`, `games` and `gamesWon` are the recompute's (`palaestraRecompute`). No emails are stored. The collections are written by the Palaestra's callables (players from P-201: `palaestraCreatePlayer` and the rest, see `docs/reference/cloud-functions.md`), through the Admin SDK. A player's `uid` is the Olympus account linked to the record (null if none); a league's `memberUids` hold the linked players' uids.
 
 ## `palaestra_leagues/{leagueId}` (`standings/{playerId}`, `pairings/{pairingId}`), `palaestra_matches/{matchId}`, `palaestra_tournaments/{tournamentId}`
 
@@ -101,6 +101,12 @@ A league holds its `name`, `status` (`active` or `archived`), settings, `admins[
 **Access:** App admins, and a league's admins for the entries that name their league (`leagueId`, null for an entry outside any league); every client write denied (P-102)
 
 The Palaestra's change log: `actor`, `action`, `leagueId`, `target`, `before`, `after` and `at`. A league admin lists theirs by `where('leagueId', '==', id)`.
+
+## `palaestra_meta/ratings`
+
+**Access:** Deny (server only); no rule allows it (P-203)
+
+The rating recompute's turn-taking: `requested` and `done` (how many recomputes were asked for and finished), `pending` (the matches whose players get a history entry next: `{ matchId, playerIds }`) and, while one runs, `lease: { holder, until }`. See `palaestraRecompute` in `docs/reference/cloud-functions.md`.
 
 ## `studio_images/{imageId}`
 
