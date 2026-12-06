@@ -99,6 +99,7 @@ beforeEach(async () => {
       });
     }
     await setDoc(doc(s, 'palaestra_audit', 'a_none'), { leagueId: null, action: 'merge_players' });
+    await setDoc(doc(s, 'palaestra_meta', 'ratings'), { requested: 1, done: 1, pending: [] });
   });
 });
 
@@ -260,6 +261,22 @@ describe('the audit log', () => {
     await assertFails(read(db('ann', {}), audit('tue')));
     await assertFails(read(db('boss', { roles: { palaestra: 'admin' } }), audit('tue')));
     await assertFails(read(testEnv.unauthenticatedContext().firestore(), audit('tue')));
+  });
+});
+
+describe('the recompute’s lock (P-203)', () => {
+  test('palaestra_meta is the server’s alone: no one reads it, an app admin included', async () => {
+    for (const [uid, claims] of [
+      ['boss', APP_ADMIN],
+      ['ann', PLAYER],
+      ['boss', { admin: true, apps: ['palaestra'], roles: { palaestra: 'admin' } }],
+    ]) {
+      await assertFails(read(db(uid, claims), ['palaestra_meta', 'ratings']));
+      await assertFails(getDocs(collection(db(uid, claims), 'palaestra_meta')));
+      await assertFails(
+        setDoc(doc(db(uid, claims), 'palaestra_meta', 'ratings'), { lease: null }, { merge: true })
+      );
+    }
   });
 });
 

@@ -4,6 +4,7 @@ const { initializeApp } = require('firebase-admin/app');
 const { getAuth } = require('firebase-admin/auth');
 const { getFirestore, FieldValue } = require('firebase-admin/firestore');
 const { onCall, HttpsError } = require('firebase-functions/v2/https');
+const { onDocumentWritten } = require('firebase-functions/v2/firestore');
 const { GoogleAuth } = require('google-auth-library');
 const { runTurnPipeline, LoomTurnError } = require('./loom-turn');
 const loomCanon = require('./loom-canon');
@@ -640,7 +641,7 @@ exports.inviteUser = onCall(async (request) => {
   return { uid: userRecord.uid, email: email.trim() };
 });
 
-// ── The Palaestra (P-201, P-202) ──────────────────────────────
+// ── The Palaestra (P-201 to P-203) ──────────────────────────────
 // Handicapped pool leagues. Every write is a callable's, through the Admin SDK
 // with an audit entry (functions/palaestra/audit.js); the page reads only.
 // See planning/the-palaestra-design.md §9, §11.
@@ -706,6 +707,33 @@ exports.palaestraUpdateLeague = onCall(async (request) =>
 // Add players to a league, or remove them (LG11); keeps its pairings in step.
 exports.palaestraSetLeaguePlayers = onCall({ timeoutSeconds: 120 }, async (request) =>
   palaestraLeagues().setPlayers(palaestraAccess.callerOf(request), request.data || {})
+);
+
+let _palaestraRatings;
+function palaestraRatings() {
+  if (!_palaestraRatings) {
+    _palaestraRatings = require('./palaestra/recompute').createRecomputeService({
+      db: getFirestore(),
+    });
+  }
+  return _palaestraRatings;
+}
+
+// Refit every rating when a match's result changes (P-203): a match made
+// final, edited, voided or deleted. Writes that change nothing rated are skipped.
+exports.palaestraOnMatchWrite = onDocumentWritten(
+  { document: 'palaestra_matches/{matchId}', timeoutSeconds: 240 },
+  async (event) => {
+    const change = event.data;
+    const before = change && change.before && change.before.exists ? change.before.data() : null;
+    const after = change && change.after && change.after.exists ? change.after.data() : null;
+    await palaestraRatings().onMatchWritten(before, after, event.params.matchId);
+  }
+);
+
+// Refit every rating now (app admins), e.g. after a seed changes.
+exports.palaestraRecompute = onCall({ timeoutSeconds: 240 }, async (request) =>
+  palaestraRatings().recompute(palaestraAccess.callerOf(request))
 );
 
 /**
