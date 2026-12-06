@@ -491,7 +491,7 @@ test('people, lore and a long description make it Rich; ground raises it', async
   expect(overview).toMatchObject({ score: overview.completion.score, band: 'playable' });
   expect(overview.completion).toMatchObject({
     graded: true,
-    rubricVersion: 17,
+    rubricVersion: 18,
     band: 'playable',
     places: { total: 719, rich: 1, unbuilt: 718, stub: 0 },
     factions: { stub: 23 },
@@ -537,6 +537,8 @@ test('get_character and get_battle_map show their score, band and weighted check
     // Art is a bonus (L-947).
     ['battleMap.art', 5],
     ['battleMap.features', 20],
+    // Features with actions are a bonus (L-743).
+    ['battleMap.actions', 10],
     ['battleMap.exits', 20],
   ]);
   // The gateway has an exit and nothing else.

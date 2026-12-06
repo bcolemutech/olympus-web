@@ -727,6 +727,10 @@
   cursor: pointer;
   font-size: 0.8rem;
   padding: 0.4rem 0.9rem;
+  /* A long press lights its target on the map (L-744): no callout or selection. */
+  -webkit-touch-callout: none;
+  -webkit-user-select: none;
+  user-select: none;
 }
 
 .loom-suggested-action-chip:hover,
@@ -1668,6 +1672,17 @@ body.loom-playing .app-divider {
 .loom-map-menu-note {
   color: var(--loom-faint);
   font-size: 0.72rem;
+}
+
+/* A long menu grouped by category (L-741): a group opens its own list, with
+   a way back at its top. */
+.loom-map-menu-item.is-group .loom-map-menu-label::after {
+  content: ' ›';
+}
+
+.loom-map-menu-item.is-back {
+  color: var(--loom-muted);
+  font-size: 0.78rem;
 }
 
 /* ── Over the map (L-725): where you are, the turn bar, the minimap ── */

@@ -558,8 +558,21 @@
     return typeof action === 'string' ? action : action.text;
   }
 
+  // What a suggestion is about, lit on the map (L-744; CK5): the `light` the
+  // server sent with it, or nothing (null puts the light out). The server
+  // sends none when the world turns it off, or for a target out of sight.
+  function lightFor(action) {
+    var id = action && typeof action === 'object' && action.light ? action.light : null;
+    if (Loom.map && Loom.map.light) Loom.map.light(id);
+  }
+
+  var LONG_PRESS_MS = 450; // a touch held this long lights it, like a hover
+
   // The GM's suggestions (#673): choosing one shows what it would do first.
+  // Hovering or focusing one lights its target on the map (L-744); on touch,
+  // a long press does, for as long as it is held (and takes no action).
   function Suggestions(props) {
+    var held = hooks.useRef({ timer: 0, pressed: false });
     if (!props.actions.length) return null;
     return html`<div class="loom-suggested-actions" id="loom-suggested-actions">
       ${props.actions.map(function (action, i) {
@@ -569,7 +582,47 @@
           class="loom-suggested-action-chip"
           type="button"
           disabled=${props.busy}
+          onMouseEnter=${function () {
+            lightFor(action);
+          }}
+          onMouseLeave=${function () {
+            lightFor(null);
+          }}
+          onFocus=${function () {
+            lightFor(action);
+          }}
+          onBlur=${function () {
+            lightFor(null);
+          }}
+          onTouchStart=${function () {
+            window.clearTimeout(held.current.timer);
+            held.current.pressed = false;
+            held.current.timer = window.setTimeout(function () {
+              held.current.pressed = true;
+              lightFor(action);
+            }, LONG_PRESS_MS);
+          }}
+          onTouchMove=${function () {
+            window.clearTimeout(held.current.timer);
+          }}
+          onTouchEnd=${function (event) {
+            window.clearTimeout(held.current.timer);
+            if (!held.current.pressed) return;
+            // A long press only showed the target: no tap follows it.
+            held.current.pressed = false;
+            event.preventDefault();
+            lightFor(null);
+          }}
+          onTouchCancel=${function () {
+            window.clearTimeout(held.current.timer);
+            held.current.pressed = false;
+            lightFor(null);
+          }}
+          onContextMenu=${function (event) {
+            if (held.current.pressed) event.preventDefault();
+          }}
           onClick=${function () {
+            lightFor(null);
             Loom.play.suggest(action);
           }}
         >
@@ -899,6 +952,7 @@
     finishReveal: finishReveal,
     focusInput: focusInput,
     setSuggestions: function (actions) {
+      lightFor(null); // new ones, or none: nothing is lit for the old (L-744)
       setJournal({ suggestions: (actions || []).slice() });
     },
     /** The confirm card (#673), or null to take it away. */

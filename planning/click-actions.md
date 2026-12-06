@@ -1,6 +1,6 @@
 # The Loom — Click Actions — Design Document v0.1
 
-**Status:** Decided (2026-10-11); **refreshed 2026-12-02** (§3.1), since L-926 objects and combat built the battle map's menu. Sub-issues L-741 to L-745 filed as #940–#944 (§6).
+**Status:** Decided (2026-10-11); **refreshed 2026-12-02** (§3.1), since L-926 objects and combat built the battle map's menu. Sub-issues L-741 to L-745 filed as #940–#944 (§6); L-741 built 2026-12-04 (the registry, `public/apps/loom/js/actions.js`); L-742 built 2026-12-04 (Look and Enter: `functions/loom-turn/look-around.js`, `entering.js`); L-743 built 2026-12-04 (custom actions: `functions/loom-canon/custom-actions.js`, `functions/loom-turn/custom.js`, the `set_actions` tool in `functions/mcp/apps/cartographer/action-tools.js`; the grading bonuses `battleMap.actions` and `place.actions`, rubric 18); L-744 built 2026-12-05 (suggestions on the map: `light` on a suggestion from `lightTargets` in `functions/loom-turn/narrate.js`, the world switch `play.suggestionTargets` in `functions/loom-canon/play-settings.js`, hover and long press in `public/apps/loom/js/journal.js`, each level's `light` through `Loom.engine.light`).
 **Project:** Olympus (`olympus-dfa00`)
 **Epic:** L-740 (#527)
 **Phase:** 7 — Map-first Loom ([`roadmap.md`](./roadmap.md) §4). Follows L-730 (X2).
@@ -132,6 +132,8 @@ Answered:
 ### 4.6 Suggestions linked to the map
 
 The GM's suggested actions (C11) carry the target ids NARRATE already resolves. Hovering one lights its target on the map. A world setting can turn this off if it gives away too much.
+
+As built (L-744): the target stays as it was (what the action does); beside it NARRATE sends `light`, what the map showing draws lit, only for a target present and in sight (a person in sight, a door or object with a square in sight now, a town's place or the place a person is at, the place the player is in or leads to) and none at all when `world.play.suggestionTargets` is false (`update_world` `play`). Hovering or focusing a suggestion lights it; on touch a long press does, while held, and takes no action.
 
 ### 4.7 Grading
 

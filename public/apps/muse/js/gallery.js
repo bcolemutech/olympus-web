@@ -10,8 +10,9 @@
   //
   // Seen from M-203's testing (2026-11-25), as schematics are: the photos open
   // for looking at, the strip a row of small pictures that show one large when
-  // tapped (the primary stays as it is). "Edit photos" shows adding, ordering,
-  // making the primary and taking off; with none yet, adding shows unasked.
+  // tapped (the primary stays as it is). The page's Edit (M-601; QM9, QM14)
+  // shows adding, ordering, making the primary and taking off; without it
+  // the photos are only browsed.
   //
   // A class's page has photos too (M-201, CL6): `create(options)` makes a
   // gallery for anything with { images, primary }, in the page's markup with
@@ -29,7 +30,7 @@
     var prefix = options.prefix;
     var busy = false;
     var adding = null; // the add controls, made once
-    var editing = false; // "Edit photos" is on
+    var editing = false; // the page's Edit is on (M-601)
     var viewing = null; // the photo shown large while reading, if not the primary
     var element = options.thing;
     var node = function (suffix) {
@@ -195,19 +196,11 @@
       // Reading one photo, the strip would only show it again.
       Muse.show(strip, count > (editing ? 0 : 1));
       Muse.show(node('-photos-empty'), count === 0);
+      // With none, the section is left out while reading (M-603).
+      node('-photos').classList.toggle('muse-empty-section', count === 0);
       node('-photos-count').textContent = count ? String(count) : '';
-      var toggle = node('-photos-edit');
-      Muse.show(toggle, count > 0);
-      toggle.textContent = editing ? 'Done' : 'Edit photos';
-      toggle.setAttribute('aria-pressed', String(editing));
-      Muse.show(node('-photos-add'), editing || count === 0);
+      Muse.show(node('-photos-add'), editing);
     }
-
-    node('-photos-edit').addEventListener('click', function () {
-      editing = !editing;
-      viewing = null;
-      draw();
-    });
 
     adding = Muse.photos.adder(node('-photos-add'), {
       id: prefix + '-photo',
@@ -220,18 +213,17 @@
         // Read it again first, so an add after a slow upload doesn't
         // overwrite what changed meanwhile.
         return options.reread(element().id).then(function () {
-          // Photos just added are for ordering and choosing the primary.
-          editing = true;
           return save(model.addPhotos(photos(), ids));
         });
       },
     });
 
     return {
-      // Draws its photos; called as its page opens.
+      // Draws its photos; called as its page opens, and as its Edit turns on
+      // or off.
       show: function () {
         busy = false;
-        editing = false;
+        editing = Muse.editing.on();
         viewing = null;
         say('');
         adding.reset();

@@ -210,6 +210,7 @@ test('exposes the write tools with honest hints', async () => {
     'place_figures',
     'publish_world',
     'retire_entity',
+    'set_actions',
     'set_area_ground',
     'set_art',
     'set_battle_map',

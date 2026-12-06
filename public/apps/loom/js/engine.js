@@ -16,8 +16,11 @@
   // - Layers: a level drawn by the engine registers { draw, hit } and gets
   //   its own container. A level not yet moved here (town, battle: L-723,
   //   L-724) is drawn by map.js in SVG over the panel, the stage hidden.
-  // - Clicks open a small menu (I2) of what can be done there; every click,
-  //   with no one-tap shortcuts (L-740, C7).
+  // - Clicks open a small menu (I2) of what can be done there; every click
+  //   (L-740, C7). A long menu is grouped by category (actions.js group), and
+  //   the menu works with the arrow keys, Enter and Escape. A double-click
+  //   with a mouse does the menu's first action instead (CK1; L-741): the
+  //   level's onDoubleTap. On touch a tap still opens the menu.
 
   var Loom = window.Loom;
   var M = Loom.mapMath;
@@ -25,6 +28,8 @@
   var html = ui.html;
 
   var TAP_SLOP = 6; // px a pointer may move and still count as a tap
+  var DOUBLE_MS = 400; // a second click this soon after the first is a double-click
+  var DOUBLE_SLOP = 8; // px apart the two clicks of a double-click may be
   var KEY_PAN = 80; // px an arrow key pans by
   var WHEEL_RATE = 0.0015;
 
@@ -44,6 +49,8 @@
     panel: null,
     host: null,
     menuHost: null,
+    menu: null, // the menu open: { point, menu, open } (open: the group shown, or null)
+    lastTap: null, // the last click with a mouse: { t, x, y }, for a double-click
     progress: null, // the map's progress effect while it draws (L-924)
     hooks: null, // from map.js: bounds, size, onTap, onHover, onCamera
     layers: {}, // level → { container, draw, hit }
@@ -146,6 +153,19 @@
     closeMenu();
     showLevel(level);
     requestDraw();
+  }
+
+  /**
+   * Lights what a suggested action is about (L-744; CK5) on the level showing,
+   * by the id the server sent as its `light`; null puts it out. A level
+   * registers its own `light(id)`; the others are put out, so a light never
+   * waits on a level that comes back later.
+   */
+  function light(id) {
+    Object.keys(engine.layers).forEach(function (name) {
+      var layer = engine.layers[name];
+      if (layer.light) layer.light(name === engine.level ? id : null);
+    });
   }
 
   // Draws the level showing, once per frame however often it is asked for.
@@ -432,7 +452,23 @@
     delete engine.pointers[event.pointerId];
     if (gesture && gesture.kind === 'drag' && gesture.moved <= TAP_SLOP) {
       closeMenu();
-      engine.hooks.onTap(point);
+      // A second click with a mouse, soon and close by, is a double-click
+      // (CK1): its first action, not a second menu. A touch is always a tap.
+      var t = now();
+      var last = engine.lastTap;
+      var double =
+        event.pointerType === 'mouse' &&
+        engine.hooks.onDoubleTap &&
+        last &&
+        t - last.t <= DOUBLE_MS &&
+        Math.hypot(point.x - last.x, point.y - last.y) <= DOUBLE_SLOP;
+      if (double) {
+        engine.lastTap = null;
+        engine.hooks.onDoubleTap(point);
+      } else {
+        engine.lastTap = event.pointerType === 'mouse' ? { t: t, x: point.x, y: point.y } : null;
+        engine.hooks.onTap(point);
+      }
     }
     // A finger lifted from a pinch leaves a plain drag, not a tap.
     var left = pointerList();
@@ -478,12 +514,16 @@
 
   // ── The click menu (I2) ───────────────────────────
 
+  var MENU_WIDTH = 230; // px, about its widest
+  var ITEM_HEIGHT = 40; // px, about an item's height with its note
+
   function MapMenu(props) {
     return html`<div
       class="loom-map-menu"
       role="menu"
       aria-label=${props.title}
       style=${{ left: props.x + 'px', top: props.y + 'px' }}
+      onKeyDown=${onMenuKey}
     >
       <p class="loom-map-menu-title">${props.title}</p>
       ${props.subtitle && html`<p class="loom-map-menu-subtitle">${props.subtitle}</p>`}
@@ -499,16 +539,19 @@
         </div>
       </div>`}
       ${props.items.map(function (item, i) {
+        var kind = item.back ? ' is-back' : item.group ? ' is-group' : '';
         return html`<button
-          key=${i}
-          class="loom-map-menu-item"
+          key=${(props.open == null ? 'top' : 'group' + props.open) + '-' + i}
+          class=${'loom-map-menu-item' + kind}
           type="button"
           role="menuitem"
+          aria-haspopup=${item.group ? 'menu' : undefined}
+          data-group=${item.group ? String(i) : undefined}
+          data-back=${item.back ? 'true' : undefined}
           disabled=${item.disabled}
           title=${item.note || undefined}
           onClick=${function () {
-            closeMenu();
-            item.onSelect();
+            pick(item, i);
           }}
         >
           <span class="loom-map-menu-label">${item.label}</span>
@@ -518,36 +561,129 @@
     </div>`;
   }
 
-  /**
-   * Opens the menu at a point in the panel: { title, subtitle, card?, items:
-   * [{ label, onSelect, disabled, note }] }. `card` (L-926: an object's)
-   * is { art?, text?, lines? }: its picture, what it looks like and what is
-   * known of it, across the top. It closes on a choice, a click elsewhere,
-   * Escape, or when the camera moves.
-   */
-  function openMenu(point, menu) {
+  // A choice: a group opens, Back goes up, an action closes the menu and runs.
+  function pick(item, index) {
+    if (item.group) {
+      showGroup(index);
+      return;
+    }
+    if (item.back) {
+      showGroup(null);
+      return;
+    }
+    closeMenu();
+    item.onSelect();
+  }
+
+  function showGroup(index) {
+    if (!engine.menu) return;
+    engine.menu.open = index;
+    renderMenu();
+    focusItem(index == null ? 'first' : 'first-action');
+  }
+
+  // The top level's items, grouped when long (§4.1).
+  function topItems(menu) {
+    return Loom.actions ? Loom.actions.group(menu.items) : menu.items;
+  }
+
+  function shownItems() {
+    var m = engine.menu;
+    var top = topItems(m.menu);
+    var opened = m.open == null ? null : top[m.open];
+    if (!opened || !opened.group) return top;
+    return [{ label: '‹ ' + opened.label, back: true }].concat(opened.group);
+  }
+
+  // Beside the point clicked and never over it, so a second click lands on
+  // the map: right and below it, or left or above where the panel ends.
+  function placeMenu(point, count, card) {
     var s = size();
-    var x = Math.min(point.x + 10, s.width - 230);
-    var y = Math.min(
-      point.y + 10,
-      s.height - (90 + 40 * menu.items.length + (menu.card ? 110 : 0))
-    );
+    var h = 90 + ITEM_HEIGHT * count + (card ? 110 : 0);
+    var x = point.x + 10;
+    if (x + MENU_WIDTH > s.width) x = point.x - 10 - MENU_WIDTH;
+    x = Math.max(8, Math.min(x, s.width - MENU_WIDTH));
+    var y = Math.max(8, Math.min(point.y + 10, s.height - h));
+    var overX = x <= point.x && point.x <= x + MENU_WIDTH;
+    var overY = y <= point.y && point.y <= y + h;
+    if (overX && overY && point.y - 10 - h >= 8) y = point.y - 10 - h;
+    return { x: x, y: y };
+  }
+
+  function renderMenu() {
+    var m = engine.menu;
+    var items = shownItems();
+    var at = placeMenu(m.point, items.length, m.menu.card);
     ui.render(
       html`<${MapMenu}
-        x=${Math.max(8, x)}
-        y=${Math.max(8, y)}
-        title=${menu.title}
-        subtitle=${menu.subtitle}
-        card=${menu.card}
-        items=${menu.items}
+        x=${at.x}
+        y=${at.y}
+        title=${m.menu.title}
+        subtitle=${m.menu.subtitle}
+        card=${m.menu.card}
+        items=${items}
+        open=${m.open}
       />`,
       engine.menuHost
     );
-    var first = engine.menuHost.querySelector('.loom-map-menu-item:not(:disabled)');
-    if (first) first.focus({ preventScroll: true });
+  }
+
+  function menuButtons() {
+    return Array.prototype.slice.call(
+      engine.menuHost.querySelectorAll('.loom-map-menu-item:not(:disabled)')
+    );
+  }
+
+  // Focus on the first item ('first'), the first action after Back
+  // ('first-action'), or one `step` on from the focused one, round the ends.
+  function focusItem(which, step) {
+    var buttons = menuButtons();
+    if (!buttons.length) return;
+    var at = buttons.indexOf(document.activeElement);
+    var next;
+    if (which === 'first') next = 0;
+    else if (which === 'last') next = buttons.length - 1;
+    else if (which === 'first-action') {
+      next = buttons.findIndex(function (b) {
+        return !b.dataset.back;
+      });
+      if (next === -1) next = 0;
+    } else next = at === -1 ? 0 : (at + step + buttons.length) % buttons.length;
+    buttons[next].focus({ preventScroll: true });
+  }
+
+  // The menu's keys: up and down move through it, Home and End to its ends,
+  // right opens a group and left goes back; Enter chooses (the button's own),
+  // Escape closes (on the document).
+  function onMenuKey(event) {
+    var target = event.target;
+    var key = event.key;
+    if (key === 'ArrowDown' || key === 'ArrowUp') focusItem(null, key === 'ArrowDown' ? 1 : -1);
+    else if (key === 'Home') focusItem('first');
+    else if (key === 'End') focusItem('last');
+    else if (key === 'ArrowRight' && target.dataset && target.dataset.group) {
+      showGroup(Number(target.dataset.group));
+    } else if (key === 'ArrowLeft' && engine.menu && engine.menu.open != null) showGroup(null);
+    else return;
+    event.preventDefault();
+  }
+
+  /**
+   * Opens the menu at a point in the panel: { title, subtitle, card?, items:
+   * [{ label, onSelect, disabled, note, category? }] }. `card` (L-926: an
+   * object's) is { art?, text?, lines? }: its picture, what it looks like and
+   * what is known of it, across the top. A long menu is grouped by its items'
+   * categories. It closes on a choice, a click elsewhere, Escape, or when the
+   * camera moves.
+   */
+  function openMenu(point, menu) {
+    engine.menu = { point: point, menu: menu, open: null };
+    renderMenu();
+    focusItem('first');
   }
 
   function closeMenu() {
+    engine.menu = null;
     if (engine.menuHost && engine.menuHost.firstChild) ui.render(null, engine.menuHost);
   }
 
@@ -559,8 +695,9 @@
 
   /**
    * Builds the stage in the map panel and takes its input. `hooks`:
-   * bounds() → the level's extent; onTap(point) and onHover(point|null) in
-   * panel pixels; onCamera() after the camera moves.
+   * bounds() → the level's extent; onTap(point), onDoubleTap(point) (a
+   * double-click with a mouse; optional) and onHover(point|null) in panel
+   * pixels; onCamera() after the camera moves.
    */
   function mount(panel, hooks) {
     engine.panel = panel;
@@ -630,6 +767,7 @@
     mount: mount,
     addLayer: addLayer,
     setLevel: setLevel,
+    light: light,
     draw: requestDraw,
     setView: setView,
     panBy: panBy,

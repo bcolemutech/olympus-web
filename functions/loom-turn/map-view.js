@@ -10,6 +10,7 @@ const mapAreas = require('../loom-canon/map-areas');
 const { discoveredBy } = require('./discovery');
 const { apOf, turnStateOf } = require('../loom-models');
 const { planOn, doorStatesOf, objectStatesOf, hasKey, pricesFor, viewPrices } = require('./steps');
+const customs = require('./custom');
 const { knownMap, artLink, drawnGeometry } = require('./known-map');
 const tokens = require('../loom-canon/tokens');
 const metPeople = require('./people');
@@ -21,6 +22,7 @@ const ground = require('../loom-canon/ground');
 const artOf = require('../loom-canon/art');
 const townSeen = require('./town-seen');
 const { foundIn } = require('./town-found');
+const { canEnter } = require('./entering');
 const townPaths = require('../loom-canon/town-paths');
 const seen = require('./seen');
 const travel = require('../loom-canon/travel');
@@ -96,6 +98,9 @@ function mapView(canonWorld, save, record, townRecord) {
     }
     if (geo.markerType) row.markerType = geo.markerType;
     if (place.retired) row.retired = true;
+    // Enter (L-742): it can be gone into now, from where the save stands.
+    if (canEnter(canonWorld, save, id)) row.enter = true;
+    Object.assign(row, placeCustomView(canonWorld, save, 'location', place));
     // A settlement visited before that isn't a neighbour (L-384; JA6): its
     // journey from here, for the world map's Journey to (its time and the
     // towns passed), or `false` when no way the save knows leads there.
@@ -380,6 +385,9 @@ function townView(canonWorld, save, discovered, townRecord) {
     const position = positionIn(place);
     if (position) row.position = position;
     if (place.retired) row.retired = true;
+    // Enter (L-742): it can be gone into now, from where the save stands.
+    if (canEnter(canonWorld, save, place.id, found)) row.enter = true;
+    Object.assign(row, placeCustomView(canonWorld, save, 'place', place));
     return row;
   });
 
@@ -562,6 +570,36 @@ function combatView(canonWorld, save) {
 }
 
 /**
+ * The custom actions a thing's menu offers (L-743; click-actions.md §4.4):
+ * `{ actions: [{ id, label, category, cost? }] }`, or nothing. On a battle
+ * map `cost` is what this character pays (their traits and conditions in
+ * it, the action's own `ap` or the system's price for using an object),
+ * left out with AP off. Never the rule or what it requires (A5).
+ */
+function customView(canonWorld, save, thing, { onMap = false } = {}) {
+  const list = customs.viewOf(canonWorld, save, thing);
+  if (!list.length) return {};
+  const system = checks.systemOf(canonWorld);
+  const prices =
+    onMap && !apRules.isOff(system) ? apRules.pricesOf(system, sheets.sheetOf(save)) : null;
+  return {
+    actions: list.map(({ ap, ...a }) => ({
+      ...a,
+      ...(prices ? { cost: prices.of('object', ap) } : {}),
+    })),
+  };
+}
+
+// A place's own actions, only while the save is at it (so a far-off place
+// tells nothing of what is done there).
+function placeCustomView(canonWorld, save, kind, place) {
+  const located = { kind, id: place.id, thing: place, name: place.name };
+  return customs.reachRefusal(canonWorld, save, located)
+    ? {}
+    : customView(canonWorld, save, place, { onMap: Boolean(save.mapId) });
+}
+
+/**
  * The objects of a battle map the save has seen that there is something to do
  * with (L-926): `{ objects: [{ id, name, state?, description?, cardArt?,
  * actions: [{ id, name, cost?, long? }] }] }`, or nothing. `cost` is what
@@ -642,6 +680,8 @@ function battleView(canonWorld, save, record) {
             ...(['hostile', 'party', 'wary'].includes(c.side) ? { side: c.side } : {}),
             ...(c.figure ? { figure: true } : {}),
             ...(token ? { token } : {}),
+            // What an author made them do (L-743).
+            ...(c.figure ? {} : customView(canonWorld, save, c, { onMap: true })),
             // The cover they have from where the player stands (L-828;
             // combat PS2), for Attack's note and the grid.
             ...(spot && combat.position.coverOf(map, doors, viewer, spot)
@@ -688,6 +728,8 @@ function battleView(canonWorld, save, record) {
       y: f.y,
       // A long action's AP (CT4), for the menu's Use (L-837).
       ...(f.long && Number.isInteger(f.long.ap) ? { long: { ap: f.long.ap } } : {}),
+      // What an author gave it to do besides Use (L-743).
+      ...customView(canonWorld, save, f, { onMap: true }),
     })),
     // The objects there is something to do with that it has seen (L-926): each
     // with its state and what its menu offers this character, at its AP cost.

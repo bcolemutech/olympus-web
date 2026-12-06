@@ -7,7 +7,8 @@
   // its subclasses, with "New subclass"; the live elements in it, and those
   // beneath it with their own class; what links to it; "Save version"; and
   // deleting it, refused while anything is in it (CL7). No relationships or
-  // custom fields.
+  // custom fields. It opens for reading; the page's Edit shows what changes
+  // it (M-601).
 
   var Muse = window.Muse;
   var state = Muse.state;
@@ -28,14 +29,10 @@
     return projectHash() + '/c/' + encodeURIComponent(id);
   }
 
+  // An element in the class: its photo, name, the class it is in (or its
+  // type) and the first line of its bio (M-603).
   function elementRow(id, path) {
-    var entry = state.index.entries[id];
-    var a = Muse.el('a', 'muse-el-row');
-    a.href = projectHash() + '/e/' + encodeURIComponent(id);
-    a.dataset.id = id;
-    a.appendChild(Muse.el('span', 'muse-el-row-name', entry.name));
-    a.appendChild(Muse.el('span', 'muse-el-row-aliases', path || Muse.TYPE[entry.type].one));
-    return a;
+    return Muse.rows.element(id, { note: path || Muse.TYPE[state.index.entries[id].type].one });
   }
 
   function byName(ids) {
@@ -84,6 +81,8 @@
       list.appendChild(a);
     });
     Muse.show(Muse.$('muse-c-subs-empty'), !kids.length);
+    // With none, the section is left out while reading (M-603).
+    Muse.$('muse-c-subclasses').classList.toggle('muse-empty-section', !kids.length);
     Muse.show(Muse.$('muse-c-sub-open'), c.depth < C.LIMITS.depth);
   }
 
@@ -124,6 +123,7 @@
     });
     Muse.show(Muse.$('muse-c-below-wrap'), below.length > 0);
     Muse.show(Muse.$('muse-c-in-empty'), !all.length);
+    Muse.$('muse-c-members').classList.toggle('muse-empty-section', !all.length);
   }
 
   function drawMentions(c) {
@@ -163,16 +163,18 @@
     var classification = state.tree.classifications[c.classification];
     var type = classification && Muse.TYPE[classification.type];
     document.title = c.name + ' — ' + state.project.title;
-    var back = Muse.$('muse-c-back');
-    back.href = projectHash();
-    back.textContent = '← ' + state.project.title;
+    Muse.trail.set(
+      'muse-c-trail',
+      (type ? [{ text: type.name, hash: projectHash() + '/t/' + type.id }] : []).concat([
+        { text: c.name },
+      ])
+    );
     Muse.$('muse-c-kind').textContent = 'Class' + (type ? ' of ' + type.name.toLowerCase() : '');
     Muse.$('muse-c-name').textContent = c.name;
     drawPath(c);
     var view = Muse.$('muse-c-description');
     Muse.markdown.into(view, c.description, { except: c.id });
-    Muse.show(view, !!c.description.trim());
-    Muse.show(Muse.$('muse-c-description-empty'), !c.description.trim());
+    Muse.$('muse-c-read').classList.toggle('muse-empty-section', !c.description.trim());
     drawSubclasses(c);
     drawMembers(c);
     gallery.show();
@@ -189,17 +191,19 @@
     Muse.$('muse-c-show').setAttribute('aria-pressed', String(on));
   }
 
+  // Opens the form, as the class is saved, in place of its description; or
+  // closes it.
   function edit(on) {
-    Muse.show(Muse.$('muse-c-form'), on);
+    var form = Muse.$('muse-c-form');
+    Muse.show(form, on);
     Muse.show(Muse.$('muse-c-read'), !on);
-    Muse.show(Muse.$('muse-c-edit'), !on);
     Muse.say(Muse.$('muse-c-form-error'), '');
+    Muse.editing.clean(form);
     if (on) {
       var c = current();
       Muse.$('muse-c-name-input').value = c.name;
       Muse.$('muse-c-text').value = c.description;
       preview(false);
-      Muse.$('muse-c-name-input').focus();
     }
   }
 
@@ -213,7 +217,7 @@
         description: Muse.$('muse-c-text').value,
       })
       .then(function () {
-        edit(false);
+        edit(Muse.editing.on());
         draw();
         drawMentions(current());
       })
@@ -247,11 +251,9 @@
 
   Muse.classPage = {
     init: function () {
-      Muse.$('muse-c-edit').addEventListener('click', function () {
-        edit(true);
-      });
+      // "Undo changes": the form as the class is saved.
       Muse.$('muse-c-cancel').addEventListener('click', function () {
-        edit(false);
+        edit(true);
       });
       Muse.$('muse-c-form').addEventListener('submit', save);
       Muse.$('muse-c-write').addEventListener('click', function () {
@@ -330,6 +332,18 @@
       });
       versionBox = Muse.versionForm.mount(Muse.$('muse-c-versions-box'), function () {
         return { projectId: state.project.id, collection: 'classes', id: openId };
+      });
+
+      // The page's Edit (M-601): the form in place, the photos' tools, New
+      // subclass, versions and Delete.
+      Muse.editing.when('class', function (on) {
+        if (!openId || !state.tree || !state.tree.classes[openId]) return;
+        edit(on);
+        gallery.show();
+        if (on) return;
+        newSub(false);
+        confirmDelete(false);
+        versionBox.reset();
       });
     },
 

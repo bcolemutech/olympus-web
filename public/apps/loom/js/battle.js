@@ -25,11 +25,14 @@
   // - Hazards (L-815; EF9): the squares of each in sight, tinted, edged and
   //   named. Walking into one stops the walk there; its save is the turn's
   //   roll card.
-  // - Every click opens the engine's menu (I2), no one-tap shortcuts: on a
-  //   square, Move (step there, go to someone or a feature, go out by an
-  //   exit; beyond this turn the rest is kept as the plan) and What's here?
-  //   (#672: the GM describes it, free); on a door, Open, Close or Try it
-  //   from beside it, and What's here?.
+  // - Every click opens the engine's menu (I2), built from the click
+  //   actions' registry (actions.js; L-741): on a square, Move (step there,
+  //   go to someone or a feature, go out by an exit; beyond this turn the
+  //   rest is kept as the plan) and What's here? (#672: the GM describes it,
+  //   free); on a door, Open, Close or Try it from beside it; on an object
+  //   its actions; on someone Talk and Attack; on yourself the tactics. A
+  //   double-click does the first action instead (CK1), out of reach walking
+  //   to the nearest square it can be done from; never an attack.
   //
   // The map is drawn in map coordinates (CELL units a square, PAD around
   // the grid) in a container the camera moves, so panning only moves it; it
@@ -130,6 +133,7 @@
     cursor: null, // where the pointer is over the map, in feet (L-942), for seeing behind walls
     cursorPick: null, // what the pointer would pick in isometric (L-953), never faded for it
     lit: null, // what a click would pick, lit (L-953): { hit } or { cell }
+    suggested: null, // what a suggestion is about, lit (L-744): 'door:<id>', 'object:<id>' or a person's id
     litKey: '', // what the lit outline was last drawn for
     wallsLow: null, // the walls-low button (L-953): null until read from the device
     fadeAt: 0, // when the walls last faded for what is behind them
@@ -356,36 +360,6 @@
     return battle.turn ? battle.turn.ap : 0;
   }
 
-  // What an action costs this character (L-837), from the turn's prices:
-  // `id` one of its actions (dodge, withdraw, standUp, object…); null with
-  // AP off, or when it isn't known.
-  function actionCost(id) {
-    var turn = battle.turn;
-    if (!turn || turn.apOff || !turn.prices || !turn.prices.actions) return null;
-    var n = turn.prices.actions[id];
-    return n === undefined ? null : n;
-  }
-
-  // A cost as the menu says it: "10 AP"; '' with AP off.
-  function apText(cost) {
-    if (cost === undefined || battle.turn == null || battle.turn.apOff) return '';
-    return cost === null ? 'not possible now' : cost + ' AP';
-  }
-
-  // Why the AP left won't pay for `cost`, or null (L-837): "Costs 10 AP; you
-  // have 6." A cost of null (a condition's 'never') can't be paid at all.
-  function short(cost) {
-    var turn = battle.turn;
-    if (!turn || turn.apOff || cost === undefined) return null;
-    if (cost === null) return "You can't do that now.";
-    return cost > turn.ap ? 'Costs ' + cost + ' AP; you have ' + turn.ap + '.' : null;
-  }
-
-  // A menu item's note: its cost first, then the rest.
-  function noted(cost, rest) {
-    return [apText(cost), rest].filter(Boolean).join(' · ');
-  }
-
   function reducedMotion() {
     return window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
   }
@@ -459,6 +433,7 @@
       battle.cursor = null;
       battle.cursorPick = null;
       battle.lit = null;
+      battle.suggested = null;
     }
     walkIfMoved();
     if (battle.selectedDoor && (!battle.data || !doorById(battle.selectedDoor))) {
@@ -1671,12 +1646,39 @@
     ];
   }
 
+  // What a suggestion is about, lit (L-744; CK5), by the id the server sends
+  // as its `light`: a door ('door:<id>'), an object ('object:<id>') or a
+  // person in sight (their id). A thing this map doesn't have lights nothing;
+  // null puts it out. It shows in every view, over the hover's.
+  function light(id) {
+    var next = id ? String(id) : null;
+    if (next === battle.suggested) return;
+    battle.suggested = next;
+    engine.draw();
+  }
+
+  // What the suggestion lights, as the hover's lit is: { hit } for a door or
+  // an object, { cell, strong } for a person's square; null for nothing
+  // lit, or a target this map doesn't have.
+  function suggestedLit() {
+    var name = battle.suggested;
+    if (!name || !battle.data) return null;
+    if (name.indexOf('door:') === 0) return doorById(name.slice(5)) ? { hit: name } : null;
+    if (name.indexOf('object:') === 0) {
+      var id = name.slice(7);
+      return usable(id) && objectItem(id) ? { hit: id } : null;
+    }
+    var person = personById(name);
+    return person ? { cell: { x: person.x, y: person.y }, strong: true } : null;
+  }
+
   // The lit outline drawn on the scene, in the standing layer's units (in
   // isometric, and flat on artwork): what a click picks, strong; the
-  // square, faint.
+  // square, faint. A suggestion's target (L-744) is lit the same, strong,
+  // in any view, and a person by their square.
   function drawLit(view) {
     var n = battle.nodes;
-    var lit = lights() ? battle.lit : null;
+    var lit = suggestedLit() || (lights() ? battle.lit : null);
     var at = standAt();
     var key = 'battle:' + battle.data.id;
     var poly = null;
@@ -1693,6 +1695,7 @@
         return iso ? Loom.iso.P(p, 0) : p;
       });
     }
+    var strong = Boolean(lit && (lit.hit || lit.strong));
     var sig = poly
       ? [view.scale, at.x, at.y, at.scale]
           .concat(
@@ -1700,7 +1703,7 @@
               return Math.round(p.x * 100) + ',' + Math.round(p.y * 100);
             })
           )
-          .join('|') + (lit.hit ? '|hit' : '')
+          .join('|') + (strong ? '|hit' : '')
       : '';
     if (sig === battle.litKey) return;
     battle.litKey = sig;
@@ -1715,11 +1718,11 @@
       flat.push(p.x, p.y);
     });
     g.poly(flat)
-      .fill({ color: LIT, alpha: lit.hit ? 0.12 : 0.08 })
+      .fill({ color: LIT, alpha: strong ? 0.12 : 0.08 })
       .stroke({
-        width: (lit.hit ? 2 : 1.5) * px,
+        width: (strong ? 2 : 1.5) * px,
         color: LIT,
-        alpha: lit.hit ? 0.95 : 0.55,
+        alpha: strong ? 0.95 : 0.55,
         join: 'round',
       });
   }
@@ -1975,34 +1978,6 @@
     };
   }
 
-  // Its actions: each at its AP cost, greyed out with the reason when out of
-  // reach, already acted, or the AP left won't pay (L-837); a long one (a
-  // lock picked over turns) is put in as AP allow.
-  function objectItems(o, item) {
-    var beside = besideObject(item);
-    return o.actions.map(function (a) {
-      var why = !beside
-        ? 'Walk beside it to ' + a.name.toLowerCase() + '.'
-        : acted()
-          ? "You've acted this turn."
-          : a.long
-            ? null
-            : short(a.cost);
-      return {
-        label: a.name,
-        disabled: Boolean(why),
-        note:
-          why ||
-          (a.long
-            ? noted(undefined, a.long + ' AP of work, over turns')
-            : noted(a.cost, battle.turn && battle.turn.apOff ? 'your action' : '')),
-        onSelect: function () {
-          Loom.play.objectAction(o.id, a.id, a.name.toLowerCase() + ' ' + o.name);
-        },
-      };
-    });
-  }
-
   // The door under a point (within a fifth of a square of its line; on
   // artwork, L-961, within its doorway), or null.
   function doorAt(m) {
@@ -2027,40 +2002,6 @@
 
   function doorStateWord(door) {
     return door.state === 'open' ? 'open' : door.state === 'locked' ? 'locked' : 'closed';
-  }
-
-  // A door's menu (L-627): Open, Close or Try it from beside it.
-  function doorItems(door) {
-    var name = door.name || 'the door';
-    var open = door.state !== 'open';
-    var text =
-      door.state === 'open'
-        ? 'Close ' + name
-        : door.state === 'locked'
-          ? 'Try ' + name + ' (locked)'
-          : 'Open ' + name;
-    var beside = besideDoor(door);
-    // Its cost (L-837): the door's own or the system's; a lock's to try one.
-    var prices = (battle.turn && battle.turn.prices) || null;
-    var cost =
-      !prices || (battle.turn && battle.turn.apOff)
-        ? undefined
-        : door.state === 'locked'
-          ? actionCost('lock')
-          : typeof (prices.doors || {})[door.id] === 'number'
-            ? prices.doors[door.id]
-            : prices.door;
-    var why = !beside ? 'Walk beside it to open or close it.' : short(cost);
-    return [
-      {
-        label: capitalise(text),
-        disabled: Boolean(why),
-        note: why || noted(cost, battle.turn && battle.turn.apOff ? 'free' : ''),
-        onSelect: function () {
-          Loom.play.doorAction(door.id, open, (open ? 'open ' : 'close ') + name);
-        },
-      },
-    ];
   }
 
   function whereTo(exit) {
@@ -2107,100 +2048,209 @@
 
   // Why a move to the selected square can't be made, or null.
   function refusal(cell) {
-    var preview = battle.preview;
-    if (same(cell, battle.data.here)) return 'You are here.';
-    if (preview && preview.unseen) return "You haven't seen that.";
-    if (preview && preview.beside) return "You're beside " + preview.beside.name + '.';
-    if (!preview || preview.none) return "There's no way there from here.";
-    return null;
+    return Loom.actions.moveRefusal(battle.preview, cell, battle.data.here);
   }
 
-  // Move to the selected square: a step, or as far as this turn goes with
-  // the rest kept as the plan (L-613), remembered so the token can walk it.
-  function moveItem(cell) {
-    var about = describe(cell);
-    var no = refusal(cell);
-    if (no) return { label: about.go, disabled: true, note: no };
-    var preview = battle.preview;
-    var d = battle.data;
-    var label = about.coords ? 'move to ' + about.coords : about.go.toLowerCase();
+  // ── The click actions (L-741; click-actions.md §4.2) ─
+
+  // The battle map's state for the actions' registry (actions.js): the turn,
+  // the fight, and what a move needs noted for the token to walk it.
+  function actionCtx() {
+    var current = Loom.store.get();
+    var m = current.map || {};
+    var character = m.character;
     return {
-      label: about.go,
-      note: costLine(preview),
-      onSelect: function () {
-        battle.pending = { mapId: d.id, points: preview.walked };
-        Loom.play.moveToCell(cell, label);
+      level: 'battle',
+      busy: Boolean(state.turnInProgress),
+      turn: battle.turn,
+      combat: m.combat || null,
+      fight: m.fight || null,
+      subdue: Boolean(current.ui && current.ui.subdue),
+      // Prone or the like (L-834): standing up, for its cost.
+      lying: ((character && character.conditions) || []).some(function (c) {
+        return /standing up/.test(c.ap || '');
+      }),
+      before: function (built) {
+        if (built.verb === 'move') battle.pending = { mapId: built.mapId, points: built.points };
       },
     };
   }
 
-  function busy(items) {
-    if (!state.turnInProgress) return items;
-    return items.map(function (item) {
-      return item.disabled
-        ? item
-        : Object.assign({}, item, { disabled: true, note: 'A turn is under way.' });
-    });
+  // A square as the registry sees it: yours, someone's, or a square (with
+  // its feature, if any), with what the menu knows of it.
+  function squareThing(cell) {
+    var d = battle.data;
+    var seen = known(cell);
+    if (same(cell, d.here)) return { kind: 'self', cell: cell, here: d.here, seen: seen };
+    var base = {
+      cell: cell,
+      here: d.here,
+      about: describe(cell),
+      preview: battle.preview,
+      seen: seen,
+      mapId: d.id,
+    };
+    var person = personAt(cell);
+    if (person) {
+      var bands = {};
+      var combat = combatOf();
+      ((combat && combat.attacks) || []).forEach(function (a) {
+        bands[a.id] = bandOf(a, person);
+      });
+      return Object.assign(base, { kind: 'person', person: person, bands: bands });
+    }
+    return Object.assign(base, { kind: 'square', feature: at(cell).feature || null });
   }
 
-  /** A click on the map (I2): a door or a square, and a menu for it. */
-  function tap(point, view) {
-    if (!battle.data) return;
-    if (battle.anim) {
-      battle.anim = null; // a click skips the walk ahead
-      changed();
-      Loom.map.render();
-      return;
-    }
+  /**
+   * What is under a point, selected as a click selects it: a door, an object
+   * there is something to do with, or a square (on someone, theirs), as
+   * { thing, title, subtitle, card }; null off the grid.
+   */
+  function pickThing(point, view) {
     // What's under it (L-953): in isometric, the front-most thing drawn there;
     // a phone's tap picks the same way.
     var got = pickAt(M.toMap(view, point.x, point.y));
     var door = got.door;
+    battle.selectedDoor = door ? door.id : null;
     if (door) {
-      battle.selectedDoor = door.id;
       battle.selectedObject = null;
       battle.selected = null;
       battle.preview = null;
       Loom.map.render();
-      engine.openMenu(point, {
+      return {
+        thing: { kind: 'door', door: door, beside: besideDoor(door) },
         title: capitalise(door.name || 'the door'),
         subtitle: 'Door · ' + doorStateWord(door),
-        items: busy(doorItems(door).concat([lookItem({ door: door.id, name: door.name })])),
-      });
-      return;
+      };
     }
-    battle.selectedDoor = null;
     // An object there is something to do with (L-926): its menu, with its card.
     var hit = got.object;
+    battle.selectedObject = hit ? hit.o.id : null;
     if (hit) {
-      battle.selectedObject = hit.o.id;
       battle.selected = null;
       battle.preview = null;
       Loom.map.render();
-      engine.openMenu(point, {
+      return {
+        thing: { kind: 'object', object: hit.o, item: hit.item, beside: besideObject(hit.item) },
         title: capitalise(hit.o.name),
         subtitle: 'Object' + (hit.o.state ? ' · ' + hit.o.state : ''),
         card: objectCard(hit.o, hit.item),
-        items: busy(
-          objectItems(hit.o, hit.item).concat([lookItem({ object: hit.o.id, name: hit.o.name })])
-        ),
-      });
-      return;
+      };
     }
-    battle.selectedObject = null;
     // Someone's token, or the square: the square's menu (on someone, theirs).
     var cell = got.cell;
-    var inside = Boolean(cell);
-    battle.selected = inside ? cell : null;
+    battle.selected = cell || null;
     computePreview();
     Loom.map.render();
-    if (!inside) return;
+    if (!cell) return null;
     var about = describe(cell);
+    return { thing: squareThing(cell), title: about.title, subtitle: about.facts || undefined };
+  }
+
+  function openMenuFor(point, picked, ctx) {
     engine.openMenu(point, {
-      title: about.title,
-      subtitle: about.facts || undefined,
-      items: busy(itemsFor(cell).concat([lookItem({ cell: cell })])),
+      title: picked.title,
+      subtitle: picked.subtitle,
+      card: picked.card,
+      items: Loom.actions.entries(ctx || actionCtx(), picked.thing),
     });
+  }
+
+  // A click skips the token's walk ahead; true if one was skipped.
+  function skipWalk() {
+    if (!battle.anim) return false;
+    battle.anim = null;
+    changed();
+    Loom.map.render();
+    return true;
+  }
+
+  /** A click on the map (I2): a door, an object or a square, and a menu for it. */
+  function tap(point, view) {
+    if (!battle.data || skipWalk()) return;
+    var picked = pickThing(point, view);
+    if (picked) openMenuFor(point, picked);
+  }
+
+  /**
+   * A double-click (CK1): the menu's first action, not the menu. On ground a
+   * move, on a door opening or closing it, on an object its first action;
+   * out of reach, a walk to the nearest square it can be done from. Never an
+   * attack: on a foe, a move toward them. Where there's nothing it can do
+   * (a turn under way, too few AP), the menu, saying why.
+   */
+  function doubleTap(point, view) {
+    if (!battle.data) return;
+    skipWalk();
+    var picked = pickThing(point, view);
+    if (!picked) return;
+    var ctx = actionCtx();
+    var first = Loom.actions.primary(ctx, picked.thing);
+    if (first && !first.approach) {
+      first.entry.onSelect();
+      return;
+    }
+    if (first && approach(picked.thing, ctx)) return;
+    openMenuFor(point, picked, ctx);
+  }
+
+  // The squares a thing out of reach can be used from: either side of a
+  // door; any square beside an object or a feature.
+  function spotsFor(thing) {
+    if (thing.kind === 'door') return doorSides(thing.door);
+    var squares =
+      thing.kind === 'object'
+        ? objectSquares(thing.item)
+        : thing.feature
+          ? [{ x: thing.feature.x, y: thing.feature.y }]
+          : [];
+    var spots = [];
+    squares.forEach(function (sq) {
+      for (var dy = -1; dy <= 1; dy++) {
+        for (var dx = -1; dx <= 1; dx++) {
+          var c = { x: sq.x + dx, y: sq.y + dy };
+          if (
+            !spots.some(function (s) {
+              return same(s, c);
+            })
+          ) {
+            spots.push(c);
+          }
+        }
+      }
+    });
+    return spots;
+  }
+
+  /**
+   * Walks to the nearest square a thing can be used from (CK1): of those in
+   * the grid, seen and free, the one the shortest way leads to, moved to as a
+   * click's Move would (beyond this turn, the rest kept as the plan). False
+   * when no way leads to any.
+   */
+  function approach(thing, ctx) {
+    var d = battle.data;
+    var best = null;
+    spotsFor(thing).forEach(function (c) {
+      if (c.x < 0 || c.y < 0 || c.x >= d.width || c.y >= d.height) return;
+      if (same(c, d.here) || !known(c) || personAt(c)) return;
+      var move = moveTo(c, Infinity);
+      if (!move || move.beside || !move.path || !same(move.goal, c)) return;
+      if (!best || move.path.feet < best.feet) best = { cell: c, feet: move.path.feet };
+    });
+    if (!best) return false;
+    battle.selectedDoor = null;
+    battle.selectedObject = null;
+    battle.selected = best.cell;
+    computePreview();
+    Loom.map.render();
+    var move = Loom.actions.entries(ctx, squareThing(best.cell)).filter(function (e) {
+      return e.id === 'battle.move';
+    })[0];
+    if (!move || move.disabled) return false;
+    move.onSelect();
+    return true;
   }
 
   // ── Fighting (L-828; combat UI2, TN5) ─────────────
@@ -2208,11 +2258,6 @@
   function combatOf() {
     var m = Loom.store.get().map;
     return (m && m.combat) || null;
-  }
-
-  function fightOf() {
-    var m = Loom.store.get().map;
-    return (m && m.fight) || null;
   }
 
   function distance(a, b) {
@@ -2226,189 +2271,6 @@
     var d = battle.data;
     var me = { point: hereFeet(), width: d.size && d.size.width };
     return MP.bandOf(attack, me, { point: personFeet(person), width: person.width });
-  }
-
-  var BAND_WORDS = { reach: 'in reach', normal: 'in range', long: 'long range' };
-
-  // What a square offers: on yours, Stand up when lying down and, in a
-  // fight, Dodge, Withdraw and Ready; on someone, Move and Attack with each of your attacks
-  // (someone wary, Talk first: L-392); on a feature beside you, Use; else Move.
-  function itemsFor(cell) {
-    var d = battle.data;
-    if (same(cell, d.here)) return selfItems();
-    var person = personAt(cell);
-    if (person) {
-      return [moveItem(cell)]
-        .concat(person.side === 'wary' && !person.down ? [talkItem(person)] : [])
-        .concat(attackItems(person));
-    }
-    var feature = at(cell).feature;
-    return [moveItem(cell)].concat(feature ? useItems(feature) : []);
-  }
-
-  // Turns run on AP (L-832): each menu entry shows its cost, greyed out
-  // with the reason when the AP left won't pay for it (L-837). With AP off
-  // (L-838), the turn's one action.
-  function acted() {
-    return Boolean(battle.turn && battle.turn.apOff && battle.turn.acted);
-  }
-
-  /** Talk (L-392): answering someone wary before it comes to blows, walked to as any suggestion. */
-  function talkItem(person) {
-    return {
-      label: 'Talk to ' + person.name,
-      note: 'wary of you',
-      onSelect: function () {
-        Loom.play.suggest({ text: 'talk to ' + person.name, verb: 'talk', target: person.id });
-      },
-    };
-  }
-
-  /**
-   * Attack (UI2): each of your attacks at them, with whether it reaches
-   * (in reach, range, long range), their cover from here, and the roll; out
-   * of reach or range it can't be chosen. Not offered at someone down, or on
-   * your side.
-   */
-  function attackItems(person) {
-    var combat = combatOf();
-    if (!combat || person.down || person.side === 'party') return [];
-    var subdue = Boolean(Loom.store.get().ui.subdue);
-    return combat.attacks.map(function (a) {
-      var band = bandOf(a, person);
-      var why = acted()
-        ? "You've acted this turn."
-        : band
-          ? short(a.ap)
-          : a.range
-            ? 'Out of range (' + a.range.long * MP.FEET + ' ft).'
-            : 'Out of reach: get closer.';
-      var note = [
-        apText(a.ap),
-        band ? BAND_WORDS[band] : null,
-        person.cover ? person.cover + ' cover' : null,
-        a.attack,
-        subdue && a.lethal ? 'to subdue' : null,
-      ]
-        .filter(Boolean)
-        .join(' · ');
-      return {
-        label: 'Attack with ' + a.name.toLowerCase(),
-        disabled: Boolean(why),
-        note: why || note,
-        onSelect: function () {
-          Loom.play.attack(
-            person.id,
-            a.id,
-            'attack ' + person.name + ' with ' + a.name.toLowerCase()
-          );
-        },
-      };
-    });
-  }
-
-  // Your own square: in a fight, Dodge, Withdraw and Ready (Dash went with
-  // action points, L-832: moving further is spending AP on squares).
-  function selfItems() {
-    var combat = combatOf();
-    var fight = fightOf();
-    var item = function (label, note, verb, extra, said, cost) {
-      // Its cost (L-837), greyed out with the reason when it can't be paid.
-      var why = acted() ? "You've acted this turn." : short(cost);
-      return {
-        label: label,
-        disabled: Boolean(why),
-        note: why || noted(cost, note),
-        onSelect: function () {
-          Loom.play.tactic(verb, extra, said);
-        },
-      };
-    };
-    var items = [];
-    // Prone or the like (L-834): standing up, for its cost.
-    var character = (Loom.store.get().map || {}).character;
-    var lying = ((character && character.conditions) || []).some(function (c) {
-      return /standing up/.test(c.ap || '');
-    });
-    if (lying) {
-      items.push(
-        item('Stand up', 'ends lying down', 'stand', null, 'stand up', actionCost('standUp'))
-      );
-    }
-    // Search what is in sight for what is hidden (L-927): a secret door, a trap.
-    items.push(
-      item(
-        'Search',
-        'for what is hidden in sight',
-        'search',
-        null,
-        'search the area',
-        actionCost('search')
-      )
-    );
-    if (!fight) return items;
-    items.push(
-      item(
-        'Dodge',
-        'harder to hit until your next turn',
-        'dodge',
-        null,
-        'dodge',
-        actionCost('dodge')
-      ),
-      item(
-        'Withdraw',
-        'move away without drawing blows',
-        'withdraw',
-        null,
-        'withdraw',
-        actionCost('withdraw')
-      )
-    );
-    ((combat && combat.attacks) || []).forEach(function (a) {
-      items.push(
-        item(
-          'Ready ' + a.name.toLowerCase(),
-          'set aside: strikes the first foe to come into its ' + (a.range ? 'range' : 'reach'),
-          'ready',
-          { attack: a.id },
-          'ready ' + a.name.toLowerCase(),
-          a.ap
-        )
-      );
-    });
-    return items;
-  }
-
-  // Use a feature beside you (TN5): the GM says what it does.
-  function useItems(feature) {
-    var beside = distance(battle.data.here, feature) <= 1;
-    var prices = battle.turn && !battle.turn.apOff && battle.turn.prices;
-    var own = prices && prices.features ? prices.features[feature.id] : undefined;
-    var cost = !prices ? undefined : own !== undefined ? own : actionCost('object');
-    // A long action (CT4) is put in over turns: what this turn pays is what's left.
-    var long = feature.long && feature.long.ap;
-    var why = !beside
-      ? 'Walk beside it to use it.'
-      : acted()
-        ? "You've acted this turn."
-        : long
-          ? null
-          : short(cost);
-    return [
-      {
-        label: 'Use ' + feature.name,
-        disabled: Boolean(why),
-        note:
-          why ||
-          (long
-            ? noted(undefined, long + ' AP of work, over turns')
-            : noted(cost, battle.turn && battle.turn.apOff ? 'your action' : '')),
-        onSelect: function () {
-          Loom.play.tactic('use', { feature: feature.id }, 'use ' + feature.name);
-        },
-      },
-    ];
   }
 
   // ── Everyone else's turns, played out (L-828; UI3) ─
@@ -2528,33 +2390,6 @@
     n.cards.removeChildren();
   }
 
-  // What's here? (#672): the GM describes the square or door, from what the
-  // player knows of it; free. A square never seen has nothing to tell.
-  function lookItem(target) {
-    var cell = target.cell;
-    var unseen = cell && battle.known && !battle.known(cell.y * battle.data.width + cell.x);
-    if (unseen) {
-      return { label: "What's here?", disabled: true, note: "You haven't seen that spot." };
-    }
-    var label = cell
-      ? "what's here at (" + cell.x + ', ' + cell.y + ')'
-      : 'look at ' + (target.name || (target.object ? 'it' : 'the door'));
-    return {
-      label: "What's here?",
-      note: 'Free',
-      onSelect: function () {
-        Loom.play.lookAt(
-          cell
-            ? { cell: { x: cell.x, y: cell.y } }
-            : target.object
-              ? { object: target.object }
-              : { door: target.door },
-          label
-        );
-      },
-    };
-  }
-
   /** A hover over the grid shows it can be clicked. */
   function hover(point, view) {
     if (!point || !battle.data) {
@@ -2661,20 +2496,9 @@
     );
   }
 
-  // What a move costs, and when it gets there: "8 movement · this turn".
+  // What a move costs, and when it gets there: "8 AP · this turn".
   function costLine(preview) {
-    var when;
-    if (!preview.short) when = 'this turn';
-    else if (preview.turns === Infinity) when = 'too far to walk';
-    else if (preview.walked.length <= 1) {
-      when = preview.turns === 1 ? 'next turn' : preview.turns + ' turns, from next turn';
-    } else when = preview.turns + ' turns';
-    return (
-      (battle.turn && battle.turn.apOff ? Math.round(preview.feet) + ' ft' : preview.cost + ' AP') +
-      ' · ' +
-      when +
-      (preview.doors.length ? ' · opens ' + listOf(preview.doors).replace(/ or /, ' and ') : '')
-    );
+    return Loom.actions.costLine({ turn: battle.turn }, preview);
   }
 
   /** Continue (L-613): walks the kept plan, the token walking it as it lands. */
@@ -2788,6 +2612,7 @@
   engine.addLayer('battle', {
     ambient: ambient,
     draw: draw,
+    light: light,
   });
 
   Loom.battle = {
@@ -2826,6 +2651,11 @@
     lit: function () {
       return battle.lit;
     },
+    /** What a suggestion lights now (L-744), for tests: { hit, cell? } or null. */
+    suggested: function () {
+      return suggestedLit();
+    },
+    light: light,
     /** Whether grid maps are drawn in the isometric view (L-951). */
     iso: function () {
       return iso;
@@ -2869,6 +2699,7 @@
       computePreview();
     },
     tap: tap,
+    doubleTap: doubleTap,
     hover: hover,
     continuePlan: continuePlan,
     playOut: playOut,

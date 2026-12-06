@@ -87,7 +87,7 @@
     var line = Muse.el('div', 'muse-rel-line');
     line.appendChild(Muse.el('span', 'muse-rel-kind', side.kind));
     line.appendChild(otherLink(side.other));
-    var actions = Muse.el('span', 'muse-rel-actions');
+    var actions = Muse.el('span', 'muse-rel-actions muse-edit-only');
     var edit = Muse.el('button', 'muse-btn muse-btn-quiet muse-btn-small', 'Edit');
     edit.type = 'button';
     edit.setAttribute(
@@ -127,13 +127,15 @@
       list.appendChild(drawRow(side));
     });
     Muse.show(Muse.$('muse-r-empty'), sides.length === 0);
+    // With none, the section is left out while reading (M-603).
+    Muse.$('muse-e-relationships').classList.toggle('muse-empty-section', sides.length === 0);
   }
 
   // ── Removing ────────────────────────────────────
   function confirmRemove(row, side) {
     var old = row.querySelector('.muse-rel-confirm');
     if (old) return;
-    var box = Muse.el('div', 'muse-confirm muse-rel-confirm');
+    var box = Muse.el('div', 'muse-confirm muse-rel-confirm muse-edit-only');
     box.setAttribute('role', 'alertdialog');
     box.appendChild(Muse.el('p', '', 'Remove this relationship from both elements?'));
     var actions = Muse.el('div', 'muse-actions');
@@ -349,6 +351,16 @@
     // related to (M-302).
     current: function () {
       return rels;
+    },
+
+    // Done (M-601): closes the form and any confirmation.
+    stopEditing: function () {
+      closeForm();
+      Muse.$('muse-r-list')
+        .querySelectorAll('.muse-rel-confirm')
+        .forEach(function (box) {
+          box.remove();
+        });
     },
 
     // Draws the open element's relationships.

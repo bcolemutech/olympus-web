@@ -15,6 +15,7 @@ const {
   gradeBattleMap,
 } = require('../../../loom-canon/grading');
 const town = require('../../../loom-canon/town');
+const customActions = require('../../../loom-canon/custom-actions');
 const maps = require('../../../loom-canon/maps');
 const mapAreas = require('../../../loom-canon/map-areas');
 const positions = require('../../../loom-canon/positions');
@@ -269,6 +270,10 @@ function worldOverview(meta, world) {
     death: require('../../../loom-modules/combat/down').deathOf(world),
     // Whether characters grow here (L-841): false when the world turns it off.
     advancement: require('../../../loom-modules/advancement').isOn(world),
+    // How it is played (L-744): whether hovering a suggestion lights its target.
+    play: {
+      suggestionTargets: require('../../../loom-canon/play-settings').suggestionTargetsOn(world),
+    },
     // Its off-road travel (L-362): the wilds settings in play, its system's
     // with its own over them, or false when it is off.
     wilds: require('../../../loom-modules/wilds/settings').settingsOf(world.system, world) || false,
@@ -393,6 +398,7 @@ function locationDetail(world, location) {
     ...graded(gradeLocation(world, location)),
   };
   if (location.retired) result.retired = true;
+  Object.assign(result, actionsOn(location));
   if (geo.kind === 'settlement') {
     result.population = populationOf(location);
     result.capital = Boolean(geo.capital);
@@ -635,6 +641,7 @@ function townDetail(world, settlement, { groundShapes = false } = {}) {
       row.loreCount = row.lore.length;
       if (place.position) row.position = place.position;
       row.battleMap = mapRef(world, place);
+      Object.assign(row, actionsOn(place));
       if (place.retired) row.retired = true;
       return row;
     }),
@@ -669,6 +676,13 @@ function sheetView(world, character) {
   };
 }
 
+// A thing's custom actions as the tools show them (L-743): all of each,
+// its rule and what it requires included, to the author only.
+function actionsOn(thing) {
+  const actions = customActions.actionsOf(thing);
+  return actions.length ? { actions } : {};
+}
+
 function characterDetail(world, character) {
   const result = {
     id: character.id,
@@ -683,6 +697,8 @@ function characterDetail(world, character) {
     // A wary one's challenge, and what turns them (L-392).
     ...(character.challenge ? { challenge: character.challenge } : {}),
     ...(character.triggers ? { triggers: character.triggers } : {}),
+    // What players can do with them besides (L-743; set_actions).
+    ...actionsOn(character),
     tactics: {
       role: figures.roleOf(systemOf(world), character),
       posture: figures.postureOf(character),

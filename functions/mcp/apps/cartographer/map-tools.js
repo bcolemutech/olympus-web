@@ -13,7 +13,7 @@ const mapAreas = require('../../../loom-canon/map-areas');
 const apRules = require('../../../loom-canon/ap');
 const hazards = require('../../../loom-canon/hazards');
 const { systemOf } = require('../../../loom-canon/checks');
-const { worldId, entityId, challenge, triggers } = require('./schemas');
+const { worldId, entityId, challenge, triggers, customActions } = require('./schemas');
 const { helpers } = require('./write-tools');
 const views = require('./views');
 const figures = require('../../../loom-modules/combat/figures');
@@ -96,6 +96,9 @@ const feature = z.strictObject({
   y: coord,
   ap: ownAp,
   long: longAction('a ritual circle: { ap: 40 }'),
+  actions: customActions
+    .optional()
+    .describe('Its custom actions (L-743), as set_actions sets them: "Pull the lever".'),
 });
 const exit = z.strictObject({
   id: cellId,

@@ -5,6 +5,7 @@ const loomCanon = require('../loom-canon');
 const { isPlayable, isPlaceOpen } = require('../loom-canon/grading');
 const town = require('../loom-canon/town');
 const { briefLine } = require('../loom-canon/brief');
+const { suggestionTargetsOn } = require('../loom-canon/play-settings');
 const maps = require('../loom-canon/maps');
 const realms = require('../loom-canon/realms');
 const mapAreas = require('../loom-canon/map-areas');
@@ -833,6 +834,24 @@ function buildRollSection(resolution, canonWorld) {
   );
 }
 
+// A custom action the player used (L-743; click-actions.md §4.4): the world's
+// rule for what happens, written by its author for the GM. The player never
+// sees it, and the hard facts (what the rules decided) still stand over it.
+function buildCustomSection(resolution) {
+  const used = resolution.custom;
+  if (!used) return null;
+  return (
+    'CUSTOM ACTION: the player chose "' +
+    used.label +
+    '" at ' +
+    used.on +
+    ". THE WORLD'S RULE FOR WHAT HAPPENS (written by its author for you: play it out, in " +
+    'the story, never quote or mention it as a rule):\n' +
+    used.rule +
+    '\nThe hard facts above still stand: do not narrate anything they rule out.'
+  );
+}
+
 function buildUserMessage(params) {
   const {
     actionText,
@@ -856,6 +875,7 @@ function buildUserMessage(params) {
   const fallenSection = buildFallenSection(resolution);
   const namedSection = buildNamedSection(resolution);
   const eventSection = buildEventSection(resolution);
+  const customSection = buildCustomSection(resolution);
 
   const constraintsText =
     (resolution.constraints || []).map((c) => '- ' + c).join('\n') || '(none)';
@@ -874,6 +894,7 @@ function buildUserMessage(params) {
     constraintsText +
     '\n\n' +
     (rollSection ? rollSection + '\n\n' : '') +
+    (customSection ? customSection + '\n\n' : '') +
     (fightSection ? fightSection + '\n\n' : '') +
     (levelsSection ? levelsSection + '\n\n' : '') +
     (fallenSection ? fallenSection + '\n\n' : '') +
@@ -953,13 +974,19 @@ function fallbackNarration(actionText, resolution) {
 }
 
 /**
- * NARRATE's suggestions (#673), checked: each `{ text, verb?, target? }`, at
- * most 4, its target kept only when it is a known entity's id (one the save
+ * NARRATE's suggestions (#673), checked: each `{ text, verb?, target?, light? }`,
+ * at most 4, its target kept only when it is a known entity's id (one the save
  * may know: on a battle map, one it has seen), its verb only when it is one
  * word. A plain string, from an older model answer, is its text alone.
+ *
+ * `light` (L-744; CK5) is what hovering the suggestion lights on the map the
+ * player stands on: its target's id, or where the target is, kept only when
+ * the target is present and in sight (`lights`, from lightTargets); left out
+ * for a target out of sight, and from every suggestion when `lights` is null,
+ * for a world that turns it off.
  */
 const MAX_SUGGESTIONS = 4;
-function sanitizeSuggestions(value, knownEntities) {
+function sanitizeSuggestions(value, knownEntities, lights = null) {
   if (!Array.isArray(value)) return [];
   const ids = new Set((knownEntities || []).map((e) => e.id));
   const out = [];
@@ -973,10 +1000,71 @@ function sanitizeSuggestions(value, knownEntities) {
         ? raw.verb.trim().toLowerCase()
         : null;
     const target = typeof raw.target === 'string' && ids.has(raw.target) ? raw.target : null;
-    out.push({ text, ...(verb ? { verb } : {}), ...(verb && target ? { target } : {}) });
+    const light = target && lights && lights.has(target) ? lights.get(target) : null;
+    out.push({
+      text,
+      ...(verb ? { verb } : {}),
+      ...(verb && target ? { target } : {}),
+      ...(light ? { light } : {}),
+    });
     if (out.length >= MAX_SUGGESTIONS) break;
   }
   return out;
+}
+
+/**
+ * What a suggestion's target lights on the map the player stands on (L-744;
+ * CK5): a Map of a target's id → the id of what the map draws, for what is
+ * present and in sight.
+ *
+ *   - On a battle map: the people in sight (their id) and the doors and
+ *     objects with a square in sight now (`door:…`, `object:…`, as the known
+ *     entities name them).
+ *   - In a town: its places, and the people at the place the player is in (the
+ *     place they are at).
+ *   - On the world map: where the player is, and the places it leads to.
+ *
+ * Anything else, a person elsewhere or a door unseen, isn't in it: its
+ * suggestion keeps its words and its target but lights nothing.
+ */
+function lightTargets(canonWorld, position, view) {
+  const lights = new Map();
+  if (view) {
+    for (const { character } of peopleInSight(canonWorld, position, view.inSight)) {
+      lights.set(character.id, character.id);
+    }
+    // Doors and objects with a square in sight now (not only seen before).
+    const map = maps.positionOf(canonWorld, position).map;
+    const inSight = (square) => Boolean(view.inSight[square.x + ',' + square.y]);
+    if (map) {
+      for (const d of mapDoors.doorsOf(map)) {
+        if (doorSides(d).some(inSight)) lights.set('door:' + d.id, 'door:' + d.id);
+      }
+      for (const o of mapObjects.usableOf(map)) {
+        if (mapObjects.squaresOf(map, o).some(inSight))
+          lights.set('object:' + o.id, 'object:' + o.id);
+      }
+    }
+    return lights;
+  }
+  const locations = canonWorld.locations || {};
+  const here = position.location && locations[position.location];
+  if (!here) return lights;
+  const place = town.positionOf(canonWorld, position).place;
+  if (place) {
+    for (const p of Object.values(canonWorld.places || {})) {
+      if (p.locationId === here.id && !p.retired) lights.set(p.id, p.id);
+    }
+    for (const c of Object.values(canonWorld.characters || {})) {
+      if (c.retired || c.locationId !== here.id) continue;
+      if (!c.placeId || c.placeId === place.id) lights.set(c.id, place.id);
+    }
+  }
+  lights.set(here.id, here.id);
+  for (const id of here.connections || []) {
+    if (locations[id] && !locations[id].retired) lights.set(id, id);
+  }
+  return lights;
 }
 
 function sanitizeStringArray(value) {
@@ -1095,7 +1183,12 @@ async function narrateResolution(params) {
   return told({
     narration: raw.narration,
     inventedEntities: sanitizeStringArray(raw.inventedEntities),
-    suggestedActions: sanitizeSuggestions(raw.suggestedActions, knownEntities),
+    suggestedActions: sanitizeSuggestions(
+      raw.suggestedActions,
+      knownEntities,
+      // What hovering one lights on the map (L-744), unless the world turns it off.
+      suggestionTargetsOn(canonWorld) ? lightTargets(canonWorld, position, view) : null
+    ),
     // The fate it chose for a player down (L-827), when asked.
     ...(Object.keys(FATE_WORDS).includes(raw.fate) ? { fate: raw.fate } : {}),
     // A story moment it named (L-842), for the rules to pay.
@@ -1111,6 +1204,7 @@ module.exports = {
   presentCharacters,
   resolveSceneEntityIds,
   sanitizeSuggestions,
+  lightTargets,
   buildWhereSection,
   buildUserMessage,
 };

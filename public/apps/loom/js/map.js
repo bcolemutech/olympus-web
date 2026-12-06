@@ -620,6 +620,15 @@
     Loom.world.tap(point, cam.view);
   }
 
+  // A double-click with a mouse (CK1; L-741): the level showing does the
+  // first action its menu offers.
+  function onDoubleTap(point) {
+    if (!map.data || !cam.view) return;
+    if (map.mode === 'battle') Loom.battle.doubleTap(point, cam.view);
+    else if (map.mode === 'town') Loom.town.doubleTap(point, cam.view);
+    else Loom.world.doubleTap(point, cam.view);
+  }
+
   function onHover(point) {
     if (!map.data || !cam.view) return;
     if (map.mode === 'world') Loom.world.hover(point, cam.view);
@@ -635,6 +644,7 @@
         return bounds();
       },
       onTap: onTap,
+      onDoubleTap: onDoubleTap,
       onHover: onHover,
       onCamera: render,
     });
@@ -702,7 +712,14 @@
     render();
   }
 
+  // Lights what a suggested action is about on the level showing (L-744;
+  // CK5), by its `light`; null puts it out.
+  function light(id) {
+    Loom.engine.light(id || null);
+  }
+
   Loom.map = {
+    light: light,
     resize: resize,
     continuePlan: continuePlan,
     minimap: minimap,

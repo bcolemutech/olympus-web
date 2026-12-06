@@ -11,12 +11,16 @@
   // (Markdown) and link to any element (SC5). Every element's page also says
   // where it is marked, a link that opens the plan at its pin (SC9).
   //
+  // Read as a page (M-603; QM8): the picture, then the picked point's card,
+  // then the points, which fold on a phone when there are many.
+  //
   // Seen from M-203's testing (2026-11-25): the section opens for reading,
-  // the picture the card's full width and its points below it; "Edit
-  // schematics" shows what changes them (rename, order, picture, removal,
-  // adding, versions, and a point's Edit and Remove), and only then can a pin
-  // be dragged. "⤢" opens the picture over the whole screen, its points in a
-  // panel beside it and a point's card by its pin.
+  // the picture the card's full width and its points below it; the page's
+  // Edit (M-601; QM9) shows what changes them (adding one, rename, order,
+  // picture, removal, adding points, versions, and a point's Edit and
+  // Remove), and only then can a pin be dragged. "⤢" opens the picture over
+  // the whole screen, its points in a panel beside it and a point's card by
+  // its pin; its bar has the page's Edit too, the page being covered.
   //
   // The writes are ./schematics.js's plans through ./schematic-store.js; this
   // file draws them and holds the view (zoom, pan, what is picked).
@@ -41,7 +45,7 @@
       list: [],
       openId: null,
       selected: null,
-      edit: false, // "Edit schematics" is on
+      edit: false, // the page's Edit is on (M-601)
       full: false, // the picture fills the screen
       drawer: false, // the full screen's list of points is open
       adding: false,
@@ -155,6 +159,8 @@
     });
     Muse.show(tabs, sc.list.length > 0);
     Muse.show(node('muse-e-sc-empty'), sc.list.length === 0);
+    // With none, the section is left out while reading (M-603).
+    node('muse-e-schematics').classList.toggle('muse-empty-section', sc.list.length === 0);
     node('muse-e-sc-count').textContent = sc.list.length ? String(sc.list.length) : '';
   }
 
@@ -172,17 +178,12 @@
   }
 
   // ── Reading and editing ─────────────────────────
-  // What only "Edit schematics" shows. With none yet, adding one is all there
-  // is to do, so it shows without asking.
+  // What only the page's Edit shows.
   function refreshEdit() {
     var s = current();
     var section = node('muse-e-schematics');
-    var toggle = node('muse-e-sc-edit');
     section.classList.toggle('muse-sc-editing', sc.edit);
-    Muse.show(toggle, sc.list.length > 0);
-    toggle.textContent = sc.edit ? 'Done' : 'Edit schematics';
-    toggle.setAttribute('aria-pressed', String(sc.edit));
-    Muse.show(node('muse-e-sc-new'), sc.edit || sc.list.length === 0);
+    Muse.show(node('muse-e-sc-new'), sc.edit);
     Muse.show(node('muse-e-sc-versions'), !!s && sc.edit);
     if (!ui) return;
     [ui.bar, ui.more, ui.danger, ui.add, ui.fullAdd].forEach(function (n) {
@@ -266,7 +267,7 @@
     ui = { id: s.id, image: s.image };
 
     // Its name, order, picture and removal (shown while editing).
-    var bar = Muse.el('div', 'muse-sc-bar');
+    var bar = Muse.el('div', 'muse-sc-bar muse-edit-only');
     ui.bar = bar;
     var rename = Muse.el('form', 'muse-inline muse-sc-rename');
     ui.name = Muse.el('input', 'muse-input');
@@ -283,7 +284,9 @@
       event.preventDefault();
       var now = current();
       if (!now || ui.name.value.trim() === now.name) return;
-      act(Muse.schematicStore.update(now, { name: ui.name.value }));
+      act(Muse.schematicStore.update(now, { name: ui.name.value }), function () {
+        Muse.editing.clean(rename);
+      });
     });
     bar.appendChild(rename);
     ui.earlier = button('←', 'Move this schematic earlier', 'muse-sc-earlier');
@@ -298,7 +301,7 @@
     });
     open.appendChild(bar);
 
-    var more = Muse.el('details', 'muse-sc-more');
+    var more = Muse.el('details', 'muse-sc-more muse-edit-only');
     ui.more = more;
     more.appendChild(Muse.el('summary', '', 'Change the picture'));
     var pic = Muse.el('div');
@@ -332,7 +335,7 @@
     body.appendChild(ui.pop);
     open.appendChild(body);
 
-    var danger = Muse.el('div', 'muse-sc-danger');
+    var danger = Muse.el('div', 'muse-sc-danger muse-edit-only');
     ui.danger = danger;
     ui.remove = button('Remove this schematic', '', 'muse-btn-danger');
     ui.remove.id = 'muse-sc-remove';
@@ -398,9 +401,9 @@
     ui.fullEdit = button('Edit', '');
     ui.fullEdit.id = 'muse-sc-full-edit';
     ui.fullEdit.addEventListener('click', function () {
-      setEdit(!sc.edit);
+      Muse.editing.set(!Muse.editing.on());
     });
-    ui.fullAdd = Muse.el('button', 'muse-btn hidden', 'Add point');
+    ui.fullAdd = Muse.el('button', 'muse-btn muse-edit-only hidden', 'Add point');
     ui.fullAdd.type = 'button';
     ui.fullAdd.id = 'muse-sc-full-add';
     ui.fullAdd.addEventListener('click', toggleAdding);
@@ -471,7 +474,7 @@
   function buildSide() {
     var side = Muse.el('div', 'muse-sc-side');
     side.id = 'muse-sc-side';
-    ui.add = Muse.el('button', 'muse-btn muse-sc-add hidden', 'Add point');
+    ui.add = Muse.el('button', 'muse-btn muse-sc-add muse-edit-only hidden', 'Add point');
     ui.add.type = 'button';
     ui.add.id = 'muse-sc-add-point';
     ui.add.setAttribute('aria-pressed', 'false');
@@ -481,11 +484,18 @@
     ui.card = Muse.el('div', 'muse-sc-card hidden');
     ui.card.id = 'muse-sc-card';
     side.appendChild(ui.card);
+    // The points, under their own heading, which folds them on a phone
+    // when there are many (M-603; QM8, ./fold.js).
+    var points = Muse.el('div', 'muse-sc-points-fold');
+    points.dataset.foldItems = '#muse-sc-points > li';
+    points.appendChild(Muse.el('h3', 'muse-heading muse-sc-points-heading', 'Points'));
     ui.list = Muse.el('ol', 'muse-sc-points');
     ui.list.id = 'muse-sc-points';
-    side.appendChild(ui.list);
+    points.appendChild(ui.list);
     ui.empty = Muse.el('p', 'muse-empty');
-    side.appendChild(ui.empty);
+    points.appendChild(ui.empty);
+    side.appendChild(points);
+    Muse.fold.wire(points);
     return side;
   }
 
@@ -691,7 +701,7 @@
 
   // A point's Edit and Remove, while editing.
   function cardActions(p) {
-    var actions = Muse.el('div', 'muse-sc-actions');
+    var actions = Muse.el('div', 'muse-sc-actions muse-edit-only');
     var edit = button('Edit', '');
     edit.id = 'muse-sc-edit';
     edit.addEventListener('click', function () {
@@ -735,7 +745,7 @@
   }
 
   function drawEdit(card, p, number) {
-    var form = Muse.el('form', 'muse-form muse-sc-form');
+    var form = Muse.el('form', 'muse-form muse-sc-form muse-edit-only');
     form.noValidate = true;
     form.appendChild(Muse.el('h3', 'muse-sc-card-name', 'Point ' + number));
     var name = Muse.el('input', 'muse-input');
@@ -1054,10 +1064,12 @@
   }
 
   Muse.schematicPage = {
+    // The page's Edit turned on or off (M-601).
+    setEditing: function (on) {
+      if (sc.edit !== on) setEdit(on);
+    },
+
     init: function () {
-      node('muse-e-sc-edit').addEventListener('click', function () {
-        setEdit(!sc.edit);
-      });
       // Escape leaves the full screen, unless it is closing what is typed in.
       document.addEventListener('keydown', function (event) {
         if (event.key !== 'Escape' || !sc.full || !ui) return;
@@ -1093,8 +1105,7 @@
               node('muse-e-sc-new-name').value = '';
               return Muse.schematicStore.forElement(e.id).then(function (list) {
                 sc.list = list;
-                // A new schematic is for adding points to.
-                sc.edit = true;
+                sc.edit = Muse.editing.on();
                 openSchematic(id);
               });
             });
@@ -1109,6 +1120,7 @@
       opts = opts || {};
       var e = state.element;
       reset();
+      sc.edit = Muse.editing.on();
       sc.element = e;
       say('');
       node('muse-e-sc-open').textContent = '';

@@ -19,8 +19,10 @@ const { planStep, planDoor, doorStatesOf, OUT_OF_MOVEMENT, OUT_OF_AP } = require
 const seen = require('./seen');
 const { recordOf, knownTo, added } = seen;
 const { lookAt, lookTargetOf } = require('./looking');
+const { lookAround, isAround } = require('./look-around');
+const { enterCheck } = require('./entering');
 const { planTownStep, walksTown, townPlanOf } = require('./town-steps');
-const { lookInTown, townRecordOf } = require('./town-seen');
+const { lookInTown, townRecordOf, squaresOf: townSquaresOf } = require('./town-seen');
 const { foundIn, knownWorld, UNKNOWN } = require('./town-found');
 // Spoken lines kept with their words when rules' lines go before them (L-731).
 const { relocate, withNarration } = require('./speakers');
@@ -28,6 +30,8 @@ const clock = require('../loom-canon/clock');
 const maps = require('../loom-canon/maps');
 const mapDoors = require('../loom-canon/doors');
 const mapObjects = require('../loom-canon/objects');
+const customActions = require('../loom-canon/custom-actions');
+const customs = require('./custom');
 const mapPaths = require('../loom-canon/map-paths');
 const { systemOf } = require('../loom-canon/checks');
 const { withAp } = require('../loom-canon/sheets');
@@ -230,10 +234,23 @@ async function runTurnPipeline(params) {
     return takeLevel({ saveRef, canonWorld }, action.choices);
   }
 
-  // "What's here?" on a battle map (#672): free, unrecorded.
+  // "What's here?" on a battle map (#672), and Look at anything on any map
+  // (L-742): free, unrecorded.
   if (action && action.verb === 'look') {
-    return lookTurn(params, { save, saveRef, canonWorld, known, found, worldState }, action);
+    return lookTurn(
+      params,
+      { save, saveRef, canonWorld, known, found, worldState },
+      lookTargetFrom(action)
+    );
   }
+
+  // Enter (L-742): onto a place's map from where the save stands, checked
+  // first (./entering.js), then moved as moving there is.
+  const entering =
+    action && action.verb === 'enter'
+      ? enterCheck(canonWorld, save, String(action.place || action.target || ''), found)
+      : null;
+  if (entering && entering.refused) return { ...refusal(save, entering.refused), refused: true };
 
   if (action && action.verb === 'end-turn') {
     const proposedAction = { verb: 'end-turn', targets: [], params: {} };
@@ -282,7 +299,7 @@ async function runTurnPipeline(params) {
   // Walking in a town with ground (L-662): to a point on the street, to a
   // place's door, or on along the plan, by the rules alone; reaching a door
   // goes in, narrated. "Walk there" plays out turns until it arrives.
-  if (action && !action.enter && walksTown(canonWorld, save)) {
+  if (action && !action.enter && !entering && walksTown(canonWorld, save)) {
     const target = townTargetOf(action, canonWorld, save);
     if (target && target.placeId && found && !found.has(target.placeId)) {
       return refusal(save, UNKNOWN);
@@ -560,7 +577,9 @@ async function runTurnPipeline(params) {
 
   let actionText = params.actionText;
   let proposedAction;
-  if (action && action.verb === 'leave') {
+  if (entering) {
+    ({ actionText, proposedAction } = entering);
+  } else if (action && action.verb === 'leave') {
     actionText = 'go out by ' + action.name;
     proposedAction = { verb: 'move', targets: ['exit:' + action.exit], params: { from: 'map' } };
   } else if (action && action.verb === 'rest') {
@@ -595,6 +614,18 @@ async function runTurnPipeline(params) {
     // and the check are the rules' (../loom-turn/adjudicate.js evaluateSearch).
     actionText = 'search the area';
     proposedAction = { verb: 'search', targets: [], params: {} };
+  } else if (action && action.verb === 'custom') {
+    // A custom action chosen from a character's, a place's or a feature's
+    // menu (L-743): no model reads it; ADJUDICATE checks it and NARRATE is
+    // given its rule (./custom.js).
+    const located = customs.locate(canonWorld, save, String(action.target || ''));
+    const chosen = located && customActions.find(located.thing, String(action.actionId || ''));
+    actionText = chosen ? chosen.label : 'do something';
+    proposedAction = {
+      verb: 'custom',
+      targets: [String(action.target || '')],
+      params: { actionId: String(action.actionId || '') },
+    };
   } else if (action && action.verb === 'object') {
     // An object's action chosen from its menu (L-926): no model reads it.
     const here = maps.positionOf(canonWorld, save).map;
@@ -702,7 +733,10 @@ async function runTurnPipeline(params) {
   // Setting out from a town with ground, from anywhere on its streets
   // (#669): the way out is walked turn after turn, as Walk there is, and the
   // journey begins there.
-  const out = action && action.enter ? null : setOutWalk(canonWorld, save, proposedAction, found);
+  const out =
+    action && (action.enter || entering)
+      ? null
+      : setOutWalk(canonWorld, save, proposedAction, found);
   if (out && out.refused) return refusal(save, out.refused);
   if (out) {
     const walked = await walkThere(params, out.target);
@@ -886,6 +920,8 @@ function withFate(canonWorld, save, resolution, told) {
 function townTargetOf(action, canonWorld, save) {
   if (action.point) return { point: action.point };
   if (action.verb === 'continue') return townPlanOf(save) ? { plan: true } : null;
+  // A custom action names its place without walking to it (L-743).
+  if (action.verb === 'custom') return null;
   const place = action.target && (canonWorld.places || {})[action.target];
   if (place && place.locationId === save.location) return { placeId: place.id };
   return null;
@@ -1158,16 +1194,50 @@ async function confirmTurn(params, { save, saveRef, canonWorld }, pending) {
   return withNarration(acted, lines.concat([acted.narration]).filter(Boolean).join(' '));
 }
 
+// What a structured look is at (L-742), its fields checked: on a battle map a
+// square, a door, an object or someone; elsewhere a place, a route, or a spot
+// of ground (`street` in town, else open country).
+function lookTargetFrom(action) {
+  const id = (v) => (typeof v === 'string' && v ? v : null);
+  const xy = (p) =>
+    p && Number.isFinite(Number(p.x)) && Number.isFinite(Number(p.y))
+      ? { x: Number(p.x), y: Number(p.y) }
+      : null;
+  if (id(action.place)) return { place: action.place };
+  if (id(action.person)) return { person: action.person };
+  if (action.route && id(action.route.from) && id(action.route.to)) {
+    return { route: { from: action.route.from, to: action.route.to } };
+  }
+  if (xy(action.point)) return { point: xy(action.point), street: Boolean(action.street) };
+  if (id(action.door)) return { door: action.door };
+  if (id(action.object)) return { object: action.object };
+  return { cell: xy(action.cell) || { x: NaN, y: NaN } };
+}
+
 /**
- * "What's here?" (#672): the facts of a square or a door as the save knows
- * them (./looking.js), described by NARRATE from those alone, or, for an
+ * "What's here?" (#672) and Look (L-742): the facts of a square, a door, an
+ * object or someone as the save knows them (./looking.js), or off the
+ * battle map of a place, a route or a spot of ground (./look-around.js),
+ * described by NARRATE from those alone, or, for an
  * empty square, the rules' plain line with no model. It spends nothing (no
  * action, movement or time, in a fight or out) and isn't recorded as a turn.
  */
 async function lookTurn(params, context, target, typed) {
   const { save, saveRef, canonWorld, known, found } = context;
-  const inSight = seen.inSightNow(canonWorld, save).squares;
-  const look = lookAt(canonWorld, save, target, { known, inSight });
+  const around = isAround(target);
+  const look = around
+    ? lookAround(canonWorld, save, target, {
+        found,
+        // A spot in the street: whether it has been seen (L-671).
+        townSeen:
+          target.street && save.location
+            ? townSquaresOf((await townRecordOf(null, saveRef, save.location)).record)
+            : null,
+      })
+    : lookAt(canonWorld, save, target, {
+        known,
+        inSight: seen.inSightNow(canonWorld, save).squares,
+      });
   if (look.refused) return { ...refusal(save, look.refused), refused: true };
   const plain = (narration) => ({
     narration,
@@ -1177,7 +1247,7 @@ async function lookTurn(params, context, target, typed) {
     looked: true,
   });
   if (look.empty) return plain(look.line);
-  const actionText = typed || "what's here at " + look.at;
+  const actionText = typed || (around || target.person ? 'look at ' : "what's here at ") + look.at;
   const told = await narrateResolution({
     actionText,
     proposedAction: { verb: 'look', targets: [], params: {} },
@@ -1198,7 +1268,9 @@ async function lookTurn(params, context, target, typed) {
       ]
         .concat(look.facts)
         .concat([
-          'Describe only this spot, in two or three sentences, from these facts alone: ' +
+          'Describe only ' +
+            (around || target.person ? 'this' : 'this spot') +
+            ', in two or three sentences, from these facts alone: ' +
             'invent nothing there, and nothing happens. Taking a look costs no time.',
         ]),
     },

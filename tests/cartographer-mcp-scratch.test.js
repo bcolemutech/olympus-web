@@ -394,6 +394,37 @@ describe('a world’s brief (L-711)', () => {
     });
   });
 
+  test('update_world sets how it is played: only off is kept, and get_world says so (L-744)', async () => {
+    const { worldId } = await ok('create_world', { name: 'Plays' });
+    expect((await ok('get_world', { worldId })).play).toEqual({ suggestionTargets: true });
+    expect((await worlds().doc(worldId).get()).data().play).toBeUndefined();
+
+    const off = await ok('update_world', { worldId, play: { suggestionTargets: false } });
+    expect(off.updated).toEqual(['play.suggestionTargets']);
+    expect(off.play).toEqual({ suggestionTargets: false });
+    expect((await worlds().doc(worldId).get()).data().play).toEqual({ suggestionTargets: false });
+    expect((await ok('get_world', { worldId })).play).toEqual({ suggestionTargets: false });
+    expect((await loaded(worldId)).play).toEqual({ suggestionTargets: false });
+
+    // Saying what it already is changes nothing.
+    const same = await ok('update_world', { worldId, play: { suggestionTargets: false } });
+    expect(same.updated).toEqual([]);
+
+    // On again goes back to the default: nothing is kept.
+    const on = await ok('update_world', { worldId, play: { suggestionTargets: true } });
+    expect(on.updated).toEqual(['play.suggestionTargets']);
+    expect(on.play).toEqual({ suggestionTargets: true });
+    expect(((await worlds().doc(worldId).get()).data().play || {}).suggestionTargets).toBe(
+      undefined
+    );
+    expect((await ok('get_world', { worldId })).play).toEqual({ suggestionTargets: true });
+
+    expect(await refused('update_world', { worldId, play: {} })).toMatch(/Nothing to change/);
+    expect(await refused('update_world', { worldId, play: { suggestionTargets: 'no' } })).toMatch(
+      /suggestionTargets/
+    );
+  });
+
   test('a field over its length, an unknown field or an empty brief is refused with its reason', async () => {
     const { worldId } = await ok('create_world', { name: 'Refusing' });
     expect(await refused('update_world', { worldId, brief: { genre: 'x'.repeat(81) } })).toMatch(

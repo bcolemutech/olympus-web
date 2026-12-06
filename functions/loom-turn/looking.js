@@ -9,13 +9,15 @@
  * it is and the cover it gives from where the player stands; and whether it
  * is in sight now or only remembered.
  *
- *   lookAt(canonWorld, save, { cell } | { door }, { known, inSight })
+ *   lookAt(canonWorld, save, { cell } | { door } | { object } | { person },
+ *          { known, inSight })
  *     → { refused }                         nothing to look at
  *     | { at, inSight, facts, empty, line } the square's facts as lines;
  *                                          `empty` when nothing is there,
  *                                          `line` the rules' plain line for it
  *
- * `known` and `inSight` are squares keyed "x,y" (./seen.js). Perception
+ * `known` and `inSight` are squares keyed "x,y" (./seen.js). Someone
+ * (`person`, L-742) is looked at on their square, only while in sight. Perception
  * (finding what is hidden there) can add to the facts later, here.
  *
  * Pure.
@@ -87,6 +89,21 @@ function lookAt(canonWorld, save, target, { known, inSight } = {}) {
       inSight: now,
       facts: ['A door: ' + name + ', ' + mapDoors.stateOf(door, states) + '.'],
       empty: false,
+    };
+  }
+
+  // Someone standing on the map (L-742): their square's facts, only while
+  // they are in sight; never someone unseen.
+  if (target.person) {
+    const person = maps
+      .standingAt(canonWorld, maps.hostOf(canonWorld, save))
+      .find((c) => c.id === target.person);
+    if (!person || !knows(person.cell) || !sees(person.cell)) {
+      return { refused: "You don't see them from here." };
+    }
+    return {
+      ...lookAt(canonWorld, save, { cell: person.cell }, { known, inSight }),
+      at: person.name,
     };
   }
 

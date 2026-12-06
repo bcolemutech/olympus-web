@@ -13,7 +13,9 @@
   //   places grey with a padlock. Labels show on hover, for the selected
   //   place and where you are, and for every place once zoomed in.
   // - A click hit-tests places, then routes, and opens the engine's menu
-  //   (I2): Move (travel there, the same turn as before) and Look.
+  //   (I2), built from the click actions' registry (actions.js; L-741): Move
+  //   (travel there, the same turn as before) and Look. A double-click does
+  //   the first action instead (CK1).
   // - On a region map with no image, who holds the land (L-714; worlds-
   //   without-azgaar.md §4.4, R8): each realm's land has a soft inner edge in
   //   its colour and its name at its centre, from loomGetMap's `map.realms`,
@@ -66,6 +68,7 @@
     selected: 0xffffff,
     label: 0xe0e0e0,
     labelClosed: 0x9ca3af,
+    lit: 0xffe082, // what a suggestion is about (L-744)
     preview: 0x80deea,
     journey: 0xfff59d,
     camp: 0xd7b98a,
@@ -77,6 +80,7 @@
     data: null,
     selected: null, // a place id
     hovered: null, // a place id
+    lit: null, // a place id a suggestion is about (L-744)
     look: null, // what Look is showing: { kind: 'route', link } or null
     art: null, // the map's art (Loom.draw.art): its copy, then the full image
     nodes: null, // the PixiJS objects, built on first draw
@@ -629,6 +633,14 @@
       var r = radiusOf(p);
       var here = p.id === data.here;
       var selected = p.id === world.selected;
+      var lit = p.id === world.lit;
+      if (lit) {
+        // What a suggestion is about (L-744): a glowing ring round the place.
+        pins
+          .circle(s.x, s.y, r + 9)
+          .fill({ color: COLOURS.lit, alpha: 0.18 })
+          .stroke({ width: 3, color: COLOURS.lit, alpha: 0.95 });
+      }
       if (here) pins.circle(s.x, s.y, r + 5).stroke({ width: 2, color: COLOURS.here });
       var fill = here ? COLOURS.here : p.open ? COLOURS.open : COLOURS.closed;
       var edge = selected ? COLOURS.selected : p.open || here ? COLOURS.edge : COLOURS.closedEdge;
@@ -640,7 +652,7 @@
       }
       pins.fill({ color: fill }).stroke({ width: edgeWidth, color: edge });
       if (!p.open) padlock(pins, s.x + r + 2, s.y - r - 3);
-      if (here || selected || p.id === world.hovered || view.scale > LABEL_ALL_SCALE) {
+      if (here || selected || lit || p.id === world.hovered || view.scale > LABEL_ALL_SCALE) {
         var label = labelFor(p);
         label.position.set(s.x, s.y + r + 4);
         label.visible = true;
@@ -722,34 +734,18 @@
     return facts.join(' · ');
   }
 
-  // A journey's time and the towns passed (L-384): "about 3 days, through
-  // Hatham and Bridgeford".
+  // A journey's time and the towns passed (L-384), and why a place can't be
+  // travelled to now (the click actions' own words; actions.js).
   function journeyWords(journey) {
-    var names = journey.through || [];
-    var through =
-      names.length < 2
-        ? names.join('')
-        : names.slice(0, -1).join(', ') + ' and ' + names[names.length - 1];
-    return journey.label + (through ? ', through ' + through : '');
+    return Loom.actions.journeyWords(journey);
   }
 
-  // Why a place can't be travelled to now, or null if it can.
   function refusal(place, via) {
-    if (place.id === world.data.here) return 'You are here.';
-    if (!place.open) return 'Not built yet. The way is closed.';
-    if (!via) {
-      // Somewhere you've been (L-384): a journey there, or no known way.
-      if (place.journey) return null;
-      return place.journey === false
-        ? 'No way you know leads there.'
-        : 'Not directly reachable from here.';
-    }
-    if (Loom.state.turnInProgress) return 'A turn is under way.';
-    return null;
-  }
-
-  function travel(id, name) {
-    Loom.play.travelTo(id, name);
+    return Loom.actions.travelRefusal(actionCtx(), {
+      place: place,
+      here: world.data.here,
+      via: via,
+    });
   }
 
   function routeName(link) {
@@ -774,196 +770,136 @@
     });
   }
 
-  // Why it can't be set out on, or null.
-  function crossRefusal(preview) {
-    if (!preview) return 'There is nowhere to set out from here.';
-    if (!preview.plan) return 'There is no way across country there that you can take.';
-    return Loom.state.turnInProgress ? 'A turn is under way.' : null;
-  }
-
-  function round3(n) {
-    return Math.round(n * 1000) / 1000;
-  }
-
-  function setOut(preview) {
-    if (preview.placeId) {
-      Loom.play.travelAcross(preview.placeId, 'set out across country for ' + preview.name);
-    } else {
-      Loom.play.travelAcross(
-        { point: { x: round3(preview.x), y: round3(preview.y) } },
-        'set out across country'
-      );
-    }
-  }
-
-  // "Travel across country", beside a place's route (TR5): its time and how
-  // wild the way is in the label.
-  function crossItem(preview) {
-    var no = crossRefusal(preview);
-    var s = preview && preview.summary;
-    return {
-      label: 'Travel across country' + (s ? ' · ' + s.time + ', ' + s.rating : ''),
-      disabled: Boolean(no),
-      note: no || undefined,
-      onSelect: function () {
-        setOut(preview);
-      },
-    };
-  }
-
   function title(text) {
     return text.charAt(0).toUpperCase() + text.slice(1);
   }
 
-  // A click on open ground: the way there previewed, with its menu.
-  function openCountry(point, view) {
-    var at = M.toMap(view, point.x, point.y);
-    var map = world.data.map;
-    if (at.x < 0 || at.y < 0 || at.x > map.width || at.y > map.height) {
-      Loom.map.render();
-      return;
-    }
-    world.preview = previewTo({ x: at.x, y: at.y });
-    Loom.map.render();
-    var ground = Loom.wildView.groundAt(world.data, [at.x, at.y]);
-    var s = world.preview && world.preview.summary;
-    Loom.engine.openMenu(point, {
-      title: ground ? title(ground) : 'Open country',
-      subtitle: s ? s.line : 'No way across country that you can take.',
-      items: [crossItem(world.preview)],
-    });
+  // ── The click actions (L-741; click-actions.md §4.2) ─
+
+  // The map's state for the actions' registry (actions.js), and Look's
+  // view: a place brought into view, or a route lit.
+  function actionCtx() {
+    return {
+      level: 'world',
+      busy: Boolean(Loom.state.turnInProgress),
+      show: function (built) {
+        if (built.route) {
+          world.look = { kind: 'route', link: built.route };
+          Loom.map.render();
+          return;
+        }
+        var place = placeById(built.place);
+        if (!place) return;
+        world.selected = place.id;
+        var view = engine.camera.view;
+        engine.setView(M.reveal(view, { x: place.x, y: place.y }, engine.size(), world.data.map));
+      },
+    };
   }
 
-  // A click on your token in the wilds (L-733): its card, with where you are
-  // and, on a journey, Continue and Stop (as the card under the map has them).
-  function openYou(point) {
+  // A place as the registry sees it, with the way across country there
+  // previewed and drawn while it is looked at (TR5).
+  function placeThing(place) {
     var data = world.data;
-    var save = Loom.store.get().save;
-    var where = wildOn() ? Loom.wildView.groundAt(data, [data.wild.x, data.wild.y]) : null;
-    var items = [];
-    if (data.journey) {
-      var busy = Loom.state.turnInProgress;
-      var note = busy ? 'A turn is under way.' : undefined;
-      items.push(
-        {
-          label: 'Continue',
-          disabled: busy,
-          note: note,
-          onSelect: function () {
-            Loom.play.journeyOn();
-          },
-        },
-        {
-          label: 'Stop',
-          disabled: busy,
-          note: note,
-          onSelect: function () {
-            Loom.play.journeyStop();
-          },
-        }
-      );
+    var cross =
+      wildOn() && place.id !== data.here
+        ? previewTo({ x: place.x, y: place.y, placeId: place.id, name: place.name })
+        : null;
+    world.preview = cross;
+    return {
+      kind: 'place',
+      place: place,
+      here: data.here,
+      via: neighboursOfHere()[place.id],
+      trip: tripWords(place.id),
+      cross: cross,
+      // In the wilds there is no route to take from here: across country is the way.
+      offRoad: Boolean(cross && data.wild && !data.here),
+    };
+  }
+
+  /**
+   * What is under a point, selected as a click selects it, as { thing,
+   * title, subtitle }: a place, a route, your token in the wilds, or open
+   * ground where the world offers travel across country (the way there
+   * previewed); null where there is nothing to do.
+   */
+  function pickThing(point, view) {
+    var found = hit(point, view);
+    world.look = null;
+    world.preview = null;
+    world.selected = null;
+    if (!found) {
+      if (!wildOn()) {
+        Loom.map.render();
+        return null;
+      }
+      var at = M.toMap(view, point.x, point.y);
+      var map = world.data.map;
+      if (at.x < 0 || at.y < 0 || at.x > map.width || at.y > map.height) {
+        Loom.map.render();
+        return null;
+      }
+      world.preview = previewTo({ x: at.x, y: at.y });
+      Loom.map.render();
+      var ground = Loom.wildView.groundAt(world.data, [at.x, at.y]);
+      var s = world.preview && world.preview.summary;
+      return {
+        thing: { kind: 'ground', cross: world.preview, point: { x: at.x, y: at.y } },
+        title: ground ? title(ground) : 'Open country',
+        subtitle: s ? s.line : 'No way across country that you can take.',
+      };
     }
+    if (found.kind === 'you') {
+      // Your token in the wilds (L-733): where you are and, on a journey,
+      // Continue and Stop (as the card under the map has them).
+      Loom.map.render();
+      var data = world.data;
+      var save = Loom.store.get().save;
+      var where = wildOn() ? Loom.wildView.groundAt(data, [data.wild.x, data.wild.y]) : null;
+      return {
+        thing: { kind: 'you', journey: Boolean(data.journey) },
+        title: (save && save.characterName) || 'You',
+        subtitle: 'In the wilds' + (where ? ', in the ' + where : ''),
+      };
+    }
+    if (found.kind === 'route') {
+      Loom.map.render();
+      return { thing: { kind: 'route', link: found.link }, title: routeName(found.link) };
+    }
+    var place = found.place;
+    world.selected = place.id;
+    var thing = placeThing(place);
+    Loom.map.render();
+    return { thing: thing, title: place.name, subtitle: factsOf(place, thing.via) };
+  }
+
+  function openMenuFor(point, picked, ctx) {
     engine.openMenu(point, {
-      title: (save && save.characterName) || 'You',
-      subtitle: 'In the wilds' + (where ? ', in the ' + where : ''),
-      items: items,
+      title: picked.title,
+      subtitle: picked.subtitle,
+      items: Loom.actions.entries(ctx || actionCtx(), picked.thing),
     });
   }
 
   // A click on the world map (I2): what is there, and a menu for it.
   function tap(point, view) {
-    var found = hit(point, view);
-    world.look = null;
-    world.preview = null;
-    if (!found) {
-      world.selected = null;
-      if (wildOn()) {
-        openCountry(point, view);
-        return;
-      }
-      Loom.map.render();
-      return;
-    }
-    if (found.kind === 'you') {
-      world.selected = null;
-      Loom.map.render();
-      openYou(point);
-      return;
-    }
-    if (found.kind === 'route') {
-      world.selected = null;
-      Loom.map.render();
-      engine.openMenu(point, {
-        title: routeName(found.link),
-        items: [
-          {
-            label: 'Look',
-            onSelect: function () {
-              world.look = { kind: 'route', link: found.link };
-              Loom.map.render();
-            },
-          },
-        ],
-      });
-      return;
-    }
-    var place = found.place;
-    world.selected = place.id;
-    // The way across country there, drawn while it is looked at (TR5).
-    var cross =
-      wildOn() && place.id !== world.data.here
-        ? previewTo({ x: place.x, y: place.y, placeId: place.id, name: place.name })
-        : null;
-    world.preview = cross;
-    Loom.map.render();
-    var via = neighboursOfHere()[place.id];
-    var no = refusal(place, via);
-    var items = [];
-    var trip = no ? null : tripWords(place.id);
-    // A place you've been that isn't a neighbour (L-384; JA6): a journey
-    // there, through the places you've been on the way.
-    var journey = place.journey;
-    if (journey !== undefined && !via) {
-      var busy = Loom.state.turnInProgress;
-      var cannot = !place.open
-        ? 'Not built yet. The way is closed.'
-        : journey === false
-          ? 'No way you know leads there.'
-          : busy
-            ? 'A turn is under way.'
-            : null;
-      items.push({
-        label: 'Journey to ' + place.name + (journey ? ' · ' + journeyWords(journey) : ''),
-        disabled: Boolean(cannot),
-        note: cannot || undefined,
-        onSelect: function () {
-          travel(place.id, place.name);
-        },
-      });
-    } else {
-      // One entry a neighbour: arriving by the way in facing here (L-381,
-      // L-383), so there is no choosing it.
-      items.push({
-        label: trip ? 'Travel to ' + place.name + ' · ' + trip : 'Move',
-        disabled: Boolean(no),
-        note: no || undefined,
-        onSelect: function () {
-          travel(place.id, place.name);
-        },
-      });
-    }
-    // In the wilds there is no route to take from here: across country is the way.
-    if (cross && world.data.wild && !world.data.here) items.length = 0;
-    if (cross) items.push(crossItem(cross));
-    items.push({
-      label: 'Look',
-      onSelect: function () {
-        world.selected = place.id;
-        var s = engine.size();
-        engine.setView(M.reveal(view, { x: place.x, y: place.y }, s, world.data.map));
-      },
-    });
-    engine.openMenu(point, { title: place.name, subtitle: factsOf(place, via), items: items });
+    var picked = pickThing(point, view);
+    if (picked) openMenuFor(point, picked);
+  }
+
+  /**
+   * A double-click (CK1): the menu's first action (travel to a place, a
+   * journey there, or across country to it or to open ground), or the menu
+   * where there is none to do now.
+   */
+  function doubleTap(point, view) {
+    var picked = pickThing(point, view);
+    if (!picked) return;
+    var ctx = actionCtx();
+    var first = Loom.actions.primary(ctx, picked.thing);
+    if (first && !first.approach) first.entry.onSelect();
+    else openMenuFor(point, picked, ctx);
   }
 
   // A hover over a place labels it (A2) and shows it can be clicked.
@@ -999,15 +935,11 @@
   // The button that sets out on a previewed way (L-367).
   function crossButton(info, preview) {
     var actions = el('div', 'loom-map-info-actions');
+    var entry = Loom.actions.entries(actionCtx(), { kind: 'ground', cross: preview })[0];
     actions.appendChild(
-      button(
-        'Travel across country',
-        'loom-wild-set-out',
-        Boolean(crossRefusal(preview)),
-        function () {
-          setOut(preview);
-        }
-      )
+      button('Travel across country', 'loom-wild-set-out', entry.disabled, function () {
+        entry.onSelect();
+      })
     );
     info.appendChild(actions);
   }
@@ -1151,16 +1083,34 @@
     };
   }
 
+  /**
+   * Lights the place a suggestion is about (L-744; CK5), by its id, labelled;
+   * a place this map doesn't have, or null, lights nothing.
+   */
+  function light(id) {
+    var next = id ? String(id) : null;
+    if (next === world.lit) return;
+    world.lit = next;
+    engine.draw();
+  }
+
   engine.addLayer('world', {
     draw: draw,
     hit: hit,
+    light: light,
   });
 
   Loom.world = {
     setData: setData,
     reset: reset,
     tap: tap,
+    doubleTap: doubleTap,
     hover: hover,
+    light: light,
+    /** The place a suggestion lights now (L-744), for tests: its id, or null. */
+    lit: function () {
+      return world.lit && placeById(world.lit) ? world.lit : null;
+    },
     minimap: minimap,
     renderInfo: renderInfo,
     frame: frame,

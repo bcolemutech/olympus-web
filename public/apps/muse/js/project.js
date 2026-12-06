@@ -1,24 +1,29 @@
 (function () {
   'use strict';
 
-  // A project's home (planning/the-muse.md §5, M-100; M-101 / #889): its
-  // title, short description, cover and summary (Markdown, with a reading
-  // view), its sections, one per element type with counts, and its settings
-  // (rename, delete with confirmation). The cover is picked from the Image
-  // Studio, uploaded or from its library (IM1; M-104).
+  // A project's home (planning/the-muse.md §5, M-100; M-101 / #889; M-602 /
+  // #973; QM1–QM4): its cover, title and short description, its summary
+  // (Markdown, with a reading view), a few stats, and a tile for each group
+  // with its count, the Timeline among them. Nothing else: classifications,
+  // lanes, fields, the calendar, versions, rename and delete are on the
+  // Settings page (./settings.js). The cover is picked from the Image Studio,
+  // uploaded or from its library (IM1; M-104).
+  //
+  // It opens for reading (M-601; QM9–QM13): the page's Edit opens the
+  // heading's and the summary's forms in place. Each form saves on its own
+  // and stays open; "Undo changes" puts it back as saved.
 
   var Muse = window.Muse;
   var state = Muse.state;
   var pendingCover = null; // the cover the open form would save
   var coverAdder = null;
-  var versionBox = null;
 
   function project() {
     return state.project;
   }
 
-  // Saves changes to the open project, then shows it again.
-  function save(changes, errorNode, button) {
+  // Saves changes to the open project, then shows it again (or runs `redraw`).
+  function save(changes, errorNode, button, redraw) {
     var p = project();
     if (!p) return Promise.resolve(false);
     var error = Muse.projects.check(Object.assign({}, changes));
@@ -35,7 +40,7 @@
       })
       .then(function (fresh) {
         state.project = fresh;
-        draw();
+        (redraw || draw)();
         return true;
       })
       .catch(function (err) {
@@ -57,17 +62,18 @@
     document.title = p.title + ' — The Muse';
   }
 
+  // Opens the heading's form as the project is saved, or closes it.
   function editHead(open) {
     var p = project();
-    Muse.show(Muse.$('muse-p-head-form'), open);
-    Muse.show(Muse.$('muse-p-head-edit'), !open);
+    var form = Muse.$('muse-p-head-form');
+    Muse.show(form, open);
     Muse.say(Muse.$('muse-p-head-error'), '');
+    Muse.editing.clean(form);
     if (open) {
       Muse.$('muse-p-head-title').value = p.title;
       Muse.$('muse-p-head-short').value = p.short;
       coverAdder.reset();
       setCover(p.cover);
-      Muse.$('muse-p-head-title').focus();
     }
   }
 
@@ -91,14 +97,14 @@
   }
 
   function editSummary(open) {
-    Muse.show(Muse.$('muse-p-summary-form'), open);
+    var form = Muse.$('muse-p-summary-form');
+    Muse.show(form, open);
     Muse.show(Muse.$('muse-p-summary-read'), !open);
     Muse.say(Muse.$('muse-p-summary-error'), '');
+    Muse.editing.clean(form);
     if (open) {
-      var text = Muse.$('muse-p-summary-text');
-      text.value = project().summary;
+      Muse.$('muse-p-summary-text').value = project().summary;
       preview(false);
-      text.focus();
     }
   }
 
@@ -112,69 +118,85 @@
     Muse.$('muse-p-summary-show').setAttribute('aria-pressed', String(on));
   }
 
-  // ── Sections: one per element type, with counts, each opening its list ──
+  // ── The tiles: one per group, with its count, and the Timeline (QM2) ──
+  function tile(hash, name, count, dataset) {
+    var a = Muse.el('a', 'muse-section-tile');
+    a.href = hash;
+    Object.keys(dataset).forEach(function (k) {
+      a.dataset[k] = dataset[k];
+    });
+    a.appendChild(Muse.el('span', 'muse-section-name', name));
+    if (count !== null) a.appendChild(Muse.el('span', 'muse-section-count', String(count)));
+    return a;
+  }
+
   function drawSections() {
     var list = Muse.$('muse-p-sections');
     list.textContent = '';
     var counts = Muse.elements.counts();
+    var base = '#/p/' + encodeURIComponent(project().id);
     Muse.TYPES.forEach(function (type) {
-      var tile = Muse.el('a', 'muse-section-tile');
-      tile.href = '#/p/' + encodeURIComponent(project().id) + '/t/' + type.id;
-      tile.dataset.type = type.id;
-      tile.appendChild(Muse.el('span', 'muse-section-name', type.name));
-      tile.appendChild(Muse.el('span', 'muse-section-count', String(counts[type.id] || 0)));
-      list.appendChild(tile);
+      list.appendChild(
+        tile(base + '/t/' + type.id, type.name, counts[type.id] || 0, { type: type.id })
+      );
     });
+    list.appendChild(tile(base + '/timeline', 'Timeline', null, { type: 'timeline' }));
+    Muse.$('muse-p-settings-open').href = base + '/settings';
   }
 
-  // ── Settings: rename, delete ──
-  function confirmDelete(open) {
-    Muse.show(Muse.$('muse-p-delete-confirm'), open);
-    Muse.show(Muse.$('muse-p-delete'), !open);
-    Muse.say(Muse.$('muse-p-delete-error'), '');
-    if (open) {
-      Muse.$('muse-p-delete-name').textContent = project().title;
-      Muse.$('muse-p-delete-no').focus();
+  // ── The stats (QM4), from the index and the project alone ──
+  // The timeline's first and last dates, written in the project's calendar;
+  // null when nothing in it is dated.
+  function span() {
+    var TV = Muse.timelineView;
+    var cal = Muse.calendar.of(project());
+    var scale = TV.makeScale(cal);
+    var items = TV.itemsOf((state.index && state.index.entries) || {}, project(), scale);
+    if (!items.length) return null;
+    var first = null;
+    var last = null;
+    items.forEach(function (item) {
+      var s = Muse.timeline.spanOf(item.when);
+      var from = s.from;
+      var to = s.to || s.from;
+      if (!first || scale.start(from) < scale.start(first)) first = from;
+      if (!last || scale.end(to) > scale.end(last)) last = to;
+    });
+    return { first: Muse.calendar.write(cal, first), last: Muse.calendar.write(cal, last) };
+  }
+
+  function drawStats() {
+    var list = Muse.$('muse-p-stats');
+    list.textContent = '';
+    var entries = (state.index && state.index.entries) || {};
+    var ids = Object.keys(entries);
+    var pictured = ids.filter(function (id) {
+      return !!entries[id].primary;
+    }).length;
+    var rows = [
+      ['elements', 'Elements', String(ids.length)],
+      ['photos', 'With a photo', pictured + ' of ' + ids.length],
+    ];
+    var dates = span();
+    if (dates) {
+      rows.push(['span', 'Timeline spans', dates.first + ' – ' + dates.last]);
     }
-  }
-
-  function remove() {
-    var p = project();
-    var button = Muse.$('muse-p-delete-yes');
-    button.disabled = true;
-    Muse.projects
-      .remove(p.id)
-      .then(function () {
-        state.project = null;
-        Muse.go('#/');
-      })
-      .catch(function (err) {
-        Muse.say(Muse.$('muse-p-delete-error'), 'It couldn’t be deleted: ' + err.message);
-      })
-      .then(function () {
-        button.disabled = false;
-      });
-  }
-
-  // How the project writes dates, and its calendar's page (M-301).
-  function drawCalendar() {
-    var p = project();
-    var cal = Muse.calendar.of(p);
-    Muse.$('muse-p-calendar-line').textContent =
-      (p.calendar ? 'Its own calendar. ' : 'The Gregorian calendar, until you make its own. ') +
-      'Dates are written like “' +
-      Muse.calendar.write(cal, Muse.calendar.example(cal)) +
-      '”.';
-    Muse.$('muse-p-calendar-open').href = '#/p/' + encodeURIComponent(p.id) + '/calendar';
-    Muse.$('muse-p-timeline-open').href = '#/p/' + encodeURIComponent(p.id) + '/timeline';
+    var changed = Muse.formatDate(project().updatedAt);
+    if (changed) rows.push(['changed', 'Last changed', changed]);
+    rows.forEach(function (row) {
+      var box = Muse.el('div', 'muse-stat');
+      box.dataset.stat = row[0];
+      box.appendChild(Muse.el('dt', 'muse-stat-label', row[1]));
+      box.appendChild(Muse.el('dd', 'muse-stat-value', row[2]));
+      list.appendChild(box);
+    });
   }
 
   function draw() {
     drawHead();
     drawSummary();
+    drawStats();
     drawSections();
-    drawCalendar();
-    Muse.$('muse-p-rename-title').value = project().title;
   }
 
   Muse.project = {
@@ -197,11 +219,9 @@
       Muse.$('muse-p-head-cover-remove').addEventListener('click', function () {
         setCover(null);
       });
-      Muse.$('muse-p-head-edit').addEventListener('click', function () {
-        editHead(true);
-      });
+      // "Undo changes": the form as the project is saved.
       Muse.$('muse-p-head-cancel').addEventListener('click', function () {
-        editHead(false);
+        editHead(true);
       });
       Muse.$('muse-p-head-form').addEventListener('submit', function (event) {
         event.preventDefault();
@@ -214,18 +234,15 @@
           Muse.$('muse-p-head-error'),
           Muse.$('muse-p-head-save')
         ).then(function (ok) {
-          if (ok) editHead(false);
+          if (ok) editHead(Muse.editing.on());
         });
       });
 
       // Typing @ in the summary offers elements to link (EL6).
       Muse.suggest.mention(Muse.$('muse-p-summary-text'));
 
-      Muse.$('muse-p-summary-edit').addEventListener('click', function () {
-        editSummary(true);
-      });
       Muse.$('muse-p-summary-cancel').addEventListener('click', function () {
-        editSummary(false);
+        editSummary(true);
       });
       Muse.$('muse-p-summary-write').addEventListener('click', function () {
         preview(false);
@@ -240,31 +257,16 @@
           Muse.$('muse-p-summary-error'),
           Muse.$('muse-p-summary-save')
         ).then(function (ok) {
-          if (ok) editSummary(false);
+          if (ok) editSummary(Muse.editing.on());
         });
       });
 
-      Muse.$('muse-p-rename-form').addEventListener('submit', function (event) {
-        event.preventDefault();
-        save(
-          { title: Muse.$('muse-p-rename-title').value },
-          Muse.$('muse-p-rename-error'),
-          Muse.$('muse-p-rename-btn')
-        ).then(function (ok) {
-          if (ok) Muse.say(Muse.$('muse-p-rename-done'), 'Renamed.');
-        });
-      });
-
-      Muse.$('muse-p-delete').addEventListener('click', function () {
-        confirmDelete(true);
-      });
-      Muse.$('muse-p-delete-no').addEventListener('click', function () {
-        confirmDelete(false);
-      });
-      Muse.$('muse-p-delete-yes').addEventListener('click', remove);
-
-      versionBox = Muse.versionForm.mount(Muse.$('muse-p-versions-box'), function () {
-        return { projectId: project().id, collection: null, id: null };
+      // The page's Edit (M-601): the forms open in place; Done closes them
+      // and puts back what wasn't saved.
+      Muse.editing.when('project', function (on) {
+        if (!project()) return;
+        editHead(on);
+        editSummary(on);
       });
     },
 
@@ -299,18 +301,15 @@
       Muse.say(Muse.$('muse-p-error'), '');
       return Muse.project.load(id).then(function (found) {
         if (!found) return false;
-        Muse.fieldEditor.reset();
-        Muse.lanes.show();
         editHead(false);
         editSummary(false);
-        confirmDelete(false);
-        versionBox.reset();
-        Muse.say(Muse.$('muse-p-rename-done'), '');
-        Muse.say(Muse.$('muse-p-rename-error'), '');
         draw();
-        Muse.classifications.show();
         return true;
       });
     },
+
+    // Saves changes to the open project, then runs `redraw` (for the Settings
+    // page's rename).
+    save: save,
   };
 })();

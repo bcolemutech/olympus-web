@@ -38,6 +38,35 @@
   margin-bottom: 1rem;
 }
 
+/* ── One Edit for a page (M-601; QM9–QM13) ──
+ * Every page reads first. Its Edit puts .muse-editing on <main>: change
+ * controls carry .muse-edit-only and show only then, so none is seen or
+ * reached by Tab while reading; .muse-read-only is the reverse. */
+
+#app-main:not(.muse-editing) .muse-edit-only,
+#app-main.muse-editing .muse-read-only {
+  display: none !important;
+}
+
+/* A section with nothing in it is left out while reading (M-603; QM7). */
+#app-main:not(.muse-editing) .muse-empty-section {
+  display: none;
+}
+
+.muse-bar-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 0.5rem;
+}
+
+.muse-edit-toggle[aria-pressed='true'] {
+  color: #0a0e1a;
+  background: linear-gradient(135deg, #e1bee7, #b39ddb);
+  border-color: transparent;
+}
+
 .muse-heading {
   font-size: 1rem;
   font-weight: 600;
@@ -323,6 +352,71 @@
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(160px, 1fr));
   gap: 0.75rem;
+}
+
+/* Two to a row on a phone (M-602; QM2) */
+@media (max-width: 600px) {
+  .muse-sections {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+/* ── The home's stats (M-602; QM4) ── */
+.muse-stats {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+  gap: 0.75rem 1.25rem;
+  margin: 0;
+}
+
+.muse-stat {
+  min-width: 0;
+}
+
+.muse-stat-label {
+  color: #90a4ae;
+  font-size: 0.8rem;
+  letter-spacing: 0.04em;
+}
+
+.muse-stat-value {
+  margin: 0.15rem 0 0;
+  color: #e0e0e0;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+/* ── The trail above every page below a project (M-602; QM5) ── */
+.muse-trail {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0.25rem 0.5rem;
+  margin-bottom: 1rem;
+  font-size: 0.9rem;
+}
+
+.muse-trail-step {
+  color: var(--muse-accent-strong);
+  text-decoration: none;
+}
+
+.muse-trail-step:hover {
+  text-decoration: underline;
+}
+
+.muse-trail-step:focus-visible {
+  outline: 2px solid var(--muse-accent-strong);
+  outline-offset: 2px;
+}
+
+.muse-trail-sep {
+  color: #78909c;
+}
+
+.muse-trail-here {
+  color: #b0bec5;
+  overflow-wrap: anywhere;
 }
 
 .muse-section-tile {
@@ -2171,4 +2265,132 @@ html.muse-sc-locked body {
   .muse-tl-card {
     flex-direction: column;
   }
+}
+
+/* The calendar read as words (M-601) */
+
+.muse-cal-read {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0.25rem 0.6rem;
+  padding: 0.35rem 0;
+  border-bottom: 1px solid var(--muse-line);
+}
+
+.muse-cal-read:last-child {
+  border-bottom: none;
+}
+
+.muse-cal-read-name {
+  color: #eceff1;
+  font-weight: 600;
+}
+
+.muse-cal-none {
+  margin: 0.25rem 0;
+}
+
+/* ── Made for reading (M-603; QM6–QM8) ── */
+
+/* A list's row: a photo, then the name and the first line of its bio. */
+.muse-el-row-rich {
+  flex-wrap: nowrap;
+  align-items: flex-start;
+  gap: 0.9rem;
+}
+
+.muse-el-row-rich .muse-el-thumb {
+  align-self: flex-start;
+  width: 56px;
+  height: 56px;
+}
+
+.muse-el-row-text {
+  flex: 1 1 auto;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 0.2rem;
+}
+
+.muse-el-row-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0.15rem 1rem;
+}
+
+.muse-el-row-first {
+  color: var(--muse-muted);
+  font-size: 0.92rem;
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+
+.muse-el-row-rich .muse-el-row-classes {
+  flex-basis: auto;
+}
+
+/* The class filter, behind a button */
+.muse-t-filter-bar {
+  margin-bottom: 0.75rem;
+}
+
+/* The bio opens the entry, with no heading of its own. */
+.muse-lead .muse-reading {
+  font-size: 1.05rem;
+}
+
+/* A long section's heading, which folds it on a phone (./fold.js). */
+.muse-fold-btn {
+  display: inline-block;
+  max-width: 100%;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  letter-spacing: inherit;
+  text-align: left;
+  text-transform: inherit;
+}
+
+.muse-fold-btn:disabled {
+  cursor: default;
+  opacity: 1;
+}
+
+/* Foldable: the whole heading is the button, and a finger's size. */
+.muse-fold-btn:not(:disabled) {
+  display: block;
+  width: 100%;
+  min-height: 44px;
+  padding: 0.6rem 0;
+  cursor: pointer;
+}
+
+.muse-fold-btn:not(:disabled):focus-visible {
+  outline: 2px solid var(--muse-accent);
+  outline-offset: 2px;
+}
+
+.muse-fold-count,
+.muse-fold-mark {
+  white-space: pre;
+}
+
+.muse-folded > .muse-fold-body,
+.muse-folded > .muse-bar + .muse-fold-body {
+  display: none;
+}
+
+.muse-folded > .muse-bar,
+.muse-folded > .muse-heading {
+  margin-bottom: 0;
 }

@@ -381,12 +381,16 @@ const itemName = (item) =>
     .toLowerCase()
     .replace(/^(a|an|the)\s+/, '');
 
+/** Whether the save's character carries an item (L-626; L-743), by its name. */
+function carries(save, name) {
+  if (!name) return false;
+  const inventory = (save && save.character && save.character.inventory) || [];
+  return inventory.some((item) => itemName(item) === itemName(name));
+}
+
 /** Whether the save's character carries a door's key (L-626). */
 function hasKey(save, door) {
-  const key = mapDoors.keyOf(door);
-  if (!key) return false;
-  const inventory = (save && save.character && save.character.inventory) || [];
-  return inventory.some((item) => itemName(item) === itemName(key));
+  return carries(save, mapDoors.keyOf(door));
 }
 
 /** Whether a square is beside a door: on either side of it. */
@@ -447,6 +451,7 @@ module.exports = {
   objectStatesOf,
   doorSides,
   hasKey,
+  carries,
   besideDoor,
   OUT_OF_MOVEMENT,
   OUT_OF_AP,

@@ -5,7 +5,10 @@
   // name, with each one's aliases; and New, which makes one by its name and
   // opens its page. When the type has classifications (M-201, CL5, CL9), a
   // filter keeps the elements in a class or beneath it, from the index alone
-  // (D3), and each row shows its own classes.
+  // (D3), and each row shows its own classes. It is made for reading (M-603,
+  // QM6): each row has a thumbnail, the name and the first line of the bio
+  // (./rows.js), from the index; the class filter is behind a Filter button;
+  // New shows only while editing (M-601).
 
   var Muse = window.Muse;
   var state = Muse.state;
@@ -15,24 +18,6 @@
 
   function projectHash() {
     return '#/p/' + encodeURIComponent(state.project.id);
-  }
-
-  // The element's primary photo from the index (M-104), or its first letter.
-  function thumbOf(entry) {
-    var box = Muse.el('span', 'muse-el-thumb');
-    box.appendChild(Muse.el('span', 'muse-el-thumb-letter', entry.name.charAt(0)));
-    if (entry.primary) {
-      Muse.photos.info(entry.primary).then(function (picture) {
-        if (!picture) return;
-        var img = Muse.el('img', 'muse-el-thumb-img');
-        img.alt = '';
-        img.loading = 'lazy';
-        img.decoding = 'async';
-        Muse.photos.thumb(img, picture);
-        box.appendChild(img);
-      });
-    }
-    return box;
   }
 
   function draw() {
@@ -47,31 +32,7 @@
       });
     }
     items.forEach(function (entry) {
-      var a = Muse.el('a', 'muse-el-row');
-      a.href = projectHash() + '/e/' + encodeURIComponent(entry.id);
-      a.dataset.id = entry.id;
-      a.appendChild(thumbOf(entry));
-      a.appendChild(Muse.el('span', 'muse-el-row-name', entry.name));
-      if (entry.aliases.length) {
-        a.appendChild(Muse.el('span', 'muse-el-row-aliases', entry.aliases.join(' · ')));
-      }
-      var classes = (entry.classes || []).filter(function (id) {
-        return state.tree.classes[id];
-      });
-      if (classes.length) {
-        a.appendChild(
-          Muse.el(
-            'span',
-            'muse-el-row-classes',
-            classes
-              .map(function (id) {
-                return C.pathText(state.tree, id, true);
-              })
-              .join(' · ')
-          )
-        );
-      }
-      box.appendChild(a);
+      box.appendChild(Muse.rows.element(entry.id, { classes: true }));
     });
     Muse.say(
       Muse.$('muse-t-empty'),
@@ -104,7 +65,21 @@
     });
     if (filter && !state.tree.classes[filter]) filter = '';
     select.value = filter;
-    Muse.show(Muse.$('muse-t-filter-wrap'), mine.length > 0);
+    Muse.show(Muse.$('muse-t-filter-bar'), mine.length > 0);
+    // Its choice stays shown when one is made; with none, it is closed.
+    openFilter(mine.length > 0 && !!filter);
+  }
+
+  // The Filter button's words say what is filtered, so a closed filter is
+  // never a hidden one.
+  function openFilter(open) {
+    var button = Muse.$('muse-t-filter-open');
+    Muse.show(Muse.$('muse-t-filter-wrap'), open);
+    button.setAttribute('aria-expanded', String(open));
+    button.textContent =
+      filter && state.tree.classes[filter]
+        ? 'Filter · ' + C.pathText(state.tree, filter, true)
+        : 'Filter';
   }
 
   function openForm(open) {
@@ -141,8 +116,12 @@
 
   Muse.typeList = {
     init: function () {
+      Muse.$('muse-t-filter-open').addEventListener('click', function () {
+        openFilter(Muse.$('muse-t-filter-wrap').classList.contains('hidden'));
+      });
       Muse.$('muse-t-filter').addEventListener('change', function (event) {
         filter = event.target.value;
+        openFilter(true);
         draw();
       });
       Muse.$('muse-t-new-open').addEventListener('click', function () {
@@ -153,6 +132,12 @@
         openForm(false);
       });
       Muse.$('muse-t-new-form').addEventListener('submit', submit);
+      // New shows while the page's Edit is on (M-601); Done closes its form.
+      Muse.editing.when('type', function (on) {
+        if (on) return;
+        Muse.$('muse-t-new-form').reset();
+        openForm(false);
+      });
     },
 
     // Opens a project's list of a type; false when either isn't there.
@@ -167,9 +152,7 @@
         var t = Muse.TYPE[type];
         Muse.$('muse-t-title').textContent = t.name;
         Muse.$('muse-t-new-open').textContent = 'New ' + t.one.toLowerCase();
-        var back = Muse.$('muse-t-back');
-        back.href = projectHash();
-        back.textContent = '← ' + state.project.title;
+        Muse.trail.set('muse-t-trail', [{ text: t.name }]);
         document.title = t.name + ' — ' + state.project.title;
         Muse.$('muse-t-new-form').reset();
         openForm(false);
