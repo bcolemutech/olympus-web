@@ -14,6 +14,7 @@
   Palaestra.app = {
     init: function (user) {
       state.db = firebase.firestore();
+      state.functions = firebase.functions();
       state.uid = user.uid;
 
       return user.getIdTokenResult().then(function (token) {
@@ -28,7 +29,14 @@
 
         Palaestra.$('app-loading').classList.add('hidden');
         Palaestra.$('app-main').classList.remove('hidden');
-        return Palaestra.home.show();
+        window.addEventListener('hashchange', Palaestra.route);
+        Palaestra.$('pal-players-back').addEventListener('click', function () {
+          window.location.hash = '';
+        });
+        document.querySelector('[data-entry="players"]').addEventListener('click', function () {
+          window.location.hash = '#players';
+        });
+        return Palaestra.route();
       });
     },
   };

@@ -1,6 +1,6 @@
 # The Palaestra — Design Document v0.1
 
-**Status:** P-100 Foundations shipped (P-101, P-102); P-200 next. Gap sheet answered 2026-12-02 and open questions 2026-12-03 (§0). Epics P-100 to P-500 filed 2026-12-03 (#951–#955); stories for P-100 and P-200 filed (§16), the rest filed when next.
+**Status:** P-100 Foundations shipped (P-101, P-102); P-200 in progress (P-201 players and invites built; P-202 and P-203 next). Gap sheet answered 2026-12-02 and open questions 2026-12-03 (§0). Epics P-100 to P-500 filed 2026-12-03 (#951–#955); stories for P-100 and P-200 filed (§16), the rest filed when next.
 **Project:** Olympus (`olympus-dfa00`)
 **Phase:** The Palaestra, its own app and phase, prefix **P-**, label `palaestra`, milestone #28 The Palaestra.
 **App:** `public/apps/palaestra/`, opened by a `palaestra` claim. **MCP connector:** `/mcp/palaestra`.
@@ -345,6 +345,8 @@ palaestra_tournaments/{tid}
 
 palaestra_audit/{id}  actor, action, leagueId|null, target, before, after, at
 ```
+
+A pairing's id is its two players' ids joined by `_`, the smaller first (`pairingId` in `functions/palaestra/players.js`, P-201). A player's `uid` is the Olympus account linked to the record, and a league's `memberUids` hold its linked players' uids (kept by the link and merge callables).
 
 The audit entry names its league (`leagueId`, null outside a league) so the rules can show a league's admins their league's entries (D1; P-102).
 

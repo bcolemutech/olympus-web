@@ -13,6 +13,12 @@
   // The default starter rating of a new player (RA10): Tier 4, Pike.
   var DEFAULT_SEED = 400;
 
+  // The lowest and highest seed an admin may give a player (P-201): the
+  // seed slider's ends. Wider than the tiers, which run on without a floor or
+  // a ceiling (§4.3).
+  var SEED_MIN = 100;
+  var SEED_MAX = 900;
+
   // Games before a player is established; until then the rating shown blends
   // the seed with the fit (RA6, §4.2).
   var PROVISIONAL_GAMES = 30;
@@ -84,6 +90,8 @@
 
   var api = freeze({
     DEFAULT_SEED: DEFAULT_SEED,
+    SEED_MIN: SEED_MIN,
+    SEED_MAX: SEED_MAX,
     PROVISIONAL_GAMES: PROVISIONAL_GAMES,
     HALF_LIFE_DAYS: HALF_LIFE_DAYS,
     PRIOR_SIGMA: PRIOR_SIGMA,

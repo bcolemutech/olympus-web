@@ -88,7 +88,7 @@ Play-invented entities
 
 **Access:** Any user with `hasApp('palaestra')`, read only; every client write denied (P-102)
 
-The Palaestra's players (planning/the-palaestra-design.md §10, D1): a name, their rating (seed, fit and shown), tier, games and stats, and the leagues they are in; `history` holds their rating after each match. No emails are stored. The collections are written by the Palaestra's callables (from P-201), through the Admin SDK.
+The Palaestra's players (planning/the-palaestra-design.md §10, D1): a name, their rating (seed, fit and shown), tier, games and stats, and the leagues they are in; `history` holds their rating after each match. No emails are stored. The collections are written by the Palaestra's callables (players from P-201: `palaestraCreatePlayer` and the rest, see `docs/reference/cloud-functions.md`), through the Admin SDK. A player's `uid` is the Olympus account linked to the record (null if none); a league's `memberUids` hold the linked players' uids.
 
 ## `palaestra_leagues/{leagueId}` (`standings/{playerId}`, `pairings/{pairingId}`), `palaestra_matches/{matchId}`, `palaestra_tournaments/{tournamentId}`
 

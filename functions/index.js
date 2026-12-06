@@ -213,6 +213,40 @@ const googleAuth = new GoogleAuth({
 });
 
 /**
+ * Sends Firebase's password-setup email to a new account, through the Identity
+ * Toolkit REST API with the function's own credentials. Throws if it can't.
+ * Shared by inviteUser and the Palaestra's palaestraInvitePlayer.
+ */
+async function sendPasswordSetupEmail(email) {
+  const continueUrl = process.env.APP_URL || 'https://olympus-dfa00.web.app';
+  const accessToken = await googleAuth.getAccessToken();
+  if (!accessToken) {
+    throw new Error('Failed to obtain access token from Application Default Credentials.');
+  }
+
+  const response = await fetch('https://identitytoolkit.googleapis.com/v1/accounts:sendOobCode', {
+    method: 'POST',
+    headers: {
+      Authorization: `Bearer ${accessToken}`,
+      'Content-Type': 'application/json',
+    },
+    body: JSON.stringify({
+      requestType: 'PASSWORD_RESET',
+      email,
+      continueUrl,
+      returnOobLink: false,
+    }),
+  });
+
+  if (!response.ok) {
+    const body = await response.json();
+    throw new Error(
+      `Identity Toolkit API error (${response.status}): ${body.error?.message || JSON.stringify(body)}`
+    );
+  }
+}
+
+/**
  * Validates that the caller has the admin custom claim and that the provided
  * email is a non-empty string. Throws HttpsError on any violation.
  */
@@ -590,33 +624,8 @@ exports.inviteUser = onCall(async (request) => {
   }
 
   // Step 3: Send password-reset email via Identity Toolkit REST API
-  const continueUrl = process.env.APP_URL || 'https://olympus-dfa00.web.app';
   try {
-    const accessToken = await googleAuth.getAccessToken();
-    if (!accessToken) {
-      throw new Error('Failed to obtain access token from Application Default Credentials.');
-    }
-
-    const response = await fetch('https://identitytoolkit.googleapis.com/v1/accounts:sendOobCode', {
-      method: 'POST',
-      headers: {
-        Authorization: `Bearer ${accessToken}`,
-        'Content-Type': 'application/json',
-      },
-      body: JSON.stringify({
-        requestType: 'PASSWORD_RESET',
-        email: email.trim(),
-        continueUrl,
-        returnOobLink: false,
-      }),
-    });
-
-    if (!response.ok) {
-      const body = await response.json();
-      throw new Error(
-        `Identity Toolkit API error (${response.status}): ${body.error?.message || JSON.stringify(body)}`
-      );
-    }
+    await sendPasswordSetupEmail(email.trim());
   } catch (err) {
     console.error('sendOobCode error:', err);
     // Clean up orphaned user
@@ -630,6 +639,48 @@ exports.inviteUser = onCall(async (request) => {
 
   return { uid: userRecord.uid, email: email.trim() };
 });
+
+// ── The Palaestra (P-201) ──────────────────────────────
+// Handicapped pool leagues. Every write is a callable's, through the Admin SDK
+// with an audit entry (functions/palaestra/audit.js); the page reads only.
+// See planning/the-palaestra-design.md §9, §11.
+const palaestraAccess = require('./palaestra/access');
+let _palaestraPlayers;
+function palaestraPlayers() {
+  if (!_palaestraPlayers) {
+    _palaestraPlayers = require('./palaestra/players').createPlayerService({
+      db: getFirestore(),
+      auth: getAuth(),
+      sendSetupEmail: sendPasswordSetupEmail,
+    });
+  }
+  return _palaestraPlayers;
+}
+
+// Add a player, or an array of them (`{ players: [...] }`), with a seed rating.
+exports.palaestraCreatePlayer = onCall(async (request) =>
+  palaestraPlayers().create(palaestraAccess.callerOf(request), request.data || {})
+);
+
+// Change a player's name, nickname, or (while provisional) seed.
+exports.palaestraUpdatePlayer = onCall(async (request) =>
+  palaestraPlayers().update(palaestraAccess.callerOf(request), request.data || {})
+);
+
+// Fold a duplicate player into a keeper.
+exports.palaestraMergePlayers = onCall({ timeoutSeconds: 120 }, async (request) =>
+  palaestraPlayers().merge(palaestraAccess.callerOf(request), request.data || {})
+);
+
+// Link a player to an Olympus account, or unlink it.
+exports.palaestraLinkPlayerAccount = onCall(async (request) =>
+  palaestraPlayers().link(palaestraAccess.callerOf(request), request.data || {})
+);
+
+// Invite a person by email to claim a player's record (PL7).
+exports.palaestraInvitePlayer = onCall(async (request) =>
+  palaestraPlayers().invite(palaestraAccess.callerOf(request), request.data || {})
+);
 
 /**
  * Validates the caller is signed in and holds the `loom` app claim. Returns
