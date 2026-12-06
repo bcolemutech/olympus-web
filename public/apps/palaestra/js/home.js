@@ -4,8 +4,8 @@
   // The home screen (planning/the-palaestra-design.md §13.2, §13.3; P-102 /
   // #957): the leagues the user is in or runs, an empty state that teaches
   // where there are none, and, for an app admin, the admin entry points. The
-  // callables that create players and leagues come with P-201 and P-202, so
-  // no league can exist yet and the entry points are marked as coming.
+  // Players screen is P-201's (players.js); the Leagues screen comes with
+  // P-202, so its entry point is marked as coming.
 
   var Palaestra = window.Palaestra;
   var state = Palaestra.state;

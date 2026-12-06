@@ -101,6 +101,7 @@ function stub({ uid, claims, leagues, failReads }) {
       signOut: () => Promise.resolve(),
     }),
     firestore: () => ({ collection }),
+    functions: () => ({ httpsCallable: () => () => Promise.resolve({ data: {} }) }),
     analytics: () => ({ logEvent() {} }),
   };
 }
@@ -173,7 +174,7 @@ describe('getting in', () => {
       expect(page.url()).toBe(`${origin}/apps/palaestra/index.html`);
       await expect(page.locator('#app-loading').isHidden()).resolves.toBe(true);
       await expect(page.locator('.app-header-name').textContent()).resolves.toBe('The Palaestra');
-      await expect(page.locator('h1').innerText()).resolves.toMatch(/The Palaestra/i);
+      await expect(page.locator('h1:visible').innerText()).resolves.toMatch(/The Palaestra/i);
     }
   );
 });
@@ -307,12 +308,16 @@ describe('an app admin’s home screen', () => {
     await expect(page.locator('#pal-admin h2').innerText()).resolves.toMatch(/Admin/i);
     const entries = await page.locator('[data-entry]').allInnerTexts();
     expect(entries.map((t) => t.replace(/\s+/g, ' ').trim())).toEqual([
-      'Players Coming soon',
+      'Players',
       'Leagues Coming soon',
     ]);
-    // Not yet usable, and said so in text and to a screen reader, not by colour.
+    // Players is open (P-201); Leagues isn't yet, and says so in text and to a
+    // screen reader, not by colour.
     await expect(
       page.locator('[data-entry="players"]').getAttribute('aria-disabled')
+    ).resolves.toBeNull();
+    await expect(
+      page.locator('[data-entry="leagues"]').getAttribute('aria-disabled')
     ).resolves.toBe('true');
   });
 

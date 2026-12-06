@@ -9,6 +9,7 @@
     <script defer src="/__/firebase/12.9.0/firebase-app-compat.js"></script>
     <script defer src="/__/firebase/12.9.0/firebase-auth-compat.js"></script>
     <script defer src="/__/firebase/12.9.0/firebase-firestore-compat.js"></script>
+    <script defer src="/__/firebase/12.9.0/firebase-functions-compat.js"></script>
     <script defer src="/__/firebase/init.js?useEmulator=true"></script>
 
     <!-- Shared Olympus styles -->
@@ -51,14 +52,13 @@
         </div>
 
         <!-- Admin entry points: for an app admin only. Each is added by its
-             story (P-201 onwards), so each is marked as coming. -->
+             story (Players by P-201, Leagues by P-202), and is marked as
+             coming until then. -->
         <nav class="pal-dock hidden" id="pal-admin" aria-label="Admin">
           <h2 class="pal-heading">Admin</h2>
           <ul class="pal-admin-list">
             <li>
-              <button type="button" class="pal-btn" aria-disabled="true" data-entry="players">
-                Players <span class="pal-soon">Coming soon</span>
-              </button>
+              <button type="button" class="pal-btn" data-entry="players">Players</button>
             </li>
             <li>
               <button type="button" class="pal-btn" aria-disabled="true" data-entry="leagues">
@@ -67,6 +67,37 @@
             </li>
           </ul>
         </nav>
+      </section>
+
+      <!-- ── The Players screen (admin; P-201) ── -->
+      <section id="pal-players" class="hidden" aria-labelledby="pal-players-title">
+        <button type="button" class="pal-back" id="pal-players-back">&larr; The Palaestra</button>
+        <h1 class="app-title pal-title" id="pal-players-title">Players</h1>
+        <p class="app-subtitle" id="pal-players-count"></p>
+        <div class="app-divider pal-divider"></div>
+
+        <p class="pal-error hidden" id="pal-players-error" role="alert"></p>
+        <p class="pal-status hidden" id="pal-players-status" role="status"></p>
+
+        <label class="pal-label" for="pal-players-search">Search players</label>
+        <input
+          type="search"
+          class="pal-input"
+          id="pal-players-search"
+          placeholder="Name or nickname"
+          autocomplete="off"
+        />
+
+        <form class="pal-card pal-form hidden" id="pal-player-form" novalidate></form>
+
+        <ul class="pal-players" id="pal-players-list"></ul>
+        <div class="pal-card pal-empty hidden" id="pal-players-empty"></div>
+
+        <div class="pal-bar">
+          <button type="button" class="pal-btn pal-btn-primary" id="pal-players-add">
+            Add player
+          </button>
+        </div>
       </section>
     </main>
 
@@ -77,6 +108,7 @@
     <script src="/apps/palaestra/js/config.js"></script>
     <script src="/apps/palaestra/js/state.js"></script>
     <script src="/apps/palaestra/js/home.js"></script>
+    <script src="/apps/palaestra/js/players.js"></script>
     <script src="/apps/palaestra/js/app.js"></script>
 
     <script>

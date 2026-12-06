@@ -46,7 +46,7 @@ npm run format
 - **The Cartographer** — `public/apps/cartographer/`: Turns Azgaar maps into Loom worlds; MCP connector at `/mcp/cartographer`
 - **The Muse** — `public/apps/muse/`: World bibles and manuscripts (M-100 shipped: projects from M-101, elements and custom fields from M-102, relationships, @-links and search from M-103, photo libraries from M-104, versions from M-105, the connector and full-text search from M-106; M-200 shipped: classifications from M-201, schematics from M-202; M-300 shipped: the calendar from M-301, events and epochs from M-302, the timeline view from M-303); opened by the `muse` claim; MCP connector at `/mcp/muse`
 - **The Image Studio** — `public/apps/studio/`: The library of art for worlds: browse, search, look at, upload and download images. Opened by the `cartographer` or `muse` claim (`claim:` in `apps.yaml`); its MCP tools are in the Cartographer connector, and without worlds in the Muse's
-- **The Palaestra** — `public/apps/palaestra/`: Handicapped pool leagues (P-102: the page's home screen, its static config and its rules; players, leagues, matches and the connector come with P-200); opened by the `palaestra` claim, its admin by the `palaestra` role of `admin` (P-101). Details: [`docs/reference/palaestra-client.md`](docs/reference/palaestra-client.md)
+- **The Palaestra** — `public/apps/palaestra/`: Handicapped pool leagues (P-102: the page's home screen, its static config and its rules; P-201: the Players screen and its callables; leagues, matches and the connector come with the rest of P-200); opened by the `palaestra` claim, its admin by the `palaestra` role of `admin` (P-101). Details: [`docs/reference/palaestra-client.md`](docs/reference/palaestra-client.md)
 - **Scriptorium** — _(MCP connector only)_: Notes managed from Claude at `/mcp/scriptorium`
 
 ---
@@ -275,6 +275,7 @@ Functions v2, all exported from `functions/index.js`. Everything is a Callable e
 - `studioCosts` — `cartographer` or `muse` claim. The image studio's spending for a month, for its page: the total against the $50 warning figure, by day, model and who, and the latest charges
 - `studioGenerate` — `cartographer` or `muse` claim. Start making an image from the studio page's form (prompt, kind, tier, shape, references, title, labels); returns the job at once
 - `studioRunJob` — Cloud Tasks queue only. Runs one studio job, at most 8 at once: a new image, or an edit that becomes an image's next version, made with a Gemini image model on Vertex, its cost recorded; a busy model's 429 queues it again after a wait (L-396)
+- `palaestraCreatePlayer` / `palaestraUpdatePlayer` / `palaestraMergePlayers` / `palaestraLinkPlayerAccount` / `palaestraInvitePlayer` — `palaestra` claim; app admins, and league admins for the players in their leagues (P-201). Players, their seeds, merges, account links and invites, each audited in `palaestra_audit`
 - `mcpListConnections` / `mcpRevokeConnection` — Signed-in user (own connections). Grand Hall "Manage connections"
 - `museSearch` — `muse` claim (own projects). Full-text search of a project, for the page's "Search all text"; the connector's `search` code (M-106)
 - `mcpServer` — OAuth bearer token per connector. MCP connectors (Scriptorium, Cartographer, Muse) and the OAuth server

@@ -43,6 +43,11 @@ describe('the constants', () => {
   test('are the design’s (RA6, RA8, RA9, RA10, §4.1)', () => {
     expect(config.DEFAULT_SEED).toBe(400);
     expect(config.PROVISIONAL_GAMES).toBe(30);
+    // The seed slider's ends (P-201): the default sits inside them, and so does every tier boundary.
+    expect(config.SEED_MIN).toBe(100);
+    expect(config.SEED_MAX).toBe(900);
+    expect(config.DEFAULT_SEED).toBeGreaterThan(config.SEED_MIN);
+    expect(config.DEFAULT_SEED).toBeLessThan(config.SEED_MAX);
     expect(config.HALF_LIFE_DAYS).toBe(365);
     expect(config.PRIOR_SIGMA).toBe(150);
     expect(config.BR_WEIGHT).toBe(1.5);

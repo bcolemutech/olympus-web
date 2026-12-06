@@ -9,6 +9,7 @@
 
   Palaestra.state = {
     db: null,
+    functions: null, // the callables (§11)
     uid: null,
     // What the user may do (§9). `appAdmin` is the `palaestra` role of admin in
     // the token; a league admin is one named in a league's `admins`, which
@@ -45,5 +46,16 @@
 
   Palaestra.show = function (node, visible) {
     node.classList.toggle('hidden', !visible);
+  };
+
+  // The screens, by their address in the page: '' is home, '#players' the
+  // Players screen (an app admin's). The address makes the browser's back
+  // button work. A screen the user may not open is the home screen.
+  Palaestra.route = function () {
+    var wanted =
+      window.location.hash === '#players' && Palaestra.state.roles.appAdmin ? 'players' : 'home';
+    Palaestra.show(Palaestra.$('pal-home'), wanted === 'home');
+    Palaestra.show(Palaestra.$('pal-players'), wanted === 'players');
+    return wanted === 'players' ? Palaestra.players.show() : Palaestra.home.show();
   };
 })();
