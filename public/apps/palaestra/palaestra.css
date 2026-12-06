@@ -111,12 +111,6 @@
   outline-offset: 2px;
 }
 
-.pal-soon {
-  color: var(--pal-muted);
-  font-size: 0.85rem;
-  font-weight: 400;
-}
-
 /* ── The Players screen (P-201) ── */
 
 .pal-back {
@@ -246,6 +240,97 @@
 
 .pal-bar .pal-btn {
   justify-content: center;
+}
+
+/* ── Leagues and a league's page (P-202) ── */
+
+.pal-link {
+  color: inherit;
+  text-decoration: none;
+  display: inline-block;
+  min-height: 48px;
+  line-height: 48px;
+}
+
+.pal-link:hover {
+  text-decoration: underline;
+}
+
+.pal-link:focus-visible,
+.pal-tab:focus-visible,
+.pal-check input:focus-visible {
+  outline: 2px solid var(--pal-accent-strong);
+  outline-offset: 2px;
+}
+
+.pal-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  margin: 1rem 0;
+}
+
+.pal-tab {
+  flex: 1 1 auto;
+  min-height: 48px;
+  padding: 0.5rem 1rem;
+  background: none;
+  border: 1px solid var(--pal-line);
+  border-radius: 12px;
+  color: var(--pal-muted);
+  font: inherit;
+  cursor: pointer;
+}
+
+/* The chosen tab is said by weight and an underline, not by colour alone. */
+.pal-tab[aria-selected='true'] {
+  background: var(--pal-accent-soft);
+  border-color: var(--pal-accent);
+  color: var(--pal-accent-strong);
+  font-weight: 700;
+  text-decoration: underline;
+}
+
+.pal-subheading {
+  font-size: 0.95rem;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--pal-accent-strong);
+  margin: 1.5rem 0 0.25rem;
+}
+
+.pal-checks {
+  border: 0;
+  padding: 0;
+  margin: 0.75rem 0 0;
+}
+
+.pal-picks {
+  list-style: none;
+  display: grid;
+  gap: 0.25rem;
+  margin: 0.75rem 0;
+  max-height: 20rem;
+  overflow-y: auto;
+}
+
+.pal-check {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  min-height: 48px;
+  color: #fff;
+  cursor: pointer;
+}
+
+.pal-check input {
+  width: 24px;
+  height: 24px;
+  accent-color: var(--pal-accent);
+}
+
+.pal-confirm {
+  margin-top: 0.75rem;
 }
 
 /* On a phone the admin entry points sit at the bottom, within a thumb's reach. */

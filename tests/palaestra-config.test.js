@@ -65,6 +65,27 @@ describe('the constants', () => {
     });
   });
 
+  test('a league’s settings have limits, and the defaults are inside them (P-202)', () => {
+    const L = config.LEAGUE_LIMITS;
+    const d = config.DEFAULT_LEAGUE_SETTINGS;
+    expect(L.raceScale).toEqual({ min: 0.25, max: 3 });
+    expect(L.raceMin).toEqual({ min: 2, max: 15 });
+    expect(L.raceMax).toEqual({ min: 2, max: 15 });
+    expect(L.advanceThreshold).toEqual({ min: 0.5, max: 1 });
+    expect(L.overdueThreshold).toEqual({ min: 1, max: 10 });
+    expect(L.cycleLimit).toEqual({ min: 1, max: 100 });
+    expect(L.maxPlayers).toBe(64);
+    expect(L.maxAdmins).toBe(20);
+    expect(L.breakFormats).toEqual(['alternate', 'winner']);
+    for (const key of ['raceScale', 'raceMin', 'raceMax', 'advanceThreshold', 'overdueThreshold']) {
+      expect(d[key]).toBeGreaterThanOrEqual(L[key].min);
+      expect(d[key]).toBeLessThanOrEqual(L[key].max);
+    }
+    expect(L.breakFormats).toContain(d.breakFormat);
+    expect(Object.isFrozen(L)).toBe(true);
+    expect(Object.isFrozen(L.breakFormats)).toBe(true);
+  });
+
   test('the round bonuses are none early, one in the semifinals, two in the final (§8.1)', () => {
     expect(config.DEFAULT_ROUND_BONUSES).toEqual({ early: 0, semifinals: 1, finals: 2 });
   });

@@ -130,33 +130,8 @@
   }
 
   // ── The form ────────────────────────────────────
-  function field(id, labelText, input, hint) {
-    var wrap = el('div', 'pal-field');
-    var label = el('label', 'pal-label', labelText);
-    label.htmlFor = id;
-    input.id = id;
-    wrap.appendChild(label);
-    wrap.appendChild(input);
-    if (hint) {
-      var note = el('p', 'pal-hint', hint);
-      note.id = id + '-hint';
-      input.setAttribute('aria-describedby', note.id);
-      wrap.appendChild(note);
-    }
-    return wrap;
-  }
-
-  function textInput(type, value, extra) {
-    var input = el('input', 'pal-input');
-    input.type = type;
-    // The limits first: a range input clamps its value to the limits it has
-    // when the value is set.
-    Object.keys(extra || {}).forEach(function (key) {
-      input.setAttribute(key, extra[key]);
-    });
-    input.value = value || '';
-    return input;
-  }
+  var field = Palaestra.field;
+  var textInput = Palaestra.input;
 
   // The seed slider, with the rating and tier it picks beside it, live.
   function seedField(player) {
@@ -332,9 +307,7 @@
   }
 
   // ── Doing it ────────────────────────────────────
-  function call(name, data) {
-    return state.functions.httpsCallable(name)(data);
-  }
+  var call = Palaestra.call;
 
   function submitForm(mode, player, fields) {
     var name = fields.name && fields.name.value.trim();

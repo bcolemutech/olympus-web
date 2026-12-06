@@ -3,9 +3,9 @@
 
   // The home screen (planning/the-palaestra-design.md §13.2, §13.3; P-102 /
   // #957): the leagues the user is in or runs, an empty state that teaches
-  // where there are none, and, for an app admin, the admin entry points. The
-  // Players screen is P-201's (players.js); the Leagues screen comes with
-  // P-202, so its entry point is marked as coming.
+  // where there are none, and, for an app admin, the admin entry points: the
+  // Players screen (P-201, players.js) and the Leagues screen (P-202,
+  // leagues.js). Each league's name opens its page (league.js).
 
   var Palaestra = window.Palaestra;
   var state = Palaestra.state;
@@ -54,7 +54,11 @@
   function card(league) {
     var item = Palaestra.el('li', 'pal-card pal-league');
     item.dataset.id = league.id;
-    item.appendChild(Palaestra.el('h3', 'pal-league-name', league.name));
+    var title = Palaestra.el('h3', 'pal-league-name');
+    var link = Palaestra.el('a', 'pal-link', league.name);
+    link.href = '#league/' + league.id;
+    title.appendChild(link);
+    item.appendChild(title);
     var tags = Palaestra.el('p', 'pal-league-tags');
     tags.appendChild(Palaestra.el('span', 'pal-tag', roleOf(league)));
     if (league.archived) tags.appendChild(Palaestra.el('span', 'pal-tag', 'Archived'));

@@ -307,18 +307,13 @@ describe('an app admin’s home screen', () => {
     await page.locator('#pal-admin:not(.hidden)').waitFor();
     await expect(page.locator('#pal-admin h2').innerText()).resolves.toMatch(/Admin/i);
     const entries = await page.locator('[data-entry]').allInnerTexts();
-    expect(entries.map((t) => t.replace(/\s+/g, ' ').trim())).toEqual([
-      'Players',
-      'Leagues Coming soon',
-    ]);
-    // Players is open (P-201); Leagues isn't yet, and says so in text and to a
-    // screen reader, not by colour.
-    await expect(
-      page.locator('[data-entry="players"]').getAttribute('aria-disabled')
-    ).resolves.toBeNull();
-    await expect(
-      page.locator('[data-entry="leagues"]').getAttribute('aria-disabled')
-    ).resolves.toBe('true');
+    expect(entries.map((t) => t.replace(/\s+/g, ' ').trim())).toEqual(['Players', 'Leagues']);
+    // Both are open now (Players by P-201, Leagues by P-202).
+    for (const entry of ['players', 'leagues']) {
+      await expect(
+        page.locator(`[data-entry="${entry}"]`).getAttribute('aria-disabled')
+      ).resolves.toBeNull();
+    }
   });
 
   run(

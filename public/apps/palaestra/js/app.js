@@ -30,11 +30,15 @@
         Palaestra.$('app-loading').classList.add('hidden');
         Palaestra.$('app-main').classList.remove('hidden');
         window.addEventListener('hashchange', Palaestra.route);
-        Palaestra.$('pal-players-back').addEventListener('click', function () {
-          window.location.hash = '';
+        ['pal-players-back', 'pal-leagues-back'].forEach(function (id) {
+          Palaestra.$(id).addEventListener('click', function () {
+            window.location.hash = '';
+          });
         });
-        document.querySelector('[data-entry="players"]').addEventListener('click', function () {
-          window.location.hash = '#players';
+        document.querySelectorAll('[data-entry]').forEach(function (entry) {
+          entry.addEventListener('click', function () {
+            window.location.hash = '#' + entry.dataset.entry;
+          });
         });
         return Palaestra.route();
       });

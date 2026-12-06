@@ -51,9 +51,8 @@
           </p>
         </div>
 
-        <!-- Admin entry points: for an app admin only. Each is added by its
-             story (Players by P-201, Leagues by P-202), and is marked as
-             coming until then. -->
+        <!-- Admin entry points: for an app admin only (Players by P-201,
+             Leagues by P-202). -->
         <nav class="pal-dock hidden" id="pal-admin" aria-label="Admin">
           <h2 class="pal-heading">Admin</h2>
           <ul class="pal-admin-list">
@@ -61,9 +60,7 @@
               <button type="button" class="pal-btn" data-entry="players">Players</button>
             </li>
             <li>
-              <button type="button" class="pal-btn" aria-disabled="true" data-entry="leagues">
-                Leagues <span class="pal-soon">Coming soon</span>
-              </button>
+              <button type="button" class="pal-btn" data-entry="leagues">Leagues</button>
             </li>
           </ul>
         </nav>
@@ -99,6 +96,93 @@
           </button>
         </div>
       </section>
+
+      <!-- ── The Leagues screen (admin; P-202) ── -->
+      <section id="pal-leagues-page" class="hidden" aria-labelledby="pal-leagues-title">
+        <button type="button" class="pal-back" id="pal-leagues-back">&larr; The Palaestra</button>
+        <h1 class="app-title pal-title" id="pal-leagues-title">Leagues</h1>
+        <p class="app-subtitle" id="pal-leagues-count"></p>
+        <div class="app-divider pal-divider"></div>
+
+        <p class="pal-error hidden" id="pal-leagues-page-error" role="alert"></p>
+        <p class="pal-status hidden" id="pal-leagues-page-status" role="status"></p>
+
+        <form class="pal-card pal-form hidden" id="pal-league-new" novalidate></form>
+
+        <ul class="pal-leagues" id="pal-leagues-list"></ul>
+        <div class="pal-card pal-empty hidden" id="pal-leagues-page-empty">
+          <p class="pal-empty-title">No leagues yet.</p>
+          <p>Make one: a name is all it takes. Then add its players and set its races.</p>
+        </div>
+
+        <div class="pal-bar">
+          <button type="button" class="pal-btn pal-btn-primary" id="pal-leagues-add">
+            New league
+          </button>
+        </div>
+      </section>
+
+      <!-- ── A league's page (P-202) ── -->
+      <section id="pal-league" class="hidden" aria-labelledby="pal-league-title">
+        <button type="button" class="pal-back" id="pal-league-back">&larr; The Palaestra</button>
+        <h1 class="app-title pal-title" id="pal-league-title"></h1>
+        <p class="pal-league-tags" id="pal-league-tags"></p>
+        <div class="app-divider pal-divider"></div>
+
+        <p class="pal-error hidden" id="pal-league-error" role="alert"></p>
+        <p class="pal-status hidden" id="pal-league-status" role="status"></p>
+
+        <div class="pal-tabs hidden" id="pal-league-tabs" role="tablist" aria-label="League">
+          <button type="button" role="tab" class="pal-tab" data-tab="standings">Standings</button>
+          <button type="button" role="tab" class="pal-tab" data-tab="matches">Matches</button>
+          <button type="button" role="tab" class="pal-tab" data-tab="players">Players</button>
+          <button type="button" role="tab" class="pal-tab" data-tab="tournaments">
+            Tournaments
+          </button>
+          <button type="button" role="tab" class="pal-tab hidden" data-tab="settings">
+            Settings
+          </button>
+        </div>
+
+        <div role="tabpanel" id="pal-tab-standings" class="hidden">
+          <div class="pal-card pal-empty">
+            <p class="pal-empty-title">No standings yet.</p>
+            <p>The table fills in as matches are played: wins, then points, then game win %.</p>
+          </div>
+        </div>
+
+        <div role="tabpanel" id="pal-tab-matches" class="hidden">
+          <div class="pal-card pal-empty">
+            <p class="pal-empty-title">No matches yet.</p>
+            <p>Pick an opponent from the players in the league to start one.</p>
+          </div>
+        </div>
+
+        <div role="tabpanel" id="pal-tab-players" class="hidden">
+          <p class="pal-hint hidden" id="pal-league-archived">
+            This league is archived. Make it active again in Settings to change its players.
+          </p>
+          <ul class="pal-players" id="pal-league-members"></ul>
+          <div class="pal-card pal-empty hidden" id="pal-league-members-empty"></div>
+          <form class="pal-card pal-form hidden" id="pal-league-picker" novalidate></form>
+          <div class="pal-bar">
+            <button type="button" class="pal-btn pal-btn-primary hidden" id="pal-league-add">
+              Add players
+            </button>
+          </div>
+        </div>
+
+        <div role="tabpanel" id="pal-tab-tournaments" class="hidden">
+          <div class="pal-card pal-empty">
+            <p class="pal-empty-title">No tournaments yet.</p>
+            <p>A league’s tournaments, each with its bracket, will show here.</p>
+          </div>
+        </div>
+
+        <div role="tabpanel" id="pal-tab-settings" class="hidden">
+          <form class="pal-card pal-form" id="pal-league-settings" novalidate></form>
+        </div>
+      </section>
     </main>
 
     <!-- Shared header component -->
@@ -109,6 +193,8 @@
     <script src="/apps/palaestra/js/state.js"></script>
     <script src="/apps/palaestra/js/home.js"></script>
     <script src="/apps/palaestra/js/players.js"></script>
+    <script src="/apps/palaestra/js/leagues.js"></script>
+    <script src="/apps/palaestra/js/league.js"></script>
     <script src="/apps/palaestra/js/app.js"></script>
 
     <script>

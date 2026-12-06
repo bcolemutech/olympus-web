@@ -640,7 +640,7 @@ exports.inviteUser = onCall(async (request) => {
   return { uid: userRecord.uid, email: email.trim() };
 });
 
-// ── The Palaestra (P-201) ──────────────────────────────
+// ── The Palaestra (P-201, P-202) ──────────────────────────────
 // Handicapped pool leagues. Every write is a callable's, through the Admin SDK
 // with an audit entry (functions/palaestra/audit.js); the page reads only.
 // See planning/the-palaestra-design.md §9, §11.
@@ -680,6 +680,32 @@ exports.palaestraLinkPlayerAccount = onCall(async (request) =>
 // Invite a person by email to claim a player's record (PL7).
 exports.palaestraInvitePlayer = onCall(async (request) =>
   palaestraPlayers().invite(palaestraAccess.callerOf(request), request.data || {})
+);
+
+let _palaestraLeagues;
+function palaestraLeagues() {
+  if (!_palaestraLeagues) {
+    _palaestraLeagues = require('./palaestra/leagues').createLeagueService({
+      db: getFirestore(),
+      auth: getAuth(),
+    });
+  }
+  return _palaestraLeagues;
+}
+
+// Make a league (app admins only): a name, settings over the defaults, admins.
+exports.palaestraCreateLeague = onCall(async (request) =>
+  palaestraLeagues().create(palaestraAccess.callerOf(request), request.data || {})
+);
+
+// Change a league's name, status, settings or admins (P-202).
+exports.palaestraUpdateLeague = onCall(async (request) =>
+  palaestraLeagues().update(palaestraAccess.callerOf(request), request.data || {})
+);
+
+// Add players to a league, or remove them (LG11); keeps its pairings in step.
+exports.palaestraSetLeaguePlayers = onCall({ timeoutSeconds: 120 }, async (request) =>
+  palaestraLeagues().setPlayers(palaestraAccess.callerOf(request), request.data || {})
 );
 
 /**
