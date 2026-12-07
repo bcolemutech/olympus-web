@@ -21,7 +21,8 @@
   // A plan is a list of writes, { op, path, data }, done in one batch, in the
   // form model.js uses (`set` and `delete`), with NOW for the server's time.
   // NOW is told by its shape (isNow), so it needn't be the same object as
-  // model.NOW. Browsing and reverting come with M-400.
+  // model.NOW. Comparing a version with now and reverting to it are
+  // ./revert.js (M-401).
 
   var KEEP = 50;
   var LIMITS = { name: 100 };

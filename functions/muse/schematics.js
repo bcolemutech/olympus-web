@@ -370,6 +370,7 @@
     TYPES: TYPES,
     LIMITS: LIMITS,
     read: read,
+    pointOf: pointOf,
     inOrder: inOrder,
     linksOf: linksOf,
     schematicPath: schematicPath,

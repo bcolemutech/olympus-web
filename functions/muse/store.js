@@ -8,6 +8,8 @@ const schematics = require('./schematics');
 const calendar = require('./calendar');
 const timeline = require('./timeline');
 const { createVersionStore } = require('./version-store');
+const revert = require('./revert');
+const versions = require('./versions');
 const { searchText, plainText } = require('./search');
 
 /**
@@ -486,6 +488,36 @@ function createMuseStore({ db, FieldValue, images = { get: async () => null } })
     return groups.length;
   }
 
+  // Leaves the events and epochs in lanes that are gone (`removed`) in none,
+  // each with its index line; `p` is the project with its lanes now. Gives
+  // how many were changed.
+  async function leaveLanes(p, index, removed) {
+    const inLanes = Object.keys(index.entries).filter((id) => {
+      const own = timeline.ownOf(index.entries[id].timeline);
+      return own && removed.includes(own.lane);
+    });
+    const groups = [];
+    for (const id of inLanes) {
+      const current = await element(p.id, id);
+      const checkedEl = model.checkElement(
+        current.type,
+        { lane: null },
+        {
+          defs: p.fields[current.type] || [],
+          elementType: typeIn(index),
+          current,
+          calendar: calendar.of(p),
+          lanes: p.lanes,
+          parentOf: parentIn(index),
+        }
+      );
+      if (checkedEl.error) throw invalid(checkedEl.error);
+      groups.push(model.planUpdate(p.id, current, checkedEl.value));
+    }
+    await commitGroups(groups);
+    return groups.length;
+  }
+
   // Replaces the project's lanes (EV4): rows named and ordered, each
   // optionally linked to an element. One given with an id, or with the name of
   // one there, keeps that lane; the others are new; a lane left out is
@@ -513,33 +545,9 @@ function createMuseStore({ db, FieldValue, images = { get: async () => null } })
     const keptIds = new Set(checked.value.map((lane) => lane.id));
     const removed = p.lanes.filter((lane) => !keptIds.has(lane.id)).map((lane) => lane.id);
     const version = await writeProject(projectId, { lanes: checked.value });
-    let cleared = 0;
-    if (removed.length) {
-      const inLanes = Object.keys(index.entries).filter((id) => {
-        const own = timeline.ownOf(index.entries[id].timeline);
-        return own && removed.includes(own.lane);
-      });
-      const groups = [];
-      for (const id of inLanes) {
-        const current = await element(projectId, id);
-        const checkedEl = model.checkElement(
-          current.type,
-          { lane: null },
-          {
-            defs: p.fields[current.type] || [],
-            elementType: typeIn(index),
-            current,
-            calendar: calendar.of(p),
-            lanes: checked.value,
-            parentOf: parentIn(index),
-          }
-        );
-        if (checkedEl.error) throw invalid(checkedEl.error);
-        groups.push(model.planUpdate(projectId, current, checkedEl.value));
-      }
-      await commitGroups(groups);
-      cleared = groups.length;
-    }
+    const cleared = removed.length
+      ? await leaveLanes({ ...p, lanes: checked.value }, index, removed)
+      : 0;
     return {
       lanes: checked.value.map((lane) => laneView(index, lane)),
       ...(removed.length ? { removed: removed.length, eventsLeftInNone: cleared } : {}),
@@ -1806,26 +1814,206 @@ function createMuseStore({ db, FieldValue, images = { get: async () => null } })
     };
   }
 
-  // A version of an element, a class (`{ classId }`), or the project.
-  async function saveVersion(uid, projectId, elementId, name) {
-    await project(uid, projectId);
-    if (elementId && typeof elementId === 'object' && elementId.schematicId) {
-      const found = await schematicIn(projectId, elementId.schematicId, elementId.element);
-      return versionStore.save(projectId, 'schematics', found.id, { by: 'mcp', name });
+  // The thing a version tool names: a schematic (`{ schematicId, element }`),
+  // a class (`{ classId }`), an element (its id) or, with none, the project.
+  // Gives { collection, id } (both null for the project).
+  async function versionThing(projectId, ref) {
+    if (ref && typeof ref === 'object' && ref.schematicId) {
+      const found = await schematicIn(projectId, ref.schematicId, ref.element);
+      return { collection: 'schematics', id: found.id };
     }
-    if (elementId && typeof elementId === 'object') {
+    if (ref && typeof ref === 'object' && ref.classId) {
       const tree = await loadTree(projectId);
-      const id = classIn(tree, elementId.classId);
-      return versionStore.save(projectId, 'classes', id, { by: 'mcp', name });
+      return { collection: 'classes', id: classIn(tree, ref.classId) };
     }
-    if (elementId) await element(projectId, elementId);
-    const kept = await versionStore.save(
-      projectId,
-      elementId ? 'elements' : null,
-      elementId || null,
-      { by: 'mcp', name }
+    if (ref && typeof ref === 'object') ref = ref.element;
+    if (ref) {
+      await element(projectId, ref);
+      return { collection: 'elements', id: ref };
+    }
+    return { collection: null, id: null };
+  }
+
+  // A version of an element, a class (`{ classId }`), a schematic
+  // (`{ schematicId, element }`) or the project.
+  async function saveVersion(uid, projectId, ref, name) {
+    await project(uid, projectId);
+    const thing = await versionThing(projectId, ref);
+    return versionStore.save(projectId, thing.collection, thing.id, { by: 'mcp', name });
+  }
+
+  function versionRow(id, data) {
+    return {
+      id,
+      name: data.name || null,
+      label: revert.labelOf(data),
+      by: data.by === 'mcp' ? 'Claude (kept before a change over the connector)' : 'the page',
+      at: iso(data.at),
+    };
+  }
+
+  // A thing's versions, the newest first (M-401): without their copies.
+  async function listVersions(uid, projectId, ref) {
+    await project(uid, projectId);
+    const thing = await versionThing(projectId, ref);
+    const of = versions.ofPath(projectId, thing.collection, thing.id);
+    const snap = await projectRef(projectId)
+      .collection('versions')
+      .where('of', '==', of)
+      .select('name', 'by', 'at')
+      .get();
+    const rows = snap.docs
+      .map((doc) => ({
+        ms: doc.get('at') ? doc.get('at').toMillis() : 0,
+        row: versionRow(doc.id, doc.data()),
+      }))
+      .sort((a, b) => b.ms - a.ms)
+      .map((x) => x.row);
+    return {
+      thing: { kind: revert.thingOf(of).kind, id: thing.id },
+      versions: rows,
+      kept: versions.KEEP,
+    };
+  }
+
+  async function versionDoc(projectId, versionId) {
+    if (typeof versionId !== 'string' || !ID.test(versionId)) {
+      throw new MuseError('not-found', 'Version not found.');
+    }
+    const snap = await projectRef(projectId).collection('versions').doc(versionId).get();
+    if (!snap.exists) throw new MuseError('not-found', 'Version not found.');
+    const data = { id: snap.id, ...snap.data() };
+    const thing = revert.thingOf(data.of);
+    if (!thing) throw new MuseError('not-found', 'Version not found.');
+    return { version: data, thing };
+  }
+
+  // The thing a version is of, as stored now (with its id), or null.
+  async function thingNow(of) {
+    const snap = await db.doc(of).get();
+    return snap.exists ? { ...snap.data(), id: snap.id } : null;
+  }
+
+  // What comparing and reverting need of the project (./revert.js).
+  async function versionContext(p, now) {
+    const [index, tree] = await Promise.all([loadIndex(p.id), loadTree(p.id)]);
+    return {
+      index,
+      context: {
+        calendar: calendar.of(p),
+        lanes: p.lanes,
+        tree,
+        defs: now && now.type ? p.fields[now.type] || [] : [],
+        elementType: typeIn(index),
+        elementName: nameIn(index),
+        className: (id) =>
+          tree.classes[id] ? classes.pathText(tree, id) || tree.classes[id].name : null,
+        parentOf: parentIn(index),
+      },
+    };
+  }
+
+  // An unchanged run past this length is shown by its ends only.
+  const CONTEXT = 200;
+  function trimRuns(runs) {
+    return runs.map((run, i) => {
+      if (run.op !== 'same' || run.text.length <= CONTEXT * 2 + 20) return run;
+      const first = i === 0;
+      const last = i === runs.length - 1;
+      const text = first
+        ? `… ${run.text.slice(-CONTEXT)}`
+        : last
+          ? `${run.text.slice(0, CONTEXT)} …`
+          : `${run.text.slice(0, CONTEXT)} … ${run.text.slice(-CONTEXT)}`;
+      return { op: 'same', text };
+    });
+  }
+
+  // One version, with what changed from now (VR3): a text's words added and
+  // removed (`words`), any other part then and now. `full` adds the copy.
+  async function getVersion(uid, projectId, versionId, { full } = {}) {
+    const p = await project(uid, projectId);
+    const { version, thing } = await versionDoc(projectId, versionId);
+    const now = await thingNow(version.of);
+    const out = {
+      version: { ...versionRow(version.id, version), thing: { kind: thing.kind, id: thing.id } },
+    };
+    if (!now) {
+      out.gone = 'The thing this version is of is no longer there.';
+    } else {
+      const { context } = await versionContext(p, now);
+      out.changes = revert.compare(thing.kind, version.snapshot, now, context).map((item) =>
+        item.words
+          ? { key: item.key, label: item.label, words: trimRuns(item.words) }
+          : item.photos
+            ? {
+                key: item.key,
+                label: item.label,
+                then: item.photos.before,
+                now: item.photos.after,
+              }
+            : { key: item.key, label: item.label, then: item.before, now: item.after }
+      );
+      if (!out.changes.length) out.unchanged = 'Nothing has changed since this version.';
+    }
+    if (full) out.snapshot = version.snapshot;
+    return out;
+  }
+
+  // Reverts a thing to one of its versions (VR4): the present kept first (by
+  // mcp), then the whole document as kept, what was deleted since left out.
+  async function revertVersion(uid, projectId, versionId) {
+    const p = await project(uid, projectId);
+    const { version, thing } = await versionDoc(projectId, versionId);
+    const now = await thingNow(version.of);
+    if (!now) throw new MuseError('not-found', 'The thing this version is of is no longer there.');
+    const { index, context } = await versionContext(p, now);
+    const snapshot = version.snapshot || {};
+    const ids = []
+      .concat(Array.isArray(snapshot.images) ? snapshot.images : [])
+      .concat(snapshot.cover ? [snapshot.cover] : [])
+      .concat(snapshot.image ? [snapshot.image] : []);
+    const there = new Set();
+    await Promise.all(
+      ids.map(async (id) => {
+        if (await images.get(id)) there.add(id);
+      })
     );
-    return kept;
+    const existing = await projectRef(projectId)
+      .collection('versions')
+      .where('of', '==', version.of)
+      .select('at')
+      .get();
+    const plan = revert.planRevert({
+      projectId,
+      version,
+      current: now,
+      keepId: projectRef(projectId).collection('versions').doc().id,
+      existing: existing.docs.map((doc) => ({ id: doc.id, at: doc.get('at') })),
+      by: 'mcp',
+      context: { ...context, photoExists: (id) => there.has(id) },
+    });
+    if (plan.error) throw invalid(plan.error);
+    await commit(plan.writes);
+    const left = plan.left.slice();
+    if (plan.followUp) {
+      const after = await project(uid, projectId);
+      if (plan.followUp.removedLanes.length) {
+        const cleared = await leaveLanes(after, index, plan.followUp.removedLanes);
+        if (cleared) {
+          left.push(
+            `${cleared === 1 ? 'An event' : `${cleared} events and epochs`} in a lane it didn’t have then ${cleared === 1 ? 'is' : 'are'} now in none.`
+          );
+        }
+      }
+      for (const type of plan.followUp.fieldTypes) await refreshTimelines(after, type);
+    }
+    return {
+      reverted: { ...versionRow(version.id, version), thing: { kind: thing.kind, id: thing.id } },
+      kept: { id: plan.kept, name: revert.keepName(revert.labelOf(version)) },
+      ...(left.length ? { left } : {}),
+      ...(plan.dropped.length ? { dropped: plan.dropped.length } : {}),
+    };
   }
 
   return {
@@ -1871,6 +2059,9 @@ function createMuseStore({ db, FieldValue, images = { get: async () => null } })
     search,
     lookup,
     saveVersion,
+    listVersions,
+    getVersion,
+    revertVersion,
   };
 }
 
