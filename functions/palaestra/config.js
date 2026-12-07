@@ -47,14 +47,18 @@
     { tier: 9, name: 'Megalodon', min: 650, tagline: 'Ancient, apex, unbeatable' },
   ];
 
-  // What a new league starts with (§7, §10): the race's scale and its limits,
-  // who breaks after the first rack, the share of pairings that moves the
+  // What a new league starts with (§5, §7, §10): the race two even players
+  // play, the shorter race when both are at or below a rating, and the fewest
+  // and most games any player races to (RA11: a Fargo race grid's 4/4, 3/3 at
+  // or below 449, and 2 to 6); who breaks after the first rack, the share of pairings that moves the
   // cycle on, how many cycles behind is overdue, and the cycle limit (null
   // for an open-ended league).
   var DEFAULT_LEAGUE_SETTINGS = {
-    raceScale: 1.0,
+    raceBase: 4,
+    raceShort: 3,
+    raceShortAtOrBelow: 449,
     raceMin: 2,
-    raceMax: 9,
+    raceMax: 6,
     breakFormat: 'alternate',
     advanceThreshold: 0.75,
     overdueThreshold: 2,
@@ -70,7 +74,9 @@
   // `maxPlayers`, which keeps its pairings, one for every two of them, to a few
   // thousand. The settings screen's inputs and the server's checks read these.
   var LEAGUE_LIMITS = {
-    raceScale: { min: 0.25, max: 3 },
+    raceBase: { min: 2, max: 15 },
+    raceShort: { min: 2, max: 15 },
+    raceShortAtOrBelow: { min: SEED_MIN, max: SEED_MAX },
     raceMin: { min: 2, max: 15 },
     raceMax: { min: 2, max: 15 },
     advanceThreshold: { min: 0.5, max: 1 },

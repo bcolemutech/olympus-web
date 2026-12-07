@@ -80,9 +80,20 @@ function cleanSettings(current, changes) {
     const value = changes[key];
     const range = (limits) => `from ${limits.min} to ${limits.max}`;
     switch (key) {
-      case 'raceScale':
-        if (!inRange(value, L.raceScale))
-          throw bad(`Race scale is a number ${range(L.raceScale)}.`);
+      case 'raceBase':
+        if (!wholeIn(value, L.raceBase)) {
+          throw bad(`The race is a whole number ${range(L.raceBase)}.`);
+        }
+        break;
+      case 'raceShort':
+        if (!wholeIn(value, L.raceShort)) {
+          throw bad(`The shorter race is a whole number ${range(L.raceShort)}.`);
+        }
+        break;
+      case 'raceShortAtOrBelow':
+        if (!wholeIn(value, L.raceShortAtOrBelow)) {
+          throw bad(`The shorter race's rating is a whole number ${range(L.raceShortAtOrBelow)}.`);
+        }
         break;
       case 'raceMin':
         if (!wholeIn(value, L.raceMin)) {
@@ -124,6 +135,12 @@ function cleanSettings(current, changes) {
   }
   if (next.raceMin > next.raceMax) {
     throw bad('The shortest race can’t be longer than the longest.');
+  }
+  if (next.raceShort > next.raceBase) {
+    throw bad('The shorter race can’t be longer than the race.');
+  }
+  if (next.raceShort < next.raceMin || next.raceBase > next.raceMax) {
+    throw bad('The race and the shorter race must be between the shortest and the longest race.');
   }
   return next;
 }
@@ -288,7 +305,14 @@ function createLeagueService({ db, auth }) {
           `Only an admin of ${league.name}, or an app admin, may change it.`
         );
       }
-      const current = { ...config.DEFAULT_LEAGUE_SETTINGS, ...league.settings };
+      // The settings there are now, over the defaults; one no longer used is
+      // dropped (P-204 replaced `raceScale`).
+      const current = { ...config.DEFAULT_LEAGUE_SETTINGS };
+      for (const key of SETTING_KEYS) {
+        if (league.settings && league.settings[key] !== undefined) {
+          current[key] = league.settings[key];
+        }
+      }
       const settings = cleanSettings(current, settingsChanges);
 
       const changes = {};

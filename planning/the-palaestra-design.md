@@ -25,8 +25,8 @@ The Palaestra runs handicapped pool leagues: everyone plays everyone on a rollin
 - **RA1** — One rating per player across all leagues and game types (8, 9, 10-ball), like FargoRate.
 - **RA2** — Fargo-style whole-history fit on the base-2 scale (§4).
 - **RA3** — Shown as a rating plus a 1–9 tier with an animal name (sea creatures; §4.3).
-- **RA4** — Races computed from ratings. The base race shrinks for weaker pairs: 500 vs 500 plays 5:5, 300 vs 300 plays 3:3 (§5).
-- **RA5** — The base race is not a fixed number: it comes from the pair's average rating, scaled by league settings.
+- **RA4** — Races computed from ratings. The base race shrinks for weaker pairs: 500 vs 500 plays 5:5, 300 vs 300 plays 3:3 (§5). _Numbers replaced by RA11._
+- **RA5** — The base race is not a fixed number: it comes from the pair's average rating, scaled by league settings. _Replaced by RA11._
 - **RA6** — Seeds are starter ratings that fade out over the first 30 games (provisional until then).
 - **RA7** — A race is locked when the match starts.
 
@@ -70,6 +70,13 @@ The Palaestra runs handicapped pool leagues: everyone plays everyone on a rollin
 - **PL9** — **Pool Powerups stays separate**; a side game in the live scorer is Idea #967. (Q9)
 - **PL10** — **The connector grows with each epic**: P-200 ships it with players, leagues, matches and standings; P-300 to P-500 add their tools. The P-600 epic is dropped.
 - **PL11** — **App admins only** may connect the connector; league admins use the app.
+
+### Races like a Fargo race grid (answered 2026-12-07)
+
+The average-based base race gave races players don't know (650 vs 300 played 11:2). A local league's Fargo race grid (4/4 up to a 49-point gap, rising to 6/2 past 180; 3/3 to 4/2 when both are at or below 449) is what players are used to, and no one races to fewer than 2 or more than 6.
+
+- **RA11** — **The fairness search stays, within the grid's range.** Two even players race to the league's **race** (`raceBase`, 4), or its **shorter race** (`raceShort`, 3) when both are at or below a rating (`raceShortAtOrBelow`, 449, compared as shown, to the whole point). The search then picks the race closest to 50% for the weaker player, as before, with **every target from `raceMin` (2) to `raceMax` (6)**. All five are league settings, replacing `raceScale`. The race is a grid's in range and feel, without its swings at band edges (the grid's 520 vs 480 at 4/4 gives the weaker 35%; its 440 vs 380 at 3/2 favours the weaker).
+- **RA12** — **The shorter race is for every game**, not 8-ball only as the grid has it, so the race is known before the lag (§6.1).
 
 ### Decided in design (2026-12-03, not asked)
 
@@ -176,33 +183,34 @@ The boundaries are on the Fargo scale. Since we don't import real Fargo ratings,
 
 ## 5. Race calculation
 
-**Requirement:** races scale down for weaker pairs. Two 500s play 5:5; two 300s play 3:3. The rating gap then sets each player's target.
+**Requirement:** races feel like a Fargo race grid (RA11). Two even players play 4:4, or 3:3 when both are at or below 449; the rating gap then sets each player's target, from 2 to 6.
 
 ### 5.1 Algorithm (server-side, deterministic)
 
-1. **Base race** from the pair's average rating:
-   `base = clamp(round(avg / 100 × raceScale), raceMin, raceMax)`
-   League settings: `raceScale` (default 1.0), `raceMin` (2), `raceMax` (9). Tournament rounds add a per-round bonus (§8).
+1. **Base race:** `raceShort` (3) when both players are at or below `raceShortAtOrBelow` (449), otherwise `raceBase` (4), kept within `raceMin` (2) and `raceMax` (6); all league settings (RA11). Tournament rounds add a per-round bonus (§8) to the base and to `raceMax`.
 2. Single-game odds: `p` = the stronger player's chance from §4.1.
 3. Match odds for race `h:l`, where the stronger player needs `h` and the weaker needs `l`:
    `P_strong = Σ_{k=0}^{l-1} C(h-1+k, k) · p^h · (1-p)^k`
-4. Search candidates with `h ≥ base`, `2 ≤ l ≤ base`, and `|h + l − 2·base| ≤ 3`.
+4. Search candidates with `base ≤ h ≤ raceMax`, `raceMin ≤ l ≤ base`, and `|h + l − 2·base| ≤ 3`.
 5. Pick the race that gives the weaker player odds **closest to 50% without going over 50%**. Break ties by total length closest to `2·base`.
 6. If the closest option still leaves the weaker player under 35% (a huge gap at the length cap), show a warning on the match setup screen.
 
-**Built (P-204):** `race.js`, the same bytes in `public/apps/palaestra/js/` and `functions/palaestra/` (D2), works it out: `race(ratingA, ratingB, { settings, roundBonus })` gives the targets, `base` (clamped, before the bonus), `roundBonus` (a whole number 0–5), the ratings, `p`, `oddsWeaker` and `warning`; `forMatch` puts it in the match's shape (§10). The round bonus is added after the clamp, so a final may run past `raceMax`, and the search runs on base + bonus. A tie in odds goes to the total closest to twice the length, then the shorter race. `palaestraPreviewRace` previews it from two players' `displayRating`, under a league's settings (for one the caller may read) or the defaults; the league settings screen shows §5.2's pairs live under the settings being typed.
+**Built (P-204):** `race.js`, the same bytes in `public/apps/palaestra/js/` and `functions/palaestra/` (D2), works it out: `race(ratingA, ratingB, { settings, roundBonus })` gives the targets, `base` (before the bonus), `short`, `roundBonus` (a whole number 0–5), the ratings, `p`, `oddsWeaker` and `warning`; `forMatch` puts it in the match's shape (§10). The round bonus raises the base and the longest race alike, so a final may run past `raceMax` (6:2 becomes 8:2 with 2). A tie in odds goes to the total closest to twice the length, then the shorter race. `palaestraPreviewRace` previews it from two players' `displayRating`, under a league's settings (for one the caller may read) or the defaults; the league settings screen shows §5.2's pairs live under the settings being typed.
 
 ### 5.2 Worked examples (default settings)
 
 | Ratings    | Base | Race (strong:weak) | Weaker player's match odds |
 | ---------- | ---- | ------------------ | -------------------------- |
-| 500 vs 500 | 5    | 5:5                | 50.0%                      |
+| 500 vs 500 | 4    | 4:4                | 50.0%                      |
+| 520 vs 480 | 4    | 5:4                | 47.9%                      |
+| 560 vs 480 | 4    | 6:4                | 42.8%                      |
+| 600 vs 500 | 4    | 5:3                | 42.9%                      |
+| 650 vs 500 | 4    | 5:2                | 49.2%                      |
+| 650 vs 300 | 4    | 6:2                | 10.5% ⚠ length cap         |
+| 440 vs 410 | 3    | 3:3                | 40.4%                      |
+| 440 vs 380 | 3    | 4:3                | 45.0%                      |
+| 440 vs 300 | 3    | 4:2                | 41.9%                      |
 | 300 vs 300 | 3    | 3:3                | 50.0%                      |
-| 380 vs 330 | 4    | 4:3                | 48.5%                      |
-| 500 vs 400 | 5    | 7:4                | 44.1%                      |
-| 600 vs 400 | 5    | 7:2                | 49.7%                      |
-| 700 vs 450 | 6    | 9:2                | 45.7%                      |
-| 650 vs 300 | 5    | 11:2               | 25.4% ⚠ length cap         |
 
 _Odds assume each game is independent; the break advantage is ignored, as in Fargo's race tool._
 
@@ -324,7 +332,7 @@ palaestra_players/{playerId}
 
 palaestra_leagues/{leagueId}
   name, status(active|archived), admins[], playerIds[], memberUids[],
-  settings{ raceScale, raceMin, raceMax, breakFormat,
+  settings{ raceBase, raceShort, raceShortAtOrBelow, raceMin, raceMax, breakFormat,
             advanceThreshold, overdueThreshold, cycleLimit|null },
   currentCycle, createdAt
   /standings/{playerId}  points, mw, ml, gw, gl, hillLosses, forfeitsFor,

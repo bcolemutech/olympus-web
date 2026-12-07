@@ -382,22 +382,45 @@
     );
 
     node.appendChild(el('h3', 'pal-subheading', 'Races'));
-    f.raceScale = numberInput(s.raceScale, LIMITS.raceScale, 0.05);
+    f.raceBase = numberInput(s.raceBase, LIMITS.raceBase, 1);
     node.appendChild(
       field(
-        'pal-s-scale',
-        'Race scale',
-        f.raceScale,
-        'Scales the base race, which comes from the pair’s average rating: 1.0 plays 5:5 at 500 each and 3:3 at 300.'
+        'pal-s-base',
+        'Race',
+        f.raceBase,
+        'Games each of two even players must win. A rating gap gives the stronger player more and the weaker fewer.'
+      )
+    );
+    f.raceShort = numberInput(s.raceShort, LIMITS.raceShort, 1);
+    node.appendChild(
+      field(
+        'pal-s-short',
+        'Shorter race',
+        f.raceShort,
+        'The race instead, when both players are at or below the rating under it.'
+      )
+    );
+    f.raceShortAt = numberInput(s.raceShortAtOrBelow, LIMITS.raceShortAtOrBelow, 1);
+    node.appendChild(
+      field(
+        'pal-s-short-at',
+        'Shorter race at or below rating',
+        f.raceShortAt,
+        'Set the shorter race to the race to turn it off.'
       )
     );
     f.raceMin = numberInput(s.raceMin, LIMITS.raceMin, 1);
     node.appendChild(
-      field('pal-s-min', 'Shortest race', f.raceMin, 'Games the base race can shrink to.')
+      field('pal-s-min', 'Shortest race', f.raceMin, 'No player races to fewer games.')
     );
     f.raceMax = numberInput(s.raceMax, LIMITS.raceMax, 1);
     node.appendChild(
-      field('pal-s-max', 'Longest race', f.raceMax, 'Games the base race can grow to.')
+      field(
+        'pal-s-max',
+        'Longest race',
+        f.raceMax,
+        'No player races to more games, except by a tournament round’s bonus.'
+      )
     );
     node.appendChild(racePreview(f));
     f.breakFormat = select(
@@ -496,7 +519,9 @@
         name: f.name.value.trim(),
         status: f.status.value,
         settings: {
-          raceScale: Number(f.raceScale.value),
+          raceBase: Number(f.raceBase.value),
+          raceShort: Number(f.raceShort.value),
+          raceShortAtOrBelow: Number(f.raceShortAt.value),
           raceMin: Number(f.raceMin.value),
           raceMax: Number(f.raceMax.value),
           breakFormat: f.breakFormat.value,
@@ -522,33 +547,32 @@
 
   // The live race preview (§13.3, P-204): §5.2's pairs under the race
   // settings being typed, worked out by race.js, the same code the server
-  // locks a match's race with. It follows every change to the scale, the
-  // shortest and the longest race, and says so when they are out of range.
+  // locks a match's race with. It follows every change to the race settings,
+  // and says so when they are out of range or out of order.
   function racePreview(f) {
     var wrap = el('div', 'pal-race-preview');
     wrap.id = 'pal-race-preview';
-    var inputs = [f.raceScale, f.raceMin, f.raceMax];
+    var inputs = [f.raceBase, f.raceShort, f.raceShortAt, f.raceMin, f.raceMax];
 
     function settingsTyped() {
       var settings = {
-        raceScale: Number(f.raceScale.value),
+        raceBase: Number(f.raceBase.value),
+        raceShort: Number(f.raceShort.value),
+        raceShortAtOrBelow: Number(f.raceShortAt.value),
         raceMin: Number(f.raceMin.value),
         raceMax: Number(f.raceMax.value),
       };
-      // An empty box is 0, below every range.
-      var within = function (value, limits, whole) {
-        return (
-          isFinite(value) &&
-          value >= limits.min &&
-          value <= limits.max &&
-          (!whole || value % 1 === 0)
-        );
+      // Every race setting is a whole number; an empty box is 0, below every range.
+      var within = function (value, limits) {
+        return isFinite(value) && value % 1 === 0 && value >= limits.min && value <= limits.max;
       };
       var ok =
-        within(settings.raceScale, LIMITS.raceScale, false) &&
-        within(settings.raceMin, LIMITS.raceMin, true) &&
-        within(settings.raceMax, LIMITS.raceMax, true) &&
-        settings.raceMin <= settings.raceMax;
+        Object.keys(settings).every(function (key) {
+          return within(settings[key], LIMITS[key]);
+        }) &&
+        settings.raceMin <= settings.raceShort &&
+        settings.raceShort <= settings.raceBase &&
+        settings.raceBase <= settings.raceMax;
       return ok ? settings : null;
     }
 
@@ -564,7 +588,7 @@
           el(
             'p',
             'pal-hint',
-            'The race preview shows once the race scale, shortest and longest race are in range, the shortest no longer than the longest.'
+            'The race preview shows once the race settings are in range, in order: the shortest race, then the shorter race, the race, and the longest.'
           )
         );
         return;

@@ -74,9 +74,11 @@ const PLAYERS = {
   p5: player('Eli Fox', { displayRating: 380 }),
 };
 const DEFAULTS = {
-  raceScale: 1,
+  raceBase: 4,
+  raceShort: 3,
+  raceShortAtOrBelow: 449,
   raceMin: 2,
-  raceMax: 9,
+  raceMax: 6,
   breakFormat: 'alternate',
   advanceThreshold: 0.75,
   overdueThreshold: 2,
@@ -630,16 +632,21 @@ describe('the settings form', () => {
     async (page) => {
       await page.locator('#pal-league-settings input').first().waitFor();
       const values = await page.evaluate(() =>
-        ['name', 'scale', 'min', 'max', 'advance', 'overdue', 'limit'].reduce((out, key) => {
-          out[key] = document.getElementById(`pal-s-${key}`).value;
-          return out;
-        }, {})
+        ['name', 'base', 'short', 'short-at', 'min', 'max', 'advance', 'overdue', 'limit'].reduce(
+          (out, key) => {
+            out[key] = document.getElementById(`pal-s-${key}`).value;
+            return out;
+          },
+          {}
+        )
       );
       expect(values).toEqual({
         name: 'Tuesday 8-ball',
-        scale: '1',
+        base: '4',
+        short: '3',
+        'short-at': '449',
         min: '2',
-        max: '9',
+        max: '6',
         advance: '75',
         overdue: '2',
         limit: '',
@@ -647,12 +654,14 @@ describe('the settings form', () => {
       await expect(page.locator('#pal-s-status').inputValue()).resolves.toBe('active');
       await expect(page.locator('#pal-s-break').inputValue()).resolves.toBe('alternate');
       // The inputs carry the server's limits.
-      await expect(page.locator('#pal-s-scale').getAttribute('min')).resolves.toBe('0.25');
+      await expect(page.locator('#pal-s-short-at').getAttribute('min')).resolves.toBe('100');
       await expect(page.locator('#pal-s-max').getAttribute('max')).resolves.toBe('15');
       await expect(page.locator('#pal-s-advance').getAttribute('min')).resolves.toBe('50');
 
       await page.locator('#pal-s-name').fill('Tuesday nights');
-      await page.locator('#pal-s-scale').fill('1.2');
+      await page.locator('#pal-s-base').fill('5');
+      await page.locator('#pal-s-short').fill('4');
+      await page.locator('#pal-s-short-at').fill('400');
       await page.locator('#pal-s-min').fill('3');
       await page.locator('#pal-s-max').fill('8');
       await page.locator('#pal-s-break').selectOption('winner');
@@ -671,7 +680,9 @@ describe('the settings form', () => {
         name: 'Tuesday nights',
         status: 'active',
         settings: {
-          raceScale: 1.2,
+          raceBase: 5,
+          raceShort: 4,
+          raceShortAtOrBelow: 400,
           raceMin: 3,
           raceMax: 8,
           breakFormat: 'winner',
@@ -700,7 +711,7 @@ describe('the settings form', () => {
     );
 
   run(
-    'the race preview shows §5.2, and changing the race scale updates it',
+    'the race preview shows §5.2, and changing the race settings updates it',
     { hash: '#league/tue/settings' },
     async (page) => {
       await page.locator('#pal-race-preview tbody tr').first().waitFor();
@@ -708,54 +719,60 @@ describe('the settings form', () => {
         'Races under these settings'
       );
       expect(await previewRows(page)).toEqual([
-        ['500 vs 500', '5', '5:5', '50.0%'],
-        ['300 vs 300', '3', '3:3', '50.0%'],
-        ['380 vs 330', '4', '4:3', '48.5%'],
-        ['500 vs 400', '5', '7:4', '44.1%'],
-        ['600 vs 400', '5', '7:2', '49.7%'],
-        ['700 vs 450', '6', '9:2', '45.7%'],
+        ['500 vs 500', '4', '4:4', '50.0%'],
+        ['520 vs 480', '4', '5:4', '47.9%'],
+        ['560 vs 480', '4', '6:4', '42.8%'],
+        ['600 vs 500', '4', '5:3', '42.9%'],
+        ['650 vs 500', '4', '5:2', '49.2%'],
         // The long odds are said in words, not by colour alone.
-        ['650 vs 300', '5', '11:2', '25.4% ⚠ under 35%'],
+        ['650 vs 300', '4', '6:2', '10.5% ⚠ under 35%'],
+        ['440 vs 410', '3', '3:3', '40.4%'],
+        ['440 vs 380', '3', '4:3', '45.0%'],
+        ['440 vs 300', '3', '4:2', '41.9%'],
+        ['300 vs 300', '3', '3:3', '50.0%'],
       ]);
+      const races = async () => (await previewRows(page)).map((r) => r[2]);
 
-      // A longer scale: every base grows, the even pairs with it.
-      await page.locator('#pal-s-scale').fill('1.4');
+      // A longer race: every even pair above the shorter race's rating plays 5:5.
+      await page.locator('#pal-s-base').fill('5');
       const longer = await previewRows(page);
-      expect(longer[0].slice(0, 3)).toEqual(['500 vs 500', '7', '7:7']);
-      expect(longer[1].slice(0, 3)).toEqual(['300 vs 300', '4', '4:4']);
-      expect(longer.map((r) => r[1])).toEqual(['7', '4', '5', '6', '7', '8', '7']);
+      expect(longer[0].slice(0, 3)).toEqual(['500 vs 500', '5', '5:5']);
+      expect(longer.map((r) => r[1])).toEqual(['5', '5', '5', '5', '5', '5', '3', '3', '3', '3']);
 
-      // The longest race caps it.
-      await page.locator('#pal-s-max').fill('5');
+      // A lower rating for the shorter race: 440s now play the race.
+      await page.locator('#pal-s-short-at').fill('400');
       expect((await previewRows(page)).map((r) => r[1])).toEqual([
         '5',
-        '4',
         '5',
         '5',
         '5',
         '5',
         '5',
+        '5',
+        '5',
+        '5',
+        '3',
       ]);
 
-      // Out of range, it says so instead of a table, and comes back when fixed.
-      await page.locator('#pal-s-scale').fill('7');
+      // The longest race caps the stronger player, the shortest the weaker.
+      await page.locator('#pal-s-base').fill('4');
+      await page.locator('#pal-s-max').fill('4');
+      expect((await races()).every((r) => Number(r.split(':')[0]) <= 4)).toBe(true);
+      await page.locator('#pal-s-max').fill('6');
+      await page.locator('#pal-s-min').fill('3');
+      expect((await races())[5]).toBe('6:3');
+
+      // Out of range or out of order, it says so instead of a table, and comes back when fixed.
+      await page.locator('#pal-s-base').fill('70');
       await expect(page.locator('#pal-race-preview table').count()).resolves.toBe(0);
       await expect(page.locator('#pal-race-preview').innerText()).resolves.toMatch(
-        /shows once the race scale/
+        /shows once the race settings are in range/
       );
-      await page.locator('#pal-s-scale').fill('1');
-      await page.locator('#pal-s-min').fill('6');
+      await page.locator('#pal-s-base').fill('4');
+      await page.locator('#pal-s-short').fill('5');
       await expect(page.locator('#pal-race-preview table').count()).resolves.toBe(0);
-      await page.locator('#pal-s-max').fill('9');
-      expect((await previewRows(page)).map((r) => r[1])).toEqual([
-        '6',
-        '6',
-        '6',
-        '6',
-        '6',
-        '6',
-        '6',
-      ]);
+      await page.locator('#pal-s-short').fill('3');
+      await expect(page.locator('#pal-race-preview tbody tr').count()).resolves.toBe(10);
       // Nothing is called to work it out: the page has race.js.
       expect(await calls(page)).toEqual([]);
     }
@@ -787,15 +804,15 @@ describe('the settings form', () => {
 
   run(
     'a refusal is shown in the form, and what was typed stays',
-    { hash: '#league/tue/settings', callError: 'Race scale is a number from 0.25 to 3.' },
+    { hash: '#league/tue/settings', callError: 'The race is a whole number from 2 to 15.' },
     async (page) => {
       await page.locator('#pal-league-settings input').first().waitFor();
-      await page.locator('#pal-s-scale').fill('7');
+      await page.locator('#pal-s-base').fill('70');
       await page.locator('#pal-league-settings button[type=submit]').click();
       await expect(page.locator('#pal-settings-error').innerText()).resolves.toBe(
-        'Race scale is a number from 0.25 to 3.'
+        'The race is a whole number from 2 to 15.'
       );
-      await expect(page.locator('#pal-s-scale').inputValue()).resolves.toBe('7');
+      await expect(page.locator('#pal-s-base').inputValue()).resolves.toBe('70');
       await expect(
         page.locator('#pal-league-settings button[type=submit]').isDisabled()
       ).resolves.toBe(false);

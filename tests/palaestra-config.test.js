@@ -53,11 +53,13 @@ describe('the constants', () => {
     expect(config.BR_WEIGHT).toBe(1.5);
   });
 
-  test('a league starts with the design’s defaults (§5.1, §7)', () => {
+  test('a league starts with the design’s defaults (§5.1, §7, RA11)', () => {
     expect(config.DEFAULT_LEAGUE_SETTINGS).toEqual({
-      raceScale: 1.0,
+      raceBase: 4,
+      raceShort: 3,
+      raceShortAtOrBelow: 449,
       raceMin: 2,
-      raceMax: 9,
+      raceMax: 6,
       breakFormat: 'alternate',
       advanceThreshold: 0.75,
       overdueThreshold: 2,
@@ -68,7 +70,9 @@ describe('the constants', () => {
   test('a league’s settings have limits, and the defaults are inside them (P-202)', () => {
     const L = config.LEAGUE_LIMITS;
     const d = config.DEFAULT_LEAGUE_SETTINGS;
-    expect(L.raceScale).toEqual({ min: 0.25, max: 3 });
+    expect(L.raceBase).toEqual({ min: 2, max: 15 });
+    expect(L.raceShort).toEqual({ min: 2, max: 15 });
+    expect(L.raceShortAtOrBelow).toEqual({ min: config.SEED_MIN, max: config.SEED_MAX });
     expect(L.raceMin).toEqual({ min: 2, max: 15 });
     expect(L.raceMax).toEqual({ min: 2, max: 15 });
     expect(L.advanceThreshold).toEqual({ min: 0.5, max: 1 });
@@ -77,11 +81,15 @@ describe('the constants', () => {
     expect(L.maxPlayers).toBe(64);
     expect(L.maxAdmins).toBe(20);
     expect(L.breakFormats).toEqual(['alternate', 'winner']);
-    for (const key of ['raceScale', 'raceMin', 'raceMax', 'advanceThreshold', 'overdueThreshold']) {
+    const numbers = ['raceBase', 'raceShort', 'raceShortAtOrBelow', 'raceMin', 'raceMax'];
+    for (const key of [...numbers, 'advanceThreshold', 'overdueThreshold']) {
       expect(d[key]).toBeGreaterThanOrEqual(L[key].min);
       expect(d[key]).toBeLessThanOrEqual(L[key].max);
     }
     expect(L.breakFormats).toContain(d.breakFormat);
+    // In order: the shortest, the shorter race, the race, the longest.
+    expect(d.raceMin <= d.raceShort && d.raceShort <= d.raceBase).toBe(true);
+    expect(d.raceBase <= d.raceMax).toBe(true);
     expect(Object.isFrozen(L)).toBe(true);
     expect(Object.isFrozen(L.breakFormats)).toBe(true);
   });

@@ -2,13 +2,14 @@
 (function () {
   'use strict';
 
-  // The Palaestra's races (planning/the-palaestra-design.md §5; RA4, RA5, RA7,
+  // The Palaestra's races (planning/the-palaestra-design.md §5; RA7, RA11,
   // D2; P-204 / #961): the games each player must win, `strong:weak`, from the
-  // two players' ratings under a league's settings. The base race comes from
-  // the pair's average rating, so weaker pairs play shorter races (500 vs 500
-  // plays 5:5, 300 vs 300 plays 3:3); the gap then sets each player's target
-  // so the weaker player's odds are as close to 50% as they can be without
-  // going over. This file is the same, byte for byte, in
+  // two players' ratings under a league's settings. Two even players race to
+  // the league's race (4), or its shorter race (3) when both are at or below a
+  // rating (449), as a Fargo race grid has it (RA11); the gap then sets each
+  // player's target, never under the shortest race (2) nor over the longest
+  // (6), so the weaker player's odds are as close to 50% as they can be
+  // without going over. This file is the same, byte for byte, in
   // functions/palaestra/race.js (a test fails if the copies differ), since
   // functions/ deploys on its own: the settings screen's preview is worked out
   // by the very code the server locks a match's race with.
@@ -25,7 +26,7 @@
   var WARN_BELOW = 0.35;
 
   // The search's reach: a race's total length is within this many games of
-  // twice the base (§5.1 step 4).
+  // twice the base (§5.1 step 3).
   var LENGTH_SLACK = 3;
 
   // The most a round bonus may add (a tournament's final adds 2 by default).
@@ -38,12 +39,15 @@
   // The pairs of §5.2, for the settings screen's preview table.
   var PREVIEW_PAIRS = [
     [500, 500],
-    [300, 300],
-    [380, 330],
-    [500, 400],
-    [600, 400],
-    [700, 450],
+    [520, 480],
+    [560, 480],
+    [600, 500],
+    [650, 500],
     [650, 300],
+    [440, 410],
+    [440, 380],
+    [440, 300],
+    [300, 300],
   ];
 
   function isRating(value) {
@@ -54,19 +58,28 @@
   function settingsOf(settings) {
     var d = config.DEFAULT_LEAGUE_SETTINGS;
     var s = settings || {};
-    return {
-      raceScale: isRating(s.raceScale) ? s.raceScale : d.raceScale,
-      raceMin: isRating(s.raceMin) ? s.raceMin : d.raceMin,
-      raceMax: isRating(s.raceMax) ? s.raceMax : d.raceMax,
-    };
+    var out = {};
+    ['raceBase', 'raceShort', 'raceShortAtOrBelow', 'raceMin', 'raceMax'].forEach(function (key) {
+      out[key] = isRating(s[key]) ? s[key] : d[key];
+    });
+    return out;
   }
 
-  // The base race for two ratings (§5.1 step 1), before any round bonus:
-  // clamp(round(avg / 100 × raceScale), raceMin, raceMax).
+  // Whether two ratings play the shorter race: both at or below the league's
+  // rating for it, as shown (to the whole point).
+  function isShort(ratingA, ratingB, settings) {
+    var s = settingsOf(settings);
+    return (
+      Math.round(ratingA) <= s.raceShortAtOrBelow && Math.round(ratingB) <= s.raceShortAtOrBelow
+    );
+  }
+
+  // The base race for two ratings (§5.1 step 1), before any round bonus: the
+  // shorter race when both are at or below its rating, otherwise the race,
+  // kept between the shortest and the longest.
   function baseRace(ratingA, ratingB, settings) {
     var s = settingsOf(settings);
-    var avg = (ratingA + ratingB) / 2;
-    var base = Math.round((avg / SCALE) * s.raceScale);
+    var base = isShort(ratingA, ratingB, s) ? s.raceShort : s.raceBase;
     return Math.min(s.raceMax, Math.max(s.raceMin, base));
   }
 
@@ -90,17 +103,19 @@
   }
 
   // The race for two ratings, A's and B's (§5.1): `{ targets: [a, b], base,
-  // roundBonus, ratings: [a, b], p, oddsWeaker, weaker, warning }`. `base` is
-  // the clamped base race and `roundBonus` what a tournament round adds to it;
-  // the search runs on their sum. `p` is the stronger player's chance in one
+  // short, roundBonus, ratings: [a, b], p, oddsWeaker, weaker, warning }`.
+  // `base` is the base race (`short` says whether it is the shorter race) and
+  // `roundBonus` what a tournament round adds to it and to the longest race;
+  // the search runs on their sums. `p` is the stronger player's chance in one
   // game and `oddsWeaker` the weaker player's chance in the match; `weaker` is
   // 0 or 1 (null for equal ratings, when both have even odds). `warning` is
   // true when the weaker player's odds are still under 35%.
   //
-  // The candidates give the stronger player h ≥ length and the weaker
-  // 2 ≤ l ≤ length, with h + l within 3 of twice the length; the one whose
-  // weaker player's odds are closest to 50% without going over wins, and a tie
-  // goes to the total closest to twice the length, then the shorter race.
+  // With length = base + bonus, the candidates give the stronger player
+  // length ≤ h ≤ raceMax + bonus and the weaker raceMin ≤ l ≤ length, with
+  // h + l within 3 of twice the length; the one whose weaker player's odds are
+  // closest to 50% without going over wins, and a tie goes to the total
+  // closest to twice the length, then the shorter race.
   function race(ratingA, ratingB, options) {
     if (!isRating(ratingA) || !isRating(ratingB)) {
       throw new TypeError('A race needs two ratings.');
@@ -110,16 +125,18 @@
     if (!(typeof bonus === 'number' && bonus % 1 === 0 && bonus >= 0 && bonus <= ROUND_BONUS_MAX)) {
       throw new RangeError('A round bonus is a whole number from 0 to ' + ROUND_BONUS_MAX + '.');
     }
-    var base = baseRace(ratingA, ratingB, opts.settings);
+    var s = settingsOf(opts.settings);
+    var base = baseRace(ratingA, ratingB, s);
     var length = base + bonus;
+    var longest = Math.max(length, s.raceMax + bonus);
+    var lMin = Math.min(s.raceMin, length);
     var aStronger = ratingA >= ratingB;
     var strong = aStronger ? ratingA : ratingB;
     var weak = aStronger ? ratingB : ratingA;
     var p = gameOdds(strong, weak);
 
     var best = null;
-    var lMin = Math.min(2, length);
-    for (var h = length; h <= 2 * length + LENGTH_SLACK - lMin; h++) {
+    for (var h = length; h <= longest; h++) {
       for (var l = lMin; l <= length; l++) {
         var off = Math.abs(h + l - 2 * length);
         if (off > LENGTH_SLACK) continue;
@@ -138,6 +155,7 @@
     return {
       targets: aStronger ? [best.h, best.l] : [best.l, best.h],
       base: base,
+      short: isShort(ratingA, ratingB, s),
       roundBonus: bonus,
       ratings: [ratingA, ratingB],
       p: p,
@@ -185,6 +203,7 @@
         return Object.freeze(pair);
       })
     ),
+    isShort: isShort,
     baseRace: baseRace,
     gameOdds: gameOdds,
     matchOdds: matchOdds,
