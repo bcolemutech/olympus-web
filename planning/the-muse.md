@@ -521,7 +521,8 @@ M-401, M-402 and M-403 can be built side by side.
 - **Classes are `Classes/<classification>/<class>.md`,** with `Classes/<classification>.md` as its tree; schematics are `Schematics/<element> - <schematic>.md`; the README lists everything.
 - **Only the links written in a text become links.** Names the page links as it draws them stay words, so the export says what the writer wrote. A field linking to an element links to its page.
 - **A photo whose files are gone is left out,** as the page leaves it out, so no page links to an image the zip hasn't.
-- **Front matter's values are as they read:** dates in the project's form, a linked element by its name, classes as paths; fields under `fields`, by label.
+- **Front matter's values are as they read:** dates in the project's form, a linked element by its name, classes as paths; each field a property of its own, by its label, after the element's own (one named like those gets ` (field)`), since Obsidian and Craft show a nested map as one lump (changed in M-404, from a look at a real export).
+- **A schematic's picture has its pins drawn on** (a JPEG beside the photos, by the connector's `schematic-view.js` without its grid), with a link to the plain picture, so its numbered list reads against the picture (added in M-404; the plain picture when the pins can't be drawn).
 
 ### Later epics (planned; filed when next)
 

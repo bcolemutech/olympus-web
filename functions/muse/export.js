@@ -93,7 +93,9 @@ function uniqueName(base, ext, taken) {
  *   tree        the classifications and classes (./classes.js readTree)
  *   schematics  [{ id, name, element }]
  *   images      [{ id, title, ext }] the photos found in the studio
- * Gives { el, cl, cf, sc, img }, each a Map of id → path.
+ * Gives { el, cl, cf, sc, img, pins }, each a Map of id → path. `pins` is,
+ * for each schematic with points whose picture was found, its picture with
+ * the numbered pins drawn on (a JPEG beside the photos, named as its page).
  */
 function planPaths({ elements = [], tree, schematics = [], images = [] }) {
   const folders = new Map();
@@ -122,6 +124,8 @@ function planPaths({ elements = [], tree, schematics = [], images = [] }) {
     });
   });
   const sc = new Map();
+  const pins = new Map();
+  const known = new Set(images.map((i) => i.id));
   const owner = (id) => {
     const found = elements.find((e) => e.id === id);
     return found ? found.name : '';
@@ -140,6 +144,9 @@ function planPaths({ elements = [], tree, schematics = [], images = [] }) {
     .forEach((s) => {
       const base = safeName(`${owner(s.element) || 'Gone'} - ${s.name || 'Schematic'}`);
       sc.set(s.id, `Schematics/${uniqueName(base, '.md', taken('Schematics'))}`);
+      if ((s.points || []).length && known.has(s.image)) {
+        pins.set(s.id, `images/${uniqueName(base, '.jpg', taken('images'))}`);
+      }
     });
   const img = new Map();
   images
@@ -151,7 +158,7 @@ function planPaths({ elements = [], tree, schematics = [], images = [] }) {
         `images/${uniqueName(safeName(i.title, 'Image'), `.${i.ext}`, taken('images'))}`
       );
     });
-  return { el, cl, cf, sc, img };
+  return { el, cl, cf, sc, img, pins };
 }
 
 // ── Links ─────────────────────────────────────────
@@ -359,6 +366,35 @@ const datedRow = (ctx, from, { other, own }) =>
     timeline.whenText(ctx.cal, own.when)
   )}`;
 
+// The front matter's own keys; a field labelled the same (in any case) is
+// written as "<label> (field)", so neither hides the other.
+const OWN_KEYS = [
+  'type',
+  'aliases',
+  'classes',
+  'residence',
+  'when',
+  'significance',
+  'lane',
+  'partOf',
+  'retired',
+  'tags',
+];
+
+// Each custom field as a property of its own, by its label, as it reads
+// (note apps show a flat property; a nested map shows as one lump).
+function fieldProperties(ctx, defs, values) {
+  const taken = new Set(OWN_KEYS.map((k) => k.toLowerCase()));
+  const out = {};
+  defs.forEach((def) => {
+    let key = taken.has(def.label.toLowerCase()) ? `${def.label} (field)` : def.label;
+    for (let n = 2; taken.has(key.toLowerCase()); n += 1) key = `${def.label} (field ${n})`;
+    taken.add(key.toLowerCase());
+    out[key] = fieldYaml(ctx, def, values[def.key]);
+  });
+  return out;
+}
+
 /** An element's page: its front matter, then as it reads. */
 function elementPage(el, ctx) {
   const from = ctx.paths.el.get(el.id);
@@ -372,7 +408,6 @@ function elementPage(el, ctx) {
     type: el.type,
     aliases: el.aliases || [],
     classes: (el.classes || []).map((id) => classPathOf(ctx, id)).filter(Boolean),
-    fields: Object.fromEntries(set.map((def) => [def.label, fieldYaml(ctx, def, values[def.key])])),
     ...(el.type === 'character' && el.residence
       ? { residence: elementName(ctx, el.residence) || '' }
       : {}),
@@ -385,6 +420,7 @@ function elementPage(el, ctx) {
         }
       : {}),
     ...(el.retired ? { retired: true } : {}),
+    ...fieldProperties(ctx, set, values),
   };
 
   const facts = [];
@@ -518,8 +554,13 @@ function classificationPage(id, ctx) {
   );
 }
 
-/** A schematic's page: whose it is, its picture, and its numbered points. */
-function schematicPage(s, ctx) {
+/**
+ * A schematic's page: whose it is, its picture, and its numbered points.
+ * `pinned` (when its picture with the pins drawn on is in the zip, at
+ * `paths.pins`) shows that, with a link to the plain picture; else the plain
+ * picture alone.
+ */
+function schematicPage(s, ctx, { pinned = false } = {}) {
   const from = ctx.paths.sc.get(s.id);
   const points = (s.points || []).map((pt, i) => {
     const name = pt.name ? `**${escapeText(pt.name)}**` : `**Point ${i + 1}**`;
@@ -536,7 +577,14 @@ function schematicPage(s, ctx) {
     [
       `# ${s.name || 'Schematic'}`,
       `*A schematic of ${elementRef(ctx, from, s.element)}*`,
-      s.image && ctx.paths.img.has(s.image) ? photosOf(ctx, from, [s.image], s.image) : '',
+      pinned && ctx.paths.pins.has(s.id) && ctx.paths.img.has(s.image)
+        ? [
+            `![${escapeText(s.name || 'Schematic')}, its points numbered](${relPath(from, ctx.paths.pins.get(s.id))})`,
+            `[The picture without its pins](${relPath(from, ctx.paths.img.get(s.image))})`,
+          ].join('\n\n')
+        : s.image && ctx.paths.img.has(s.image)
+          ? photosOf(ctx, from, [s.image], s.image)
+          : '',
       section('Points', points),
     ]
   );
