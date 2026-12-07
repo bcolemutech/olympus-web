@@ -382,23 +382,47 @@
     );
 
     node.appendChild(el('h3', 'pal-subheading', 'Races'));
-    f.raceScale = numberInput(s.raceScale, LIMITS.raceScale, 0.05);
+    f.raceBase = numberInput(s.raceBase, LIMITS.raceBase, 1);
     node.appendChild(
       field(
-        'pal-s-scale',
-        'Race scale',
-        f.raceScale,
-        'Scales the base race, which comes from the pair’s average rating: 1.0 plays 5:5 at 500 each and 3:3 at 300.'
+        'pal-s-base',
+        'Race',
+        f.raceBase,
+        'Games each of two even players must win. A rating gap gives the stronger player more and the weaker fewer.'
+      )
+    );
+    f.raceShort = numberInput(s.raceShort, LIMITS.raceShort, 1);
+    node.appendChild(
+      field(
+        'pal-s-short',
+        'Shorter race',
+        f.raceShort,
+        'The race instead, when both players are at or below the rating under it.'
+      )
+    );
+    f.raceShortAt = numberInput(s.raceShortAtOrBelow, LIMITS.raceShortAtOrBelow, 1);
+    node.appendChild(
+      field(
+        'pal-s-short-at',
+        'Shorter race at or below rating',
+        f.raceShortAt,
+        'Set the shorter race to the race to turn it off.'
       )
     );
     f.raceMin = numberInput(s.raceMin, LIMITS.raceMin, 1);
     node.appendChild(
-      field('pal-s-min', 'Shortest race', f.raceMin, 'Games the base race can shrink to.')
+      field('pal-s-min', 'Shortest race', f.raceMin, 'No player races to fewer games.')
     );
     f.raceMax = numberInput(s.raceMax, LIMITS.raceMax, 1);
     node.appendChild(
-      field('pal-s-max', 'Longest race', f.raceMax, 'Games the base race can grow to.')
+      field(
+        'pal-s-max',
+        'Longest race',
+        f.raceMax,
+        'No player races to more games, except by a tournament round’s bonus.'
+      )
     );
+    node.appendChild(racePreview(f));
     f.breakFormat = select(
       [
         ['alternate', 'Alternate breaks'],
@@ -495,7 +519,9 @@
         name: f.name.value.trim(),
         status: f.status.value,
         settings: {
-          raceScale: Number(f.raceScale.value),
+          raceBase: Number(f.raceBase.value),
+          raceShort: Number(f.raceShort.value),
+          raceShortAtOrBelow: Number(f.raceShortAt.value),
           raceMin: Number(f.raceMin.value),
           raceMax: Number(f.raceMax.value),
           breakFormat: f.breakFormat.value,
@@ -517,6 +543,91 @@
         }
       );
     };
+  }
+
+  // The live race preview (§13.3, P-204): §5.2's pairs under the race
+  // settings being typed, worked out by race.js, the same code the server
+  // locks a match's race with. It follows every change to the race settings,
+  // and says so when they are out of range or out of order.
+  function racePreview(f) {
+    var wrap = el('div', 'pal-race-preview');
+    wrap.id = 'pal-race-preview';
+    var inputs = [f.raceBase, f.raceShort, f.raceShortAt, f.raceMin, f.raceMax];
+
+    function settingsTyped() {
+      var settings = {
+        raceBase: Number(f.raceBase.value),
+        raceShort: Number(f.raceShort.value),
+        raceShortAtOrBelow: Number(f.raceShortAt.value),
+        raceMin: Number(f.raceMin.value),
+        raceMax: Number(f.raceMax.value),
+      };
+      // Every race setting is a whole number; an empty box is 0, below every range.
+      var within = function (value, limits) {
+        return isFinite(value) && value % 1 === 0 && value >= limits.min && value <= limits.max;
+      };
+      var ok =
+        Object.keys(settings).every(function (key) {
+          return within(settings[key], LIMITS[key]);
+        }) &&
+        settings.raceMin <= settings.raceShort &&
+        settings.raceShort <= settings.raceBase &&
+        settings.raceBase <= settings.raceMax;
+      return ok ? settings : null;
+    }
+
+    function cell(tag, text) {
+      return el(tag, '', text);
+    }
+
+    function draw() {
+      wrap.textContent = '';
+      var settings = settingsTyped();
+      if (!settings) {
+        wrap.appendChild(
+          el(
+            'p',
+            'pal-hint',
+            'The race preview shows once the race settings are in range, in order: the shortest race, then the shorter race, the race, and the longest.'
+          )
+        );
+        return;
+      }
+      var table = el('table', 'pal-table');
+      table.appendChild(el('caption', '', 'Races under these settings'));
+      var head = el('tr');
+      ['Ratings', 'Base', 'Race', 'Weaker player’s odds'].forEach(function (text) {
+        var th = cell('th', text);
+        th.scope = 'col';
+        head.appendChild(th);
+      });
+      var thead = el('thead');
+      thead.appendChild(head);
+      table.appendChild(thead);
+      var body = el('tbody');
+      Palaestra.race.PREVIEW_PAIRS.forEach(function (pair) {
+        var result = Palaestra.race.race(pair[0], pair[1], { settings: settings });
+        var row = el('tr');
+        row.appendChild(cell('td', pair[0] + ' vs ' + pair[1]));
+        row.appendChild(cell('td', String(result.base)));
+        row.appendChild(cell('td', Palaestra.race.label(result)));
+        var odds = cell('td', Palaestra.race.percent(result.oddsWeaker));
+        // A long-odds race is said in words, never by colour alone (§13.1).
+        if (result.warning) {
+          odds.appendChild(el('span', 'pal-warn', ' ⚠ under 35%'));
+        }
+        row.appendChild(odds);
+        body.appendChild(row);
+      });
+      table.appendChild(body);
+      wrap.appendChild(table);
+    }
+
+    inputs.forEach(function (i) {
+      i.addEventListener('input', draw);
+    });
+    draw();
+    return wrap;
   }
 
   function adminBox(uid, label, checked) {

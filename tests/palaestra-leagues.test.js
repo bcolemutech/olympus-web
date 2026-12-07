@@ -226,7 +226,7 @@ describe('palaestraCreateLeague', () => {
       functions.palaestraCreateLeague,
       {
         name: 'Fast',
-        settings: { raceScale: 0.8, raceMax: 7, breakFormat: 'winner', cycleLimit: 5 },
+        settings: { raceBase: 5, raceMax: 7, breakFormat: 'winner', cycleLimit: 5 },
         admins: ['lea', 'sam@example.com', 'lea'],
       },
       APP_ADMIN
@@ -234,7 +234,7 @@ describe('palaestraCreateLeague', () => {
     const doc = await get('palaestra_leagues', result.data.league.id);
     expect(doc.settings).toEqual({
       ...config.DEFAULT_LEAGUE_SETTINGS,
-      raceScale: 0.8,
+      raceBase: 5,
       raceMax: 7,
       breakFormat: 'winner',
       cycleLimit: 5,
@@ -284,10 +284,16 @@ describe('palaestraCreateLeague', () => {
 
 describe('settings, out of range', () => {
   const bad = [
-    ['raceScale', 0.1],
-    ['raceScale', 3.5],
-    ['raceScale', 'big'],
-    ['raceScale', NaN],
+    ['raceScale', 1], // replaced by raceBase in P-204
+    ['raceBase', 1],
+    ['raceBase', 4.5],
+    ['raceBase', 'big'],
+    ['raceBase', NaN],
+    ['raceShort', 1],
+    ['raceShort', 16],
+    ['raceShortAtOrBelow', 99],
+    ['raceShortAtOrBelow', 901],
+    ['raceShortAtOrBelow', 449.5],
     ['raceMin', 1],
     ['raceMin', 2.5],
     ['raceMin', 16],
@@ -336,15 +342,36 @@ describe('settings, out of range', () => {
       'invalid-argument',
       'The shortest race can’t be longer than the longest.'
     );
-    // raceMax is 9 already: a raceMin of 10 alone is the same mistake.
+    // raceMax is 6 already: a raceMin of 7 alone is the same mistake.
     await refused(
       call(
         functions.palaestraUpdateLeague,
-        { leagueId: 'tue', settings: { raceMin: 10 } },
+        { leagueId: 'tue', settings: { raceMin: 7 } },
         APP_ADMIN
       ),
       'invalid-argument'
     );
+  });
+
+  test('the races are in order: shortest, shorter race, race, longest', async () => {
+    await seed([['palaestra_leagues', 'tue', league()]]);
+    const update = (settings) =>
+      call(functions.palaestraUpdateLeague, { leagueId: 'tue', settings }, APP_ADMIN);
+    await refused(
+      update({ raceShort: 5 }),
+      'invalid-argument',
+      'The shorter race can’t be longer than the race.'
+    );
+    await refused(update({ raceBase: 7 }), 'invalid-argument');
+    await refused(update({ raceMin: 3, raceShort: 2 }), 'invalid-argument');
+    await update({ raceMin: 3, raceShort: 3, raceBase: 3, raceMax: 3 });
+    expect((await get('palaestra_leagues', 'tue')).settings).toMatchObject({
+      raceMin: 3,
+      raceShort: 3,
+      raceBase: 3,
+      raceMax: 3,
+    });
+    expect(await audits()).toHaveLength(1);
   });
 
   test('the ends of each range are allowed, and a cycle limit can be cleared', async () => {
@@ -354,7 +381,7 @@ describe('settings, out of range', () => {
       {
         leagueId: 'tue',
         settings: {
-          raceScale: 3,
+          raceShortAtOrBelow: 900,
           raceMin: 2,
           raceMax: 15,
           advanceThreshold: 0.5,
@@ -365,7 +392,7 @@ describe('settings, out of range', () => {
       APP_ADMIN
     );
     expect((await get('palaestra_leagues', 'tue')).settings).toMatchObject({
-      raceScale: 3,
+      raceShortAtOrBelow: 900,
       raceMax: 15,
       advanceThreshold: 0.5,
       overdueThreshold: 10,
@@ -373,11 +400,14 @@ describe('settings, out of range', () => {
     });
     await call(
       functions.palaestraUpdateLeague,
-      { leagueId: 'tue', settings: { cycleLimit: null, raceScale: 0.25, advanceThreshold: 1 } },
+      {
+        leagueId: 'tue',
+        settings: { cycleLimit: null, raceShortAtOrBelow: 100, advanceThreshold: 1 },
+      },
       APP_ADMIN
     );
     expect((await get('palaestra_leagues', 'tue')).settings).toMatchObject({
-      raceScale: 0.25,
+      raceShortAtOrBelow: 100,
       advanceThreshold: 1,
       cycleLimit: null,
     });
@@ -393,7 +423,7 @@ describe('palaestraUpdateLeague', () => {
         leagueId: 'tue',
         name: 'Tuesday nights',
         status: 'archived',
-        settings: { raceScale: 1.2, breakFormat: 'winner' },
+        settings: { raceBase: 5, breakFormat: 'winner' },
         admins: ['sam'],
       },
       APP_ADMIN
@@ -409,7 +439,7 @@ describe('palaestraUpdateLeague', () => {
     });
     expect(doc.settings).toEqual({
       ...config.DEFAULT_LEAGUE_SETTINGS,
-      raceScale: 1.2,
+      raceBase: 5,
       breakFormat: 'winner',
     });
     const [entry] = await audits();
@@ -423,7 +453,7 @@ describe('palaestraUpdateLeague', () => {
     });
   });
 
-  test('settings merge onto what the league has, and older leagues missing a setting get its default', async () => {
+  test('settings merge onto what the league has, older leagues missing a setting get its default, and one no longer used is dropped', async () => {
     await seed([
       [
         'palaestra_leagues',
@@ -438,7 +468,6 @@ describe('palaestraUpdateLeague', () => {
     );
     expect((await get('palaestra_leagues', 'old')).settings).toEqual({
       ...config.DEFAULT_LEAGUE_SETTINGS,
-      raceScale: 1.5,
       raceMin: 3,
       raceMax: 8,
       breakFormat: 'winner',
