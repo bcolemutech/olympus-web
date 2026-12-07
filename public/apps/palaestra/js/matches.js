@@ -228,7 +228,7 @@
     return tier ? tier.name : '';
   }
 
-  function showSetup() {
+  function showSetup(chosen) {
     var form = $('pal-match-setup');
     form.textContent = '';
     var mine = me();
@@ -382,6 +382,10 @@
       });
     }
     drawOpponents();
+    if (chosen) {
+      opponent.value = chosen;
+      if (opponent.value !== chosen) opponent.value = ''; // not one of the choices
+    }
     drawRace();
 
     form.onsubmit = function (event) {
@@ -746,7 +750,8 @@
   var wired = false;
   Palaestra.matches = {
     // The league page shows the tab: `sub` is '' (the list), 'new' or a match ID.
-    show: function (current, sub) {
+    // `opponent` is chosen in the setup when it came from Play next.
+    show: function (current, sub, opponent) {
       if (!wired) {
         wired = true;
         $('pal-match-new').addEventListener('click', function () {
@@ -764,7 +769,7 @@
       Palaestra.show($('pal-match-setup'), false);
       Palaestra.show($('pal-match-view'), false);
       if (!sub) return showList();
-      if (sub === 'new') return showSetup();
+      if (sub === 'new') return showSetup(opponent);
       return showMatch(sub);
     },
   };

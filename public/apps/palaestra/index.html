@@ -41,6 +41,12 @@
         <h2 class="pal-heading">Your leagues</h2>
         <ul class="pal-leagues" id="pal-leagues"></ul>
 
+        <!-- Who to play: the opponents played least, with the race (P-206) -->
+        <section class="hidden" id="pal-play-next" aria-labelledby="pal-play-next-title">
+          <h2 class="pal-heading" id="pal-play-next-title">Play next</h2>
+          <div id="pal-play-next-list"></div>
+        </section>
+
         <!-- An empty state that teaches (§13.1) -->
         <div class="pal-card pal-empty hidden" id="pal-leagues-empty">
           <p class="pal-empty-title">No leagues yet.</p>
@@ -145,10 +151,16 @@
         </div>
 
         <div role="tabpanel" id="pal-tab-standings" class="hidden">
-          <div class="pal-card pal-empty">
+          <!-- The league's table, ranked by the server (P-206) -->
+          <div class="pal-card pal-empty hidden" id="pal-standings-empty">
             <p class="pal-empty-title">No standings yet.</p>
-            <p>The table fills in as matches are played: wins, then points, then game win %.</p>
+            <p>The table fills in as players join and matches are played.</p>
           </div>
+          <p class="pal-hint hidden" id="pal-standings-hint">
+            No matches yet: the table fills in as they are played. A win is 2 points, a hill loss
+            (one game short of the race) 1.
+          </p>
+          <div id="pal-standings"></div>
         </div>
 
         <div role="tabpanel" id="pal-tab-matches" class="hidden">
@@ -172,17 +184,21 @@
         </div>
 
         <div role="tabpanel" id="pal-tab-players" class="hidden">
-          <p class="pal-hint hidden" id="pal-league-archived">
-            This league is archived. Make it active again in Settings to change its players.
-          </p>
-          <ul class="pal-players" id="pal-league-members"></ul>
-          <div class="pal-card pal-empty hidden" id="pal-league-members-empty"></div>
-          <form class="pal-card pal-form hidden" id="pal-league-picker" novalidate></form>
-          <div class="pal-bar">
-            <button type="button" class="pal-btn pal-btn-primary hidden" id="pal-league-add">
-              Add players
-            </button>
+          <div id="pal-members-view">
+            <p class="pal-hint hidden" id="pal-league-archived">
+              This league is archived. Make it active again in Settings to change its players.
+            </p>
+            <ul class="pal-players" id="pal-league-members"></ul>
+            <div class="pal-card pal-empty hidden" id="pal-league-members-empty"></div>
+            <form class="pal-card pal-form hidden" id="pal-league-picker" novalidate></form>
+            <div class="pal-bar">
+              <button type="button" class="pal-btn pal-btn-primary hidden" id="pal-league-add">
+                Add players
+              </button>
+            </div>
           </div>
+          <!-- A player's profile (P-206) -->
+          <section class="hidden" id="pal-profile"></section>
         </div>
 
         <div role="tabpanel" id="pal-tab-tournaments" class="hidden">
@@ -209,6 +225,8 @@
     <script src="/apps/palaestra/js/players.js"></script>
     <script src="/apps/palaestra/js/leagues.js"></script>
     <script src="/apps/palaestra/js/matches.js"></script>
+    <script src="/apps/palaestra/js/standings.js"></script>
+    <script src="/apps/palaestra/js/profile.js"></script>
     <script src="/apps/palaestra/js/league.js"></script>
     <script src="/apps/palaestra/js/app.js"></script>
 
