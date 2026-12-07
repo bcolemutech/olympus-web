@@ -152,6 +152,7 @@
         Muse.textSearch.init();
         Muse.calendarPage.init();
         Muse.timelinePage.init();
+        Muse.print.init();
         document.addEventListener('click', function (event) {
           // An element link in a text (muse:el/<id>) opens its page, and a
           // class link (muse:cl/<id>, M-201) the class's.

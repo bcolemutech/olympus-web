@@ -2517,3 +2517,19 @@ html.muse-sc-locked body {
 .muse-v-revert {
   margin-top: 1rem;
 }
+
+/* ── Printing (M-402): the sheet is only for paper (./print.css shows it) ── */
+.muse-print-sheet {
+  display: none;
+}
+
+.muse-p-print-groups {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.25rem 1.25rem;
+  margin-bottom: 0.25rem;
+}
+
+.muse-sc-print-row {
+  margin-bottom: 0.5rem;
+}
