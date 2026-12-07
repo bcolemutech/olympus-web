@@ -2394,3 +2394,126 @@ html.muse-sc-locked body {
 .muse-folded > .muse-heading {
   margin-bottom: 0;
 }
+
+/* ── Earlier versions (M-401): listed, compared with now, reverted ── */
+.muse-v-toggle {
+  margin-top: 0.75rem;
+}
+
+.muse-v-list {
+  margin-top: 0.5rem;
+}
+
+.muse-v-rows {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  border-top: 1px solid var(--muse-line);
+}
+
+.muse-v-item {
+  border-bottom: 1px solid var(--muse-line);
+}
+
+.muse-v-row {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 0.25rem 1rem;
+  width: 100%;
+  padding: 0.6rem 0.25rem;
+  background: none;
+  border: none;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.muse-v-row:hover,
+.muse-v-row[aria-expanded='true'] {
+  background: var(--muse-accent-soft);
+}
+
+.muse-v-name {
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.muse-v-meta {
+  color: var(--muse-muted);
+  font-size: 0.85rem;
+}
+
+.muse-v-detail {
+  padding: 0.25rem 0.25rem 0.9rem;
+}
+
+.muse-v-change {
+  margin-top: 0.75rem;
+}
+
+.muse-v-label {
+  margin: 0 0 0.25rem;
+  font-size: 0.85rem;
+  color: var(--muse-muted);
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+
+.muse-v-words,
+.muse-v-pair dd {
+  margin: 0;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  line-height: 1.5;
+}
+
+.muse-v-words ins {
+  background: rgba(129, 199, 132, 0.22);
+  color: #c8e6c9;
+  text-decoration: none;
+}
+
+.muse-v-words del {
+  background: rgba(239, 154, 154, 0.2);
+  color: var(--muse-danger);
+}
+
+.muse-v-words del + ins {
+  margin-left: 0.15em;
+}
+
+.muse-v-pair {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: 0.25rem 0.75rem;
+  margin: 0;
+}
+
+.muse-v-pair dt {
+  color: var(--muse-muted);
+  font-size: 0.85rem;
+}
+
+.muse-v-photos {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+}
+
+.muse-v-thumb {
+  width: 56px;
+  height: 56px;
+  object-fit: cover;
+  border-radius: 4px;
+  background: var(--muse-line);
+}
+
+.muse-v-gone {
+  outline: 1px dashed var(--muse-danger);
+}
+
+.muse-v-revert {
+  margin-top: 1rem;
+}

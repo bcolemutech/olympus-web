@@ -17,6 +17,7 @@ const FILES = [
   'links.js',
   'model.js',
   'versions.js',
+  'revert.js',
   'classes.js',
   'schematics.js',
   'calendar.js',

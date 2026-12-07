@@ -167,6 +167,14 @@ const CAL_ERA = z.object({
 const readOnly = { readOnlyHint: true, openWorldHint: false };
 const writes = { readOnlyHint: false, destructiveHint: false, openWorldHint: false };
 
+// The thing a version tool names: a schematic, a class, an element or, with
+// none, the project (the store's versionThing).
+function versionRef(args) {
+  if (args.schematicId) return { schematicId: args.schematicId, element: args.elementId };
+  if (args.classId) return { classId: args.classId };
+  return args.elementId || null;
+}
+
 // What an element's photo is called in the studio (as the page names it; M-104).
 const KIND_OF_TYPE = {
   character: 'portrait',
@@ -1232,6 +1240,64 @@ function museApp({ store, studio }) {
             args.name
           ),
         })),
+      },
+
+      {
+        name: 'list_versions',
+        title: 'List versions',
+        description:
+          'The versions kept of an element, a class (classId), a schematic (schematicId) or, ' +
+          'with none of them, the project, newest first: each one’s id, name, who kept it ' +
+          '(the page, or Claude before a change over the connector) and when. The last 50 of ' +
+          'each are kept. Open one with get_version; bring one back with revert.',
+        inputSchema: {
+          projectId,
+          elementId: elementId.optional(),
+          classId: CLASS.optional().describe('A class instead of an element.'),
+          schematicId: schematicId.optional().describe('A schematic instead of an element.'),
+        },
+        annotations: readOnly,
+        handler: run(async (ctx, args) =>
+          store.listVersions(ctx.uid, args.projectId, versionRef(args))
+        ),
+      },
+      {
+        name: 'get_version',
+        title: 'Open a version',
+        description:
+          'One version, compared with now: only the parts that changed since it was kept. ' +
+          'A text (a bio, a description, a summary, a schematic’s points) comes as `words`, ' +
+          'runs of same, del (in the version, not now) and add (now, not in the version), ' +
+          'long unchanged runs shortened; any other part as then and now. full: true adds the ' +
+          'whole copy as it was kept (`snapshot`).',
+        inputSchema: {
+          projectId,
+          versionId: z.string().regex(ID, 'a version id, from list_versions'),
+          full: z.boolean().optional().describe('Add the whole copy as it was kept.'),
+        },
+        annotations: readOnly,
+        handler: run(async (ctx, args) =>
+          store.getVersion(ctx.uid, args.projectId, args.versionId, { full: args.full })
+        ),
+      },
+      {
+        name: 'revert',
+        title: 'Revert to a version',
+        description:
+          'Bring an element, a class, a schematic or the project back to one of its versions ' +
+          '(from list_versions): the whole document as it was kept. What it is now is kept as a ' +
+          'version first, so a revert can itself be reverted. Relationships and schematics are ' +
+          'their own things and stay as they are, and an element stays retired or live as it is ' +
+          'now. What was deleted since (a class, a lane, an epoch, a photo, a linked element) is ' +
+          'left out, and `left` says what.',
+        inputSchema: {
+          projectId,
+          versionId: z.string().regex(ID, 'a version id, from list_versions'),
+        },
+        annotations: { ...writes, idempotentHint: false },
+        handler: run(async (ctx, args) =>
+          store.revertVersion(ctx.uid, args.projectId, args.versionId)
+        ),
       },
 
       // ── The image studio ──

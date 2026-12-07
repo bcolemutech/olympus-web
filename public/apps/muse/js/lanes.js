@@ -194,6 +194,9 @@
   }
 
   Muse.lanes = {
+    // Leaves the events and epochs in lanes that are gone in none; gives
+    // how many (a project reverted to a version, M-401).
+    clear: clearLanes,
     init: function () {
       Muse.$('muse-l-add').addEventListener('click', add);
       Muse.$('muse-l-new-name').addEventListener('keydown', function (event) {
