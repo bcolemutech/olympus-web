@@ -648,6 +648,7 @@ function createPlayerService({ db, auth, sendSetupEmail }) {
               played: (p.played || 0) + (t ? t.played || 0 : 0),
               lastMatchId: later.lastMatchId === undefined ? null : later.lastMatchId,
               lastPlayedAt: later.lastPlayedAt === undefined ? null : later.lastPlayedAt,
+              liveMatchId: p.liveMatchId || (t && t.liveMatchId) || null,
               overdue: Boolean(p.overdue || (t && t.overdue)),
             })
           );

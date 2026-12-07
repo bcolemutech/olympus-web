@@ -152,10 +152,23 @@
         </div>
 
         <div role="tabpanel" id="pal-tab-matches" class="hidden">
-          <div class="pal-card pal-empty">
-            <p class="pal-empty-title">No matches yet.</p>
-            <p>Pick an opponent from the players in the league to start one.</p>
+          <!-- The league's matches, newest first (P-205) -->
+          <div id="pal-matches-list-view">
+            <ul class="pal-matches" id="pal-matches-list"></ul>
+            <div class="pal-card pal-empty hidden" id="pal-matches-empty">
+              <p class="pal-empty-title">No matches yet.</p>
+              <p id="pal-matches-empty-text"></p>
+            </div>
+            <div class="pal-bar hidden" id="pal-match-new-bar">
+              <button type="button" class="pal-btn pal-btn-primary" id="pal-match-new">
+                New match
+              </button>
+            </div>
           </div>
+          <!-- Match setup: opponent, race, game, Start -->
+          <form class="pal-card pal-form hidden" id="pal-match-setup" novalidate></form>
+          <!-- One match: its race, its score, and what may be done with it -->
+          <section class="hidden" id="pal-match-view"></section>
         </div>
 
         <div role="tabpanel" id="pal-tab-players" class="hidden">
@@ -195,6 +208,7 @@
     <script src="/apps/palaestra/js/home.js"></script>
     <script src="/apps/palaestra/js/players.js"></script>
     <script src="/apps/palaestra/js/leagues.js"></script>
+    <script src="/apps/palaestra/js/matches.js"></script>
     <script src="/apps/palaestra/js/league.js"></script>
     <script src="/apps/palaestra/js/app.js"></script>
 

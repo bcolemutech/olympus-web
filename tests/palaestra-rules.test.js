@@ -33,6 +33,8 @@ const {
   collection,
   query,
   where,
+  orderBy,
+  limit,
 } = require('firebase/firestore');
 
 const PROJECT_ID =
@@ -88,6 +90,7 @@ beforeEach(async () => {
       await setDoc(doc(s, 'palaestra_matches', `m_${league}`), {
         leagueId: league,
         status: 'final',
+        startedAt: 1,
       });
       await setDoc(doc(s, 'palaestra_tournaments', `t_${league}`), {
         leagueId: league,
@@ -226,6 +229,18 @@ describe('a league and what hangs from it', () => {
       );
       await assertFails(getDocs(collection(db('bea'), name)));
     }
+    // The Matches tab's list: newest first, at most 100 (P-205).
+    const newest = (uid, league) =>
+      getDocs(
+        query(
+          collection(db(uid), 'palaestra_matches'),
+          where('leagueId', '==', league),
+          orderBy('startedAt', 'desc'),
+          limit(100)
+        )
+      );
+    expect((await assertSucceeds(newest('bea', 'tue'))).size).toBe(1);
+    await assertFails(newest('bea', 'thu'));
     await assertSucceeds(getDocs(collection(db('ann'), 'palaestra_leagues', 'tue', 'standings')));
     await assertFails(getDocs(collection(db('cat'), 'palaestra_leagues', 'tue', 'pairings')));
   });
