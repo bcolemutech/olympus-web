@@ -373,6 +373,36 @@ describe('the Settings page (QM1, QM3)', () => {
     );
   });
 
+  each(
+    'Export as Markdown waits for the zip, then downloads it (M-403)',
+    '#/p/p_all/settings',
+    async (page) => {
+      await page.waitForSelector('#muse-settings:not(.hidden) #muse-p-export-btn');
+      const download = page.waitForEvent('download');
+      await page.click('#muse-p-export-btn');
+      expect((await download).suggestedFilename()).toBe('Export.zip');
+      await page.waitForSelector('#muse-p-export-ready:not(.hidden)');
+      await expect(page.locator('#muse-p-export-link').innerText()).resolves.toBe('Export.zip');
+      await expect(page.locator('#muse-p-export-status').isVisible()).resolves.toBe(false);
+      await expect(page.locator('#muse-p-export-btn').isDisabled()).resolves.toBe(false);
+      const calls = await page.evaluate(() =>
+        window.__calls.filter((c) => c.name === 'museExport')
+      );
+      expect(calls).toEqual([{ name: 'museExport', data: { projectId: 'p_all' } }]);
+
+      // When it fails, it says why, and no link is shown.
+      await page.evaluate(() => {
+        window.__exportFails = true;
+      });
+      await page.click('#muse-p-export-btn');
+      await page.waitForSelector('#muse-p-export-error:not(.hidden)');
+      await expect(page.locator('#muse-p-export-error').innerText()).resolves.toBe(
+        'It couldn’t be exported: The export failed.'
+      );
+      await expect(page.locator('#muse-p-export-ready').isVisible()).resolves.toBe(false);
+    }
+  );
+
   each('a project that isn’t there says so', '#/p/nope/settings', async (page) => {
     await page.waitForSelector('#muse-missing:not(.hidden)');
   });

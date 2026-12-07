@@ -5,6 +5,7 @@ const { getAuth } = require('firebase-admin/auth');
 const { getFirestore, FieldValue } = require('firebase-admin/firestore');
 const { onCall, HttpsError } = require('firebase-functions/v2/https');
 const { onDocumentWritten } = require('firebase-functions/v2/firestore');
+const { onTaskDispatched } = require('firebase-functions/v2/tasks');
 const { runTurnPipeline, LoomTurnError } = require('./loom-turn');
 const loomCanon = require('./loom-canon');
 const frames = require('./loom-canon/frames');
@@ -161,6 +162,36 @@ exports.museSearch = onCall(async (request) => {
   }
 });
 
+// The Muse's Markdown export (M-403): a project zipped into Storage, at the
+// owner's own path, with a link that lasts an hour; the page's "Export as
+// Markdown" and the connector's `export` (functions/muse/exporter.js). The
+// zip is deleted an hour on by museExportExpire, a Cloud Tasks queue.
+const museExporter = () => require('./muse/exporter').productionExporter();
+
+exports.museExport = onCall({ memory: '1GiB', timeoutSeconds: 540 }, async (request) => {
+  if (!request.auth || !request.auth.uid) {
+    throw new HttpsError('unauthenticated', 'You must be signed in.');
+  }
+  const apps = (request.auth.token && request.auth.token.apps) || [];
+  if (!Array.isArray(apps) || !apps.includes('muse')) {
+    throw new HttpsError('permission-denied', 'You do not have access to the Muse.');
+  }
+  const { projectId } = request.data || {};
+  try {
+    return await museExporter().exportProject(request.auth.uid, projectId);
+  } catch (err) {
+    if (err && err.name === 'MuseError') throw new HttpsError(err.code, err.message);
+    throw err;
+  }
+});
+
+exports.museExportExpire = onTaskDispatched(
+  { retryConfig: { maxAttempts: 5, minBackoffSeconds: 60 } },
+  async (req) => {
+    await museExporter().expireExport(req.data && req.data.path);
+  }
+);
+
 // Start generating an image from the page's form (L-707): returns the job at
 // once; the page follows it in studio_jobs.
 exports.studioGenerate = onCall(async (request) => {
@@ -172,7 +203,6 @@ exports.studioGenerate = onCall(async (request) => {
 // MAX_RUNNING at once (T5). A job is run once: no retries by the queue, so it
 // is never charged twice. A job the model turns away as busy queues itself
 // again, after a wait (L-396; functions/studio/jobs.js).
-const { onTaskDispatched } = require('firebase-functions/v2/tasks');
 exports.studioRunJob = onTaskDispatched(
   {
     retryConfig: { maxAttempts: 1 },

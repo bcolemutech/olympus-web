@@ -130,6 +130,21 @@ function stub({ apps, docs }) {
   const functions = () => ({
     httpsCallable: (name) => (data) => {
       window.__calls.push({ name, data });
+      // The Markdown export (M-403): a link to the zip, or the server's refusal.
+      if (name === 'museExport') {
+        if (window.__exportFails) return Promise.reject(new Error('The export failed.'));
+        return Promise.resolve({
+          data: {
+            // An empty zip, so the browser downloads it.
+            link: 'data:application/zip;base64,UEsFBgAAAAAAAAAAAAAAAAAAAAAAAA==',
+            name: 'Export.zip',
+            expiresAt: '2026-12-07T13:00:00.000Z',
+            files: 12,
+            bytes: 3456,
+            images: 1,
+          },
+        });
+      }
       // The full-text search (M-106): what the server would find for "bells".
       if (name === 'museSearch') {
         if (data.query === 'fail') return Promise.reject(new Error('The server is away.'));

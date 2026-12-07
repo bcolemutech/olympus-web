@@ -500,4 +500,5 @@ module.exports = {
   LINK_CACHE,
   versionPath,
   currentPath,
+  linkBase,
 };
