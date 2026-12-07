@@ -452,6 +452,7 @@ function createLeagueService({ db, auth }) {
             played: 0,
             waived: 0,
             lastMatchId: null,
+            liveMatchId: null,
             lastPlayedAt: null,
             overdue: false,
           });

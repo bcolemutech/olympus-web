@@ -1,6 +1,6 @@
 # The Palaestra — Design Document v0.1
 
-**Status:** P-100 Foundations shipped (P-101, P-102); P-200 in progress (P-201 players and invites, P-202 leagues and pairings, P-203 the rating engine, P-204 races built; P-205 next). Gap sheet answered 2026-12-02 and open questions 2026-12-03 (§0). Epics P-100 to P-500 filed 2026-12-03 (#951–#955); stories for P-100 and P-200 filed (§16), the rest filed when next.
+**Status:** P-100 Foundations shipped (P-101, P-102); P-200 in progress (P-201 players and invites, P-202 leagues and pairings, P-203 the rating engine, P-204 races, P-205 matches built; P-206 next). Gap sheet answered 2026-12-02 and open questions 2026-12-03 (§0). Epics P-100 to P-500 filed 2026-12-03 (#951–#955); stories for P-100 and P-200 filed (§16), the rest filed when next.
 **Project:** Olympus (`olympus-dfa00`)
 **Phase:** The Palaestra, its own app and phase, prefix **P-**, label `palaestra`, milestone #28 The Palaestra.
 **App:** `public/apps/palaestra/`, opened by a `palaestra` claim. **MCP connector:** `/mcp/palaestra`.
@@ -243,6 +243,8 @@ The game type is per match. Ratings are shared across game types.
 
 `setup → live → final`, plus `void` (admin) and `forfeit` (explicit or admin sweep).
 
+**Built (P-205):** `functions/palaestra/matches.js` with four callables (§11). `palaestraStartMatch` starts a match `live` straight away (no `setup` until the lag comes in P-300), for two players in an active league with a pairing, its race locked by `race.js` from their `displayRating` under the league's settings; the pairing holds it as `liveMatchId`, so it has at most one live match. `palaestraRecordResult` makes it `final` with a score that fits the race (the winner at their target, the loser under theirs, nobody past theirs), and the pairing counts it (`played`, `lastMatchId`, `lastPlayedAt`). `palaestraEditMatch` changes a final score, checked again; `palaestraVoidMatch` voids a live or final match, with an optional reason (at most 200 characters): a final one gives the pairing its count back and points `lastMatchId` at its latest other final match. Start and record are for a user linked to one of the two players, a league admin or an app admin (D6); edit and void for the admins only, so a player who starts the wrong match asks an admin to void it. Each is audited (`match.start`, `match.result`, `match.edit`, `match.void`); the ratings follow through `palaestraOnMatchWrite` (P-203). A match doesn't keep its pairing's id, which a merge would leave stale: the pairing is found from the two players. On the page, the Matches tab lists the league's matches newest first; **New match** is the setup (opponent, the race and its odds worked out on the page by `race.js`, with the warning, the game, Start); a match shows its race as `Bob Marsh 6 : 2 Ann Lee` (names, the tiers beside them) with pips; the quick result's two steppers are held to the race, and Finish asks first (§13.1).
+
 ---
 
 ## 7. Leagues: the rolling round-robin
@@ -337,7 +339,7 @@ palaestra_leagues/{leagueId}
   currentCycle, createdAt
   /standings/{playerId}  points, mw, ml, gw, gl, hillLosses, forfeitsFor,
                          forfeitsAgainst, behind, name, tier, displayRating
-  /pairings/{aId_bId}    a, b, played, waived, lastMatchId, lastPlayedAt, overdue
+  /pairings/{aId_bId}    a, b, played, waived, lastMatchId, liveMatchId, lastPlayedAt, overdue
 
 palaestra_matches/{matchId}
   leagueId, tournamentId|null, round|null, playerIds[2],
@@ -347,7 +349,8 @@ palaestra_matches/{matchId}
   score{ [pid]: games }, winnerId,
   games[]?{ winnerId, breakerId, flags[] },
   forfeit?{ byIds[], kind(explicit|sweep) },
-  recordedBy, startedAt, finalAt, editedBy?, editedAt?
+  startedBy, startedAt, recordedBy, finalAt, editedBy?, editedAt?,
+  voidedBy?, voidedAt?, voidReason?
 
 palaestra_tournaments/{tid}
   leagueId, name, format(single|double), status(setup|live|done),

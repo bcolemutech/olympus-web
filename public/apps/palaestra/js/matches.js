@@ -1,0 +1,764 @@
+(function () {
+  'use strict';
+
+  // A league's matches (planning/the-palaestra-design.md §6.2, §6.3, §13.1,
+  // §13.2; P-205 / #962): the Matches tab lists them, newest first; New match
+  // sets one up (opponent, the race with its odds, the game) and starts it;
+  // a match shows its race as `Bob Marsh 5 : 3 Ann Lee` with pips toward each
+  // target, and takes its final score with two steppers held to the race.
+  // Admins edit a final score and void a match from it. Every change is a
+  // callable's (§9): the page reads, and says in words what came back.
+  //
+  // Addresses: `#league/<id>/matches` the list, `.../matches/new` the setup,
+  // `.../matches/<matchId>` one match.
+
+  var Palaestra = window.Palaestra;
+  var state = Palaestra.state;
+  var config = Palaestra.config;
+  var races = Palaestra.race;
+  var $ = Palaestra.$;
+  var el = Palaestra.el;
+  var call = Palaestra.call;
+
+  var LIST_LIMIT = 100;
+  var GAMES = [8, 9, 10];
+  var STATUS = {
+    live: 'Live',
+    final: 'Final',
+    void: 'Void',
+    setup: 'Setting up',
+    forfeit: 'Forfeit',
+  };
+
+  var league = null; // the league page's: { id, data, members, admin }
+  var names = {}; // player id → { name, displayRating }, members first
+  var notice = ''; // said once on the next screen drawn
+
+  function button(text, className) {
+    var node = el('button', 'pal-btn ' + (className || ''), text);
+    node.type = 'button';
+    return node;
+  }
+
+  function go(sub) {
+    window.location.hash = '#league/' + league.id + '/matches' + (sub ? '/' + sub : '');
+  }
+
+  // The member the user plays as, if any.
+  function me() {
+    for (var i = 0; i < league.members.length; i++) {
+      if (league.members[i].uid && league.members[i].uid === state.uid) return league.members[i];
+    }
+    return null;
+  }
+
+  // Whether the user may start or record a match between these players (D6).
+  function mayPlay(playerIds) {
+    if (league.admin) return true;
+    var mine = me();
+    return !!mine && playerIds.indexOf(mine.id) !== -1;
+  }
+
+  function nameOf(id) {
+    return names[id] ? names[id].name : 'A former player';
+  }
+
+  // Names for players no longer in the league, read once.
+  function learnNames(ids) {
+    var missing = ids.filter(function (id) {
+      return !names[id];
+    });
+    return Promise.all(
+      missing.map(function (id) {
+        return state.db
+          .collection(Palaestra.COLLECTIONS.players)
+          .doc(id)
+          .get()
+          .then(function (doc) {
+            if (doc.exists) names[id] = doc.data();
+          })
+          .catch(function () {});
+      })
+    );
+  }
+
+  function when(stamp) {
+    var ms = stamp && stamp.toMillis ? stamp.toMillis() : typeof stamp === 'number' ? stamp : null;
+    if (!ms) return '';
+    return new Date(ms).toLocaleDateString(undefined, {
+      month: 'short',
+      day: 'numeric',
+      year: 'numeric',
+    });
+  }
+
+  // `Bob Marsh 5 : 3 Ann Lee`, the stronger player first (§13.1).
+  function raceLine(match) {
+    var ids = strongFirst(match);
+    return (
+      nameOf(ids[0]) + ' ' + match.race[ids[0]] + ' : ' + match.race[ids[1]] + ' ' + nameOf(ids[1])
+    );
+  }
+
+  // The two players, the one with the longer race first (A's first if equal).
+  function strongFirst(match) {
+    var a = match.playerIds[0];
+    var b = match.playerIds[1];
+    return match.race[b] > match.race[a] ? [b, a] : [a, b];
+  }
+
+  function weakerOf(match) {
+    var a = match.playerIds[0];
+    var b = match.playerIds[1];
+    var ra = match.race.ratings ? match.race.ratings[a] : null;
+    var rb = match.race.ratings ? match.race.ratings[b] : null;
+    if (ra === rb) return null;
+    return ra < rb ? a : b;
+  }
+
+  // ── A score, held to the race (§6.2) ────────────
+  // What is wrong with a score, in words, or '' when it is a final score.
+  function scoreProblem(match, score) {
+    var a = match.playerIds[0];
+    var b = match.playerIds[1];
+    var atA = score[a] === match.race[a];
+    var atB = score[b] === match.race[b];
+    if (!atA && !atB) {
+      return (
+        'Nobody has won yet: ' +
+        nameOf(a) +
+        ' needs ' +
+        match.race[a] +
+        ' and ' +
+        nameOf(b) +
+        ' ' +
+        match.race[b] +
+        '.'
+      );
+    }
+    if (atA && atB) {
+      return 'Only one player can reach their target: the match ends when the first does.';
+    }
+    return '';
+  }
+
+  // ── The list ────────────────────────────────────
+  function matchCard(id, match) {
+    var item = el('li', 'pal-card pal-match');
+    item.dataset.id = id;
+    var link = el('a', 'pal-match-link');
+    link.href = '#league/' + league.id + '/matches/' + id;
+    link.appendChild(el('span', 'pal-match-title', raceLine(match)));
+    item.appendChild(link);
+    var tags = el('p', 'pal-league-tags');
+    tags.appendChild(el('span', 'pal-tag', STATUS[match.status] || match.status));
+    tags.appendChild(el('span', 'pal-tag', match.gameType + '-ball'));
+    if (match.status === 'final' || (match.status === 'void' && match.winnerId)) {
+      var w = match.winnerId;
+      var l = match.playerIds[0] === w ? match.playerIds[1] : match.playerIds[0];
+      tags.appendChild(
+        el('span', 'pal-tag', nameOf(w) + ' won ' + match.score[w] + '–' + match.score[l])
+      );
+    }
+    var date = when(match.finalAt || match.startedAt);
+    if (date) tags.appendChild(el('span', 'pal-tag', date));
+    item.appendChild(tags);
+    return item;
+  }
+
+  function showList() {
+    var list = $('pal-matches-list');
+    var canStart = league.data.status !== 'archived' && (league.admin || !!me());
+    Palaestra.show($('pal-match-new-bar'), canStart);
+    $('pal-matches-empty-text').textContent = canStart
+      ? 'Start one with New match: pick an opponent, see the race, and play.'
+      : 'The league’s matches show here as they are played.';
+    return state.db
+      .collection(Palaestra.COLLECTIONS.matches)
+      .where('leagueId', '==', league.id)
+      .orderBy('startedAt', 'desc')
+      .limit(LIST_LIMIT)
+      .get()
+      .then(function (snapshot) {
+        var rows = [];
+        snapshot.forEach(function (doc) {
+          rows.push({ id: doc.id, match: doc.data() });
+        });
+        var ids = [];
+        rows.forEach(function (r) {
+          ids = ids.concat(r.match.playerIds || []);
+        });
+        return learnNames(ids).then(function () {
+          list.textContent = '';
+          rows.forEach(function (r) {
+            list.appendChild(matchCard(r.id, r.match));
+          });
+          Palaestra.show($('pal-matches-empty'), rows.length === 0);
+        });
+      })
+      .catch(function (err) {
+        Palaestra.say(
+          $('pal-league-error'),
+          'The matches couldn’t be loaded: ' + (err.message || err)
+        );
+      });
+  }
+
+  // ── Setting up a match ──────────────────────────
+  function select(id, options, value, placeholder) {
+    var node = el('select', 'pal-input');
+    if (placeholder) {
+      var none = el('option', '', placeholder);
+      none.value = '';
+      node.appendChild(none);
+    }
+    options.forEach(function (p) {
+      var option = el('option', '', p.name);
+      option.value = p.id;
+      node.appendChild(option);
+    });
+    node.value = value || '';
+    if (node.value !== (value || '')) node.value = ''; // gone from the choices
+    return node;
+  }
+
+  function tierText(rating) {
+    var tier = config.tierFor(rating);
+    return tier ? tier.name : '';
+  }
+
+  function showSetup() {
+    var form = $('pal-match-setup');
+    form.textContent = '';
+    var mine = me();
+    if (league.data.status === 'archived' || !(league.admin || mine)) {
+      go('');
+      return;
+    }
+    form.appendChild(el('h2', 'pal-form-title', 'New match'));
+
+    var playerSelect = null;
+    var playerId = mine ? mine.id : '';
+    if (league.admin) {
+      playerSelect = select('pal-setup-player', league.members, playerId, 'Choose a player');
+      form.appendChild(Palaestra.field('pal-setup-player', 'Player', playerSelect));
+    } else {
+      form.appendChild(el('p', 'pal-setup-you', 'You play as ' + mine.name + '.'));
+    }
+    var opponentWrap = el('div');
+    form.appendChild(opponentWrap);
+    var opponent = null;
+
+    var preview = el('div', 'pal-card pal-race-card');
+    preview.id = 'pal-setup-race';
+    form.appendChild(preview);
+
+    var games = el('fieldset', 'pal-checks pal-games');
+    games.appendChild(el('legend', 'pal-label', 'Game'));
+    GAMES.forEach(function (n) {
+      var wrap = el('label', 'pal-check');
+      var radio = el('input');
+      radio.type = 'radio';
+      radio.name = 'pal-setup-game';
+      radio.value = String(n);
+      radio.checked = n === 8;
+      wrap.appendChild(radio);
+      wrap.appendChild(el('span', '', n + '-ball'));
+      games.appendChild(wrap);
+    });
+    form.appendChild(games);
+
+    var error = el('p', 'pal-error hidden');
+    error.id = 'pal-setup-error';
+    error.setAttribute('role', 'alert');
+    form.appendChild(error);
+    var actions = el('div', 'pal-actions');
+    var startButton = el('button', 'pal-btn pal-btn-primary', 'Start match');
+    startButton.type = 'submit';
+    var cancel = button('Cancel');
+    cancel.addEventListener('click', function () {
+      go('');
+    });
+    actions.appendChild(startButton);
+    actions.appendChild(cancel);
+    form.appendChild(actions);
+
+    function current() {
+      return playerSelect ? playerSelect.value : playerId;
+    }
+
+    function drawOpponents() {
+      var keep = opponent ? opponent.value : '';
+      var p = current();
+      var others = league.members.filter(function (m) {
+        return m.id !== p;
+      });
+      opponentWrap.textContent = '';
+      opponent = select('pal-setup-opponent', others, keep, 'Choose an opponent');
+      opponent.addEventListener('change', drawRace);
+      opponentWrap.appendChild(Palaestra.field('pal-setup-opponent', 'Opponent', opponent));
+    }
+
+    // The race they would play, from their ratings now (race.js, as the
+    // server will lock it when they start).
+    function drawRace() {
+      preview.textContent = '';
+      var a = current();
+      var b = opponent.value;
+      startButton.disabled = !(a && b);
+      if (!(a && b)) {
+        preview.appendChild(
+          el('p', 'pal-hint', 'Choose both players to see the race: the games each must win.')
+        );
+        return;
+      }
+      var pa = names[a];
+      var pb = names[b];
+      var result = races.race(pa.displayRating, pb.displayRating, {
+        settings: league.data.settings,
+      });
+      var strong = result.weaker === 0 ? 1 : 0;
+      var ids = [a, b];
+      var weak = 1 - strong;
+      var line = el(
+        'p',
+        'pal-race-line',
+        nameOf(ids[strong]) +
+          ' ' +
+          result.targets[strong] +
+          ' : ' +
+          result.targets[weak] +
+          ' ' +
+          nameOf(ids[weak])
+      );
+      preview.appendChild(line);
+      preview.appendChild(
+        el(
+          'p',
+          'pal-hint',
+          nameOf(a) +
+            ' (' +
+            tierText(pa.displayRating) +
+            ', ' +
+            Math.round(pa.displayRating) +
+            ') races to ' +
+            result.targets[0] +
+            '; ' +
+            nameOf(b) +
+            ' (' +
+            tierText(pb.displayRating) +
+            ', ' +
+            Math.round(pb.displayRating) +
+            ') to ' +
+            result.targets[1] +
+            '.'
+        )
+      );
+      preview.appendChild(
+        el(
+          'p',
+          'pal-race-odds',
+          result.weaker === null
+            ? 'Even odds.'
+            : nameOf(ids[weak]) + '’s chance: ' + races.percent(result.oddsWeaker) + '.'
+        )
+      );
+      if (result.warning) {
+        preview.appendChild(
+          el(
+            'p',
+            'pal-warn',
+            '⚠ Under 35% even at the longest race: the gap is wider than a race this long can even out.'
+          )
+        );
+      }
+    }
+
+    if (playerSelect) {
+      playerSelect.addEventListener('change', function () {
+        drawOpponents();
+        drawRace();
+      });
+    }
+    drawOpponents();
+    drawRace();
+
+    form.onsubmit = function (event) {
+      event.preventDefault();
+      var a = current();
+      var b = opponent.value;
+      if (!(a && b)) return;
+      var game = Number(form.querySelector('input[name="pal-setup-game"]:checked').value);
+      Palaestra.say(error, '');
+      startButton.disabled = cancel.disabled = true;
+      call('palaestraStartMatch', { leagueId: league.id, playerIds: [a, b], gameType: game }).then(
+        function (result) {
+          var reply = result.data || {};
+          notice = reply.message || 'Started.';
+          go(reply.data && reply.data.match ? reply.data.match.id : '');
+        },
+        function (err) {
+          startButton.disabled = cancel.disabled = false;
+          Palaestra.say(error, err.message || 'That didn’t work.');
+        }
+      );
+    };
+    form.onkeydown = function (event) {
+      if (event.key === 'Escape') go('');
+    };
+    Palaestra.show(form, true);
+    (playerSelect && !playerSelect.value ? playerSelect : opponent).focus();
+  }
+
+  // ── One match ───────────────────────────────────
+  // A player's side: name, tier, target, pips toward it (§13.1), and either
+  // their games or a stepper for them.
+  function side(match, id, score, stepper) {
+    var row = el('div', 'pal-side');
+    row.dataset.player = id;
+    var head = el('div', 'pal-side-head');
+    head.appendChild(el('span', 'pal-side-name', nameOf(id)));
+    var rating = match.race.ratings ? match.race.ratings[id] : null;
+    head.appendChild(
+      el(
+        'span',
+        'pal-side-race',
+        (rating !== null && rating !== undefined ? tierText(rating) + ' · ' : '') +
+          'races to ' +
+          match.race[id]
+      )
+    );
+    row.appendChild(head);
+    var pips = el('div', 'pal-pips');
+    pips.setAttribute('role', 'img');
+    pips.setAttribute('aria-label', nameOf(id) + ': ' + score + ' of ' + match.race[id] + ' games');
+    for (var i = 0; i < match.race[id]; i++) {
+      pips.appendChild(el('span', 'pal-pip' + (i < score ? ' pal-pip-won' : '')));
+    }
+    row.appendChild(pips);
+    if (stepper) {
+      row.appendChild(stepper);
+    } else {
+      row.appendChild(el('span', 'pal-side-score', String(score)));
+    }
+    return row;
+  }
+
+  // Two steppers for a final score (§13.2's quick result), each held to its
+  // player's target; `done(score)` runs with a score that fits the race.
+  function scorer(match, start, label, done, onCancel) {
+    var wrap = el('div', 'pal-scorer');
+    var score = {};
+    match.playerIds.forEach(function (id) {
+      score[id] = start ? start[id] || 0 : 0;
+    });
+    var sides = el('div', 'pal-sides');
+    wrap.appendChild(sides);
+    var problem = el('p', 'pal-hint pal-score-problem');
+    problem.id = 'pal-score-problem';
+    problem.setAttribute('role', 'status');
+    wrap.appendChild(problem);
+    var actions = el('div', 'pal-actions');
+    var submit = button(label, 'pal-btn-primary');
+    submit.dataset.action = 'submit-score';
+    actions.appendChild(submit);
+    if (onCancel) {
+      var cancel = button('Cancel');
+      cancel.addEventListener('click', onCancel);
+      actions.appendChild(cancel);
+    }
+    wrap.appendChild(actions);
+
+    function draw() {
+      sides.textContent = '';
+      strongFirst(match).forEach(function (id) {
+        var box = el('div', 'pal-stepper');
+        var minus = button('−', 'pal-step');
+        minus.setAttribute('aria-label', 'One fewer game for ' + nameOf(id));
+        minus.dataset.step = 'down';
+        minus.disabled = score[id] <= 0;
+        var value = el('output', 'pal-step-value', String(score[id]));
+        value.setAttribute('aria-label', nameOf(id) + '’s games');
+        var plus = button('+', 'pal-step');
+        plus.setAttribute('aria-label', 'One more game for ' + nameOf(id));
+        plus.dataset.step = 'up';
+        plus.disabled = score[id] >= match.race[id];
+        minus.addEventListener('click', function () {
+          score[id] = Math.max(0, score[id] - 1);
+          draw();
+          sides.querySelector('[data-player="' + id + '"] [data-step="down"]').focus();
+        });
+        plus.addEventListener('click', function () {
+          score[id] = Math.min(match.race[id], score[id] + 1);
+          draw();
+          sides.querySelector('[data-player="' + id + '"] [data-step="up"]').focus();
+        });
+        box.appendChild(minus);
+        box.appendChild(value);
+        box.appendChild(plus);
+        sides.appendChild(side(match, id, score[id], box));
+      });
+      var why = scoreProblem(match, score);
+      problem.textContent = why;
+      Palaestra.show(problem, !!why);
+      submit.setAttribute('aria-disabled', why ? 'true' : 'false');
+    }
+    submit.addEventListener('click', function () {
+      // The page refuses a score that doesn't fit the race, and says why.
+      var why = scoreProblem(match, score);
+      if (why) {
+        problem.textContent = why;
+        Palaestra.show(problem, true);
+        return;
+      }
+      var pending = done(Object.assign({}, score));
+      if (pending && pending.then) {
+        submit.disabled = true;
+        pending.catch(function () {
+          submit.disabled = false;
+        });
+      }
+    });
+    draw();
+    return wrap;
+  }
+
+  // Asks before something that can't be undone with a click (§13.1).
+  // `danger` paints the yes button as a warning (voiding); recording isn't one.
+  function confirm(container, text, yesText, onYes, extra, danger) {
+    if (container.querySelector('.pal-confirm')) return;
+    var ask = el('div', 'pal-confirm');
+    ask.setAttribute('role', 'group');
+    ask.appendChild(el('p', 'pal-hint', text));
+    if (extra) ask.appendChild(extra);
+    var buttons = el('div', 'pal-actions');
+    var yes = button(yesText, danger ? 'pal-btn-danger' : 'pal-btn-primary');
+    yes.dataset.action = 'confirm';
+    var no = button(danger ? 'Keep it' : 'Not yet');
+    no.addEventListener('click', function () {
+      ask.remove();
+    });
+    yes.addEventListener('click', function () {
+      yes.disabled = no.disabled = true;
+      onYes().catch(function () {
+        yes.disabled = no.disabled = false;
+      });
+    });
+    buttons.appendChild(yes);
+    buttons.appendChild(no);
+    ask.appendChild(buttons);
+    container.appendChild(ask);
+    yes.focus();
+  }
+
+  function showMatch(id) {
+    var view = $('pal-match-view');
+    view.textContent = '';
+    Palaestra.show(view, true);
+    return state.db
+      .collection(Palaestra.COLLECTIONS.matches)
+      .doc(id)
+      .get()
+      .then(function (doc) {
+        if (!doc.exists) throw new Error('There is no such match.');
+        var match = doc.data();
+        return learnNames(match.playerIds).then(function () {
+          drawMatch(id, match);
+        });
+      })
+      .catch(function (err) {
+        view.textContent = '';
+        view.appendChild(backButton());
+        var e = el('p', 'pal-error', 'The match couldn’t be loaded: ' + (err.message || err));
+        e.setAttribute('role', 'alert');
+        view.appendChild(e);
+      });
+  }
+
+  function backButton() {
+    var back = el('button', 'pal-back', '← Matches');
+    back.type = 'button';
+    back.addEventListener('click', function () {
+      go('');
+    });
+    return back;
+  }
+
+  function drawMatch(id, match) {
+    var view = $('pal-match-view');
+    view.textContent = '';
+    view.appendChild(backButton());
+    var card = el('div', 'pal-card pal-match-card');
+    card.id = 'pal-match-card';
+    card.appendChild(el('h2', 'pal-race-line', raceLine(match)));
+    var tags = el('p', 'pal-league-tags');
+    tags.appendChild(el('span', 'pal-tag', STATUS[match.status] || match.status));
+    tags.appendChild(el('span', 'pal-tag', match.gameType + '-ball'));
+    var date = when(match.finalAt || match.startedAt);
+    if (date) tags.appendChild(el('span', 'pal-tag', date));
+    card.appendChild(tags);
+
+    var weak = weakerOf(match);
+    card.appendChild(
+      el(
+        'p',
+        'pal-hint',
+        (weak === null
+          ? 'Even odds'
+          : nameOf(weak) + '’s chance ' + races.percent(match.race.oddsWeaker)) +
+          ', locked when the match started.'
+      )
+    );
+
+    var status = el('p', 'pal-status hidden');
+    status.id = 'pal-match-status';
+    status.setAttribute('role', 'status');
+    var error = el('p', 'pal-error hidden');
+    error.id = 'pal-match-error';
+    error.setAttribute('role', 'alert');
+
+    var body = el('div', 'pal-match-body');
+    card.appendChild(body);
+    view.appendChild(card);
+    view.appendChild(status);
+    view.appendChild(error);
+    if (notice) {
+      Palaestra.say(status, notice);
+      notice = '';
+    }
+
+    function fail(err) {
+      Palaestra.say(error, err.message || 'That didn’t work.');
+      throw err;
+    }
+    function after(result) {
+      notice = (result.data && result.data.message) || 'Done.';
+      return showMatch(id);
+    }
+
+    function drawScore() {
+      body.textContent = '';
+      var sides = el('div', 'pal-sides');
+      strongFirst(match).forEach(function (pid) {
+        sides.appendChild(side(match, pid, (match.score || {})[pid] || 0, null));
+      });
+      body.appendChild(sides);
+      if (match.status === 'final' && match.winnerId) {
+        body.appendChild(el('p', 'pal-result', nameOf(match.winnerId) + ' won.'));
+      }
+      if (match.status === 'void') {
+        body.appendChild(
+          el('p', 'pal-hint', 'Voided' + (match.voidReason ? ': ' + match.voidReason : '.'))
+        );
+      }
+    }
+
+    function drawActions() {
+      var actions = el('div', 'pal-actions');
+      if (match.status === 'final' && league.admin) {
+        var editButton = button('Edit score');
+        editButton.dataset.action = 'edit';
+        editButton.addEventListener('click', function () {
+          Palaestra.say(error, '');
+          body.textContent = '';
+          body.appendChild(
+            scorer(
+              match,
+              match.score,
+              'Save score',
+              function (score) {
+                return call('palaestraEditMatch', { matchId: id, score: score }).then(after, fail);
+              },
+              function () {
+                drawScore();
+                drawActions();
+              }
+            )
+          );
+        });
+        actions.appendChild(editButton);
+      }
+      if ((match.status === 'final' || match.status === 'live') && league.admin) {
+        var voidButton = button('Void match');
+        voidButton.dataset.action = 'void';
+        voidButton.addEventListener('click', function () {
+          var reason = Palaestra.input('text', '', { maxlength: 200, autocomplete: 'off' });
+          confirm(
+            card,
+            match.status === 'final'
+              ? 'Void this match? It stops counting for the ratings and the pairing, and the ratings are refitted.'
+              : 'Void this match? Nothing has counted yet, and the pairing can be played again.',
+            'Void match',
+            function () {
+              var data = { matchId: id };
+              if (reason.value.trim()) data.reason = reason.value.trim();
+              return call('palaestraVoidMatch', data).then(after, fail);
+            },
+            Palaestra.field('pal-void-reason', 'Reason (optional)', reason),
+            true
+          );
+        });
+        actions.appendChild(voidButton);
+      }
+      if (actions.children.length) body.appendChild(actions);
+    }
+
+    if (match.status === 'live' && mayPlay(match.playerIds)) {
+      body.appendChild(
+        scorer(match, null, 'Finish match', function (score) {
+          var ids = strongFirst(match);
+          confirm(
+            card,
+            'Record ' +
+              nameOf(ids[0]) +
+              ' ' +
+              score[ids[0]] +
+              '–' +
+              score[ids[1]] +
+              ' ' +
+              nameOf(ids[1]) +
+              ' as the final score? After this only an admin can change it.',
+            'Record result',
+            function () {
+              return call('palaestraRecordResult', { matchId: id, score: score }).then(after, fail);
+            }
+          );
+        })
+      );
+      drawActions();
+    } else {
+      drawScore();
+      if (match.status === 'live') {
+        body.appendChild(el('p', 'pal-hint', 'Being played. Its players record the result.'));
+      }
+      drawActions();
+    }
+  }
+
+  // ── The tab ─────────────────────────────────────
+  var wired = false;
+  Palaestra.matches = {
+    // The league page shows the tab: `sub` is '' (the list), 'new' or a match ID.
+    show: function (current, sub) {
+      if (!wired) {
+        wired = true;
+        $('pal-match-new').addEventListener('click', function () {
+          go('new');
+        });
+      }
+      if (!league || league.id !== current.id || league.members !== current.members) {
+        names = {};
+        current.members.forEach(function (m) {
+          names[m.id] = m;
+        });
+      }
+      league = current;
+      Palaestra.show($('pal-matches-list-view'), !sub);
+      Palaestra.show($('pal-match-setup'), false);
+      Palaestra.show($('pal-match-view'), false);
+      if (!sub) return showList();
+      if (sub === 'new') return showSetup();
+      return showMatch(sub);
+    },
+  };
+})();
