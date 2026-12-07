@@ -249,7 +249,9 @@ function allPages({ ctx, elements, plans, tree, paths }) {
       .flatten(tree, c.id)
       .forEach((k) => out.set(paths.cl.get(k.id), pages.classPage(k.id, ctx)));
   });
-  plans.forEach((s) => out.set(paths.sc.get(s.id), pages.schematicPage(s, ctx)));
+  plans.forEach((s) =>
+    out.set(paths.sc.get(s.id), pages.schematicPage(s, ctx, { pinned: paths.pins.has(s.id) }))
+  );
   out.set('Timeline.md', pages.timelinePage(ctx));
   return out;
 }
@@ -294,8 +296,12 @@ describe('file names', () => {
     expect(paths.img.get('img_a')).toBe('images/Peter young.png');
     expect(paths.img.get('img_b')).toBe('images/Peter young.webp');
     expect(paths.img.get('img_cover')).toBe('images/Cover.jpg');
+    // A schematic with points and a picture also has its picture with the pins drawn on.
+    expect(paths.pins.get('sc1')).toBe('images/The Sunken City Old Brass - Ground floor.jpg');
     // Every path is different.
-    const all = [].concat(...['el', 'cf', 'cl', 'sc', 'img'].map((k) => [...paths[k].values()]));
+    const all = [].concat(
+      ...['el', 'cf', 'cl', 'sc', 'img', 'pins'].map((k) => [...paths[k].values()])
+    );
     expect(new Set(all.map((p) => p.toLowerCase())).size).toBe(all.length);
   });
 
@@ -335,7 +341,9 @@ describe('links', () => {
   test('every link in every page goes to a file in the zip', () => {
     const c = court();
     const all = allPages(c);
-    const files = new Set([...all.keys()].concat([...c.paths.img.values()]));
+    const files = new Set(
+      [...all.keys()].concat([...c.paths.img.values()], [...c.paths.pins.values()])
+    );
     let count = 0;
     all.forEach((page, from) => {
       targets(from, page).forEach((to) => {
@@ -376,9 +384,22 @@ describe('pages', () => {
     expect(front).toEqual({
       type: 'character',
       aliases: ['The Drowned King', 'Pete'],
-      fields: { Born: '1180 CE', Title: 'King: of *all*', Liege: 'Old Tom', Age: 40 },
       residence: 'The Sunken City: Old/Brass',
+      Born: '1180 CE',
+      Title: 'King: of *all*',
+      Liege: 'Old Tom',
+      Age: 40,
     });
+    // Fields are properties of their own, after the element's own: Obsidian and Craft read them.
+    expect(Object.keys(front)).toEqual([
+      'type',
+      'aliases',
+      'residence',
+      'Born',
+      'Title',
+      'Liege',
+      'Age',
+    ]);
     expect(body).toMatch(
       /^# King Peter\n\n\*Character\*  \nAlso called The Drowned King, Pete\.\n\n/
     );
@@ -400,6 +421,24 @@ describe('pages', () => {
     expect(body).toContain(
       '## Events\n\n- [Battle of the Ford](../Events/Battle%20of%20the%20Ford.md) — 1195 CE'
     );
+  });
+
+  test("a field named like one of the element's own properties is told apart", () => {
+    const c = court();
+    c.ctx.project.fields.character.push(
+      { key: 'kind', label: 'Type', kind: 'text' },
+      { key: 'home', label: 'residence', kind: 'text' },
+      { key: 'kind2', label: 'Type (field)', kind: 'text' }
+    );
+    Object.assign(c.elements.el_peter.fields, { kind: 'Merfolk', home: 'Reef', kind2: 'Royal' });
+    const { front } = split(pages.elementPage(c.elements.el_peter, c.ctx));
+    expect(front).toMatchObject({
+      type: 'character',
+      residence: 'The Sunken City: Old/Brass',
+      'Type (field)': 'Merfolk',
+      'residence (field)': 'Reef',
+      'Type (field) (field)': 'Royal',
+    });
   });
 
   test('a character with nothing written has only its name and type', () => {
@@ -496,6 +535,15 @@ describe('pages', () => {
     expect(plan.body).toContain(
       '## Points\n\n1. **Throne** — [King Peter](../Characters/King%20Peter.md). Coral.\n2. **Point 2**\n3. **Crypt** — Something no longer there'
     );
+
+    // With its picture's pins drawn on: that picture, and a link to the plain one.
+    const pinned = split(pages.schematicPage(court().plans[0], ctx, { pinned: true }));
+    expect(pinned.front).toEqual(plan.front);
+    expect(pinned.body).toContain(
+      '![Ground floor, its points numbered](../images/The%20Sunken%20City%20Old%20Brass%20-%20Ground%20floor.jpg)\n\n[The picture without its pins](../images/Peter%20young.png)'
+    );
+    expect(pinned.body).not.toContain('![Peter: young]');
+    expect(pinned.body).toContain('## Points\n\n1. **Throne**');
 
     const line = split(pages.timelinePage(ctx));
     expect(line.front).toEqual({ type: 'timeline', items: 3 });

@@ -55,10 +55,8 @@ const AUD = `${CANONICAL}/mcp/muse`;
 const IMG = 'img_0123456789abcdef'; // a small PNG: its screen link serves it
 const BIG = 'img_bigbigbigbigbig0'; // a big one: its screen copy is WebP
 const LOST = 'img_lostlostlostlost'; // in the library, its files gone
-const PNG_BYTES = Buffer.from(
-  '89504e470d0a1a0a0000000d49484452000000100000001008060000001ff3ff61',
-  'hex'
-);
+const sharp = require(require.resolve('sharp', { paths: [functionsDir] }));
+let PNG_BYTES; // a real PNG, so the schematic's pins can be drawn on it
 const WEBP_BYTES = Buffer.concat([
   Buffer.from('RIFF'),
   Buffer.alloc(4),
@@ -128,6 +126,11 @@ async function clear() {
 }
 
 beforeAll(async () => {
+  PNG_BYTES = await sharp({
+    create: { width: 64, height: 32, channels: 3, background: '#336' },
+  })
+    .png()
+    .toBuffer();
   const app = express();
   app.use(express.json());
   app.all('/mcp/:appId', (req, res) =>
@@ -315,12 +318,23 @@ describe('the export', () => {
         'Timeline.md',
         'images/King Peter young.png',
         'images/The Sunken City.webp',
+        'images/The Sunken City - Ground floor.jpg',
       ].sort()
     );
     expect(done.files).toBe(files.length);
     // Each photo's screen copy, byte for byte.
     expect(byName.get('images/King Peter young.png')).toEqual(PNG_BYTES);
     expect(byName.get('images/The Sunken City.webp')).toEqual(WEBP_BYTES);
+    // The schematic's picture with its pins drawn on, as a JPEG.
+    const pinned = await sharp(byName.get('images/The Sunken City - Ground floor.jpg')).metadata();
+    expect(pinned).toMatchObject({ format: 'jpeg', width: 64, height: 32 });
+    const plan = byName.get('Schematics/The Sunken City - Ground floor.md').toString('utf8');
+    expect(plan).toContain(
+      '![Ground floor, its points numbered](../images/The%20Sunken%20City%20-%20Ground%20floor.jpg)\n\n[The picture without its pins](../images/King%20Peter%20young.png)'
+    );
+    expect(plan).toContain(
+      '## Points\n\n1. **Throne** — [King Peter](../Characters/King%20Peter.md)'
+    );
 
     // Every link in every page goes to a file in the zip.
     let links = 0;
@@ -345,8 +359,9 @@ describe('the export', () => {
     expect(frontOf(peter)).toEqual({
       type: 'character',
       aliases: ['The Drowned King'],
-      fields: { Born: '1180 CE', Title: 'King of the Deep' },
       residence: 'The Sunken City',
+      Born: '1180 CE',
+      Title: 'King of the Deep',
     });
     expect(peter).toContain('![King Peter: young](../images/King%20Peter%20young.png)');
     expect(peter).toContain(
@@ -385,6 +400,35 @@ describe('the export', () => {
       'attachment; filename="The Drowned Court.zip"; filename*=UTF-8\'\'The%20Drowned%20Court.zip'
     );
     expect(meta.metadata.expires).toBe(done.expiresAt);
+  });
+
+  test('a schematic whose pins cannot be drawn shows its plain picture', async () => {
+    const c = await court();
+    // The Sunken City's photo is not a picture sharp can read.
+    const { schematic } = await call(ann, 'add_schematic', {
+      projectId: c.pid,
+      elementId: c.sea.id,
+      name: 'Upper floor',
+      imageId: BIG,
+    });
+    await call(ann, 'set_point', {
+      projectId: c.pid,
+      schematicId: schematic.id,
+      name: 'Bell',
+      x: 0.5,
+      y: 0.5,
+    });
+    const warn = jest.spyOn(console, 'warn').mockImplementation(() => {});
+    const done = await call(ann, 'export', { projectId: c.pid });
+    warn.mockRestore();
+    const files = readZip(Buffer.from(await (await fetch(done.link)).arrayBuffer()));
+    const byName = new Map(files.map((f) => [f.name, f.bytes]));
+    expect(byName.has('images/The Sunken City - Upper floor.jpg')).toBe(false);
+    expect(byName.has('images/The Sunken City - Ground floor.jpg')).toBe(true);
+    const plan = byName.get('Schematics/The Sunken City - Upper floor.md').toString('utf8');
+    expect(plan).toContain('![The Sunken City](../images/The%20Sunken%20City.webp)');
+    expect(plan).not.toContain('without its pins');
+    expect(plan).toContain('1. **Bell**');
   });
 
   test('another user’s project is refused, by the tool and the callable', async () => {

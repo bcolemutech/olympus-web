@@ -8,6 +8,7 @@ const model = require('./model');
 const schematics = require('./schematics');
 const pages = require('./export');
 const { createZip } = require('./zip');
+const { viewSchematic } = require('./schematic-view');
 const { FORMATS } = require('../studio/formats');
 const { linkBase, currentPath } = require('../studio/library');
 const { screenCurrentPath } = require('../studio/screen');
@@ -229,7 +230,22 @@ function createMuseExporter({ db, bucket, expire, now = () => Date.now() }) {
           await zip.add(paths.cl.get(c.id), text(pages.classPage(c.id, ctx)));
         }
       }
-      for (const s of plans) await zip.add(paths.sc.get(s.id), text(pages.schematicPage(s, ctx)));
+      // Each schematic with points, its picture drawn with the numbered pins
+      // (the connector's view, without the grid); the plain one if it can't be.
+      for (const s of plans) {
+        let view = null;
+        if (paths.pins.has(s.id)) {
+          try {
+            const [bytes] = await bucket.file(images.get(s.image).file).download();
+            view = await viewSchematic(bytes, s.points, { grid: false });
+          } catch (err) {
+            console.warn(`Export: schematic ${s.id}'s pins: ${err.message}`);
+          }
+        }
+        const pinned = !!view;
+        if (pinned) await zip.add(paths.pins.get(s.id), view.data, { store: true });
+        await zip.add(paths.sc.get(s.id), text(pages.schematicPage(s, ctx, { pinned })));
+      }
       await zip.add('Timeline.md', text(pages.timelinePage(ctx)));
       for (const [imageId, imagePath] of paths.img) {
         const [bytes] = await bucket.file(images.get(imageId).file).download();
