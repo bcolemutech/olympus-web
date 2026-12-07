@@ -91,6 +91,7 @@ beforeEach(async () => {
         leagueId: league,
         status: 'final',
         startedAt: 1,
+        playerIds: ['p_ann', 'p_bea'],
       });
       await setDoc(doc(s, 'palaestra_tournaments', `t_${league}`), {
         leagueId: league,
@@ -241,6 +242,37 @@ describe('a league and what hangs from it', () => {
       );
     expect((await assertSucceeds(newest('bea', 'tue'))).size).toBe(1);
     await assertFails(newest('bea', 'thu'));
+    // A profile's matches: one player's in the league, newest first (P-206).
+    const theirs = (uid, league) =>
+      getDocs(
+        query(
+          collection(db(uid), 'palaestra_matches'),
+          where('leagueId', '==', league),
+          where('playerIds', 'array-contains', 'p_ann'),
+          orderBy('startedAt', 'desc'),
+          limit(200)
+        )
+      );
+    expect((await assertSucceeds(theirs('bea', 'tue'))).size).toBe(1);
+    await assertFails(theirs('bea', 'thu'));
+    // Their rating's history, since a day, and a pairing by one of its players.
+    await assertSucceeds(
+      getDocs(
+        query(
+          collection(db('bea'), 'palaestra_players', 'p_ann', 'history'),
+          where('at', '>=', 0),
+          orderBy('at')
+        )
+      )
+    );
+    await assertSucceeds(
+      getDocs(
+        query(
+          collection(db('bea'), 'palaestra_leagues', 'tue', 'pairings'),
+          where('a', '==', 'p_ann')
+        )
+      )
+    );
     await assertSucceeds(getDocs(collection(db('ann'), 'palaestra_leagues', 'tue', 'standings')));
     await assertFails(getDocs(collection(db('cat'), 'palaestra_leagues', 'tue', 'pairings')));
   });

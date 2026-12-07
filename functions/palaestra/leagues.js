@@ -6,6 +6,7 @@ const config = require('./config');
 const { addAudit, plain } = require('./audit');
 const { canManage } = require('./access');
 const { pairingId } = require('./players');
+const { createStandingsService } = require('./standings');
 
 /**
  * The Palaestra's leagues and their pairings (planning/the-palaestra-design.md
@@ -187,6 +188,7 @@ function writeQueue(db) {
 function createLeagueService({ db, auth }) {
   const leaguesRef = db.collection(LEAGUES);
   const playersRef = db.collection(PLAYERS);
+  const standings = createStandingsService({ db });
 
   async function getLeague(id) {
     const snap = await leaguesRef.doc(id).get();
@@ -435,7 +437,7 @@ function createLeagueService({ db, auth }) {
       const existing = new Set(
         (await ref.collection('pairings').select().get()).docs.map((d) => d.id)
       );
-      const standings = new Set(
+      const hasRow = new Set(
         (await ref.collection('standings').select().get()).docs.map((d) => d.id)
       );
       const made = new Set(existing);
@@ -458,9 +460,9 @@ function createLeagueService({ db, auth }) {
           });
           created++;
         }
-        // A row for the standings table: P-206's rebuild fills it in from
-        // the matches, so a returning player's results come back with it.
-        if (!standings.has(id)) {
+        // A row for the standings table, which the rebuild below fills in
+        // from the matches, so a returning player's results come back.
+        if (!hasRow.has(id)) {
           const p = found.get(id);
           q.set(ref.collection('standings').doc(id), {
             points: 0,
@@ -537,6 +539,8 @@ function createLeagueService({ db, auth }) {
       after: { playerIds, added: toAdd, removed: toRemove, pairingsMade: created, waived },
     });
     await q.commit();
+    // The table again: a player gone, the others' ranks close up.
+    await standings.rebuild([leagueId]);
 
     const parts = [];
     if (toAdd.length) {

@@ -1,6 +1,6 @@
 # The Palaestra — Design Document v0.1
 
-**Status:** P-100 Foundations shipped (P-101, P-102); P-200 in progress (P-201 players and invites, P-202 leagues and pairings, P-203 the rating engine, P-204 races, P-205 matches built; P-206 next). Gap sheet answered 2026-12-02 and open questions 2026-12-03 (§0). Epics P-100 to P-500 filed 2026-12-03 (#951–#955); stories for P-100 and P-200 filed (§16), the rest filed when next.
+**Status:** P-100 Foundations shipped (P-101, P-102); P-200 in progress (P-201 players and invites, P-202 leagues and pairings, P-203 the rating engine, P-204 races, P-205 matches, P-206 standings, home and profiles built; P-207 next). Gap sheet answered 2026-12-02 and open questions 2026-12-03 (§0). Epics P-100 to P-500 filed 2026-12-03 (#951–#955); stories for P-100 and P-200 filed (§16), the rest filed when next.
 **Project:** Olympus (`olympus-dfa00`)
 **Phase:** The Palaestra, its own app and phase, prefix **P-**, label `palaestra`, milestone #28 The Palaestra.
 **App:** `public/apps/palaestra/`, opened by a `palaestra` claim. **MCP connector:** `/mcp/palaestra`.
@@ -289,6 +289,8 @@ Ranked by match wins, then points, then game win % (LG9). Columns: rank, player 
 
 Ranking by match wins rewards playing, which fits the rolling format: catching up earns wins. A player who has left the league (LG11) is left off the table.
 
+**Built (P-206):** `functions/palaestra/standings.js` rebuilds a league's table whole from its final matches, so a result, an edit and a void each come out right: the recompute (P-203) rebuilds every league's after each fit, with the new ratings, and `palaestraSetLeaguePlayers` rebuilds its league's after a change of players. Only the league's own final matches count: not a tournament's, nor a live, void or forfeit one (forfeits, `forfeitsFor`, `forfeitsAgainst` and `behind` come with P-400 and are kept as they are). Players level on wins, points and game win % share a rank (1, 2, 2, 4), listed by name; the rank is stored on the row, so home reads one row for a player's place. A departed player's results stay in their opponents' rows. The recompute also writes each player's `stats.matches` and `stats.matchesWon` (from every final match, tournaments' too); the other stats come with the live scorer (P-302). On the page: the Standings tab (sticky header; on a phone games and rating fold under each player's More); home's cards with rank and points, and **Play next**, the five opponents played least in each active league with the race and chance and a Play button that opens the setup with them chosen; and a player's profile under Players (tier badge, rating, provisional progress, a 90-day sparkline from `history`, games and stats, recent matches and head-to-head with each league opponent).
+
 ---
 
 ## 8. Tournaments
@@ -343,8 +345,9 @@ palaestra_leagues/{leagueId}
   settings{ raceBase, raceShort, raceShortAtOrBelow, raceMin, raceMax, breakFormat,
             advanceThreshold, overdueThreshold, cycleLimit|null },
   currentCycle, createdAt
-  /standings/{playerId}  points, mw, ml, gw, gl, hillLosses, forfeitsFor,
-                         forfeitsAgainst, behind, name, tier, displayRating
+  /standings/{playerId}  rank, points, mw, ml, gw, gl, hillLosses, forfeitsFor,
+                         forfeitsAgainst, behind, name, tier, displayRating,
+                         provisional, games, updatedAt
   /pairings/{aId_bId}    a, b, played, waived, lastMatchId, liveMatchId, lastPlayedAt, overdue
 
 palaestra_matches/{matchId}

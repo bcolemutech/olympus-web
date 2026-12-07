@@ -113,7 +113,8 @@ function stub({ uid, claims, players, callError }) {
     limit: (n) => makeQuery(name, order, n),
     get() {
       queries.push({ name, order, limit: max });
-      if (window.__failReads) return Promise.reject(new Error('Missing or insufficient permissions.'));
+      if (window.__failReads)
+        return Promise.reject(new Error('Missing or insufficient permissions.'));
       const rows = data[name] || {};
       const docs = Object.keys(rows)
         .sort((a, b) =>
@@ -144,7 +145,13 @@ function stub({ uid, claims, players, callError }) {
   };
 }
 
-async function openPage({ screen = DESKTOP, uid = 'boss', claims = APP_ADMIN, failReads, ...rest }) {
+async function openPage({
+  screen = DESKTOP,
+  uid = 'boss',
+  claims = APP_ADMIN,
+  failReads,
+  ...rest
+}) {
   const context = await browser.newContext(screen);
   const page = await context.newPage();
   const errors = [];
@@ -189,7 +196,8 @@ const open = async (page, extra = {}) => {
   return extra;
 };
 const cardOf = (page, name) => page.locator('.pal-player', { hasText: name });
-const press = (page, name, action) => cardOf(page, name).locator(`[data-action="${action}"]`).click();
+const press = (page, name, action) =>
+  cardOf(page, name).locator(`[data-action="${action}"]`).click();
 
 describe('getting to the screen', () => {
   run('an app admin opens Players from the home screen, and back again', {}, async (page) => {
@@ -222,29 +230,37 @@ describe('getting to the screen', () => {
       await expect(page.locator('#pal-players').isVisible()).resolves.toBe(false);
       await expect(page.locator('[data-entry="players"]').isVisible()).resolves.toBe(false);
       const queries = await page.evaluate(() => window.__queries);
-      expect(queries.some((q) => q.name === 'palaestra_players')).toBe(false);
+      // Home reads only the user's own players (P-206), never the list.
+      expect(queries.some((q) => q.name === 'palaestra_players' && q.order === 'name')).toBe(false);
     }
   );
 });
 
 describe('the list', () => {
-  run('shows every player by name, with tier, rating, games and account in words', {}, async (page) => {
-    await open(page);
-    expect(await names(page)).toEqual(['Ann Lee', 'Bob Marsh', 'Zoe Park']);
-    await expect(page.locator('#pal-players-count').innerText()).resolves.toBe('3 players');
-    const queries = await page.evaluate(() => window.__queries);
-    expect(queries.filter((q) => q.name === 'palaestra_players')).toEqual([
-      { name: 'palaestra_players', order: 'name', limit: 500 },
-    ]);
+  run(
+    'shows every player by name, with tier, rating, games and account in words',
+    {},
+    async (page) => {
+      await open(page);
+      expect(await names(page)).toEqual(['Ann Lee', 'Bob Marsh', 'Zoe Park']);
+      await expect(page.locator('#pal-players-count').innerText()).resolves.toBe('3 players');
+      const queries = await page.evaluate(() => window.__queries);
+      // Home's read of the user's own players (P-206) is left aside.
+      expect(queries.filter((q) => q.name === 'palaestra_players' && q.limit !== 10)).toEqual([
+        { name: 'palaestra_players', order: 'name', limit: 500 },
+      ]);
 
-    const ann = (await cardOf(page, 'Ann Lee').locator('.pal-tag').allInnerTexts()).join('|');
-    expect(ann).toBe('Tier 5 · Barracuda|455 rating|41 games|Linked to an account|2 leagues');
-    const zoe = (await cardOf(page, 'Zoe Park').locator('.pal-tag').allInnerTexts()).join('|');
-    expect(zoe).toBe('Tier 7 · Hammerhead|560 rating|Provisional · 12/30 games|No account|1 league');
-    await expect(cardOf(page, 'Zoe Park').locator('.pal-nickname').innerText()).resolves.toBe(
-      '“Hammer”'
-    );
-  });
+      const ann = (await cardOf(page, 'Ann Lee').locator('.pal-tag').allInnerTexts()).join('|');
+      expect(ann).toBe('Tier 5 · Barracuda|455 rating|41 games|Linked to an account|2 leagues');
+      const zoe = (await cardOf(page, 'Zoe Park').locator('.pal-tag').allInnerTexts()).join('|');
+      expect(zoe).toBe(
+        'Tier 7 · Hammerhead|560 rating|Provisional · 12/30 games|No account|1 league'
+      );
+      await expect(cardOf(page, 'Zoe Park').locator('.pal-nickname').innerText()).resolves.toBe(
+        '“Hammer”'
+      );
+    }
+  );
 
   run('finds a player by name or nickname, and says when none match', {}, async (page) => {
     await open(page);
@@ -259,19 +275,27 @@ describe('the list', () => {
     );
   });
 
-  run('says so, and keeps the page, if the players can’t be read', { failReads: true }, async (page) => {
-    await page.locator('#pal-admin:not(.hidden)').waitFor();
-    await page.locator('[data-entry="players"]').click();
-    await page.locator('#pal-players-error:not(.hidden)').waitFor();
-    await expect(page.locator('#pal-players-error').innerText()).resolves.toMatch(
-      /The players couldn’t be loaded: Missing or insufficient permissions/
-    );
-  });
+  run(
+    'says so, and keeps the page, if the players can’t be read',
+    { failReads: true },
+    async (page) => {
+      await page.locator('#pal-admin:not(.hidden)').waitFor();
+      await page.locator('[data-entry="players"]').click();
+      await page.locator('#pal-players-error:not(.hidden)').waitFor();
+      await expect(page.locator('#pal-players-error').innerText()).resolves.toMatch(
+        /The players couldn’t be loaded: Missing or insufficient permissions/
+      );
+    }
+  );
 
   run('offers Invite only to a player with no account', {}, async (page) => {
     await open(page);
-    await expect(cardOf(page, 'Ann Lee').locator('[data-action="invite"]').count()).resolves.toBe(0);
-    await expect(cardOf(page, 'Zoe Park').locator('[data-action="invite"]').count()).resolves.toBe(1);
+    await expect(cardOf(page, 'Ann Lee').locator('[data-action="invite"]').count()).resolves.toBe(
+      0
+    );
+    await expect(cardOf(page, 'Zoe Park').locator('[data-action="invite"]').count()).resolves.toBe(
+      1
+    );
     await expect(cardOf(page, 'Ann Lee').locator('[data-action="link"]').innerText()).resolves.toBe(
       'Account'
     );
@@ -279,44 +303,56 @@ describe('the list', () => {
 });
 
 describe('adding a player', () => {
-  run('starts the seed at 400 and shows the tier it picks as the slider moves', {}, async (page) => {
-    await open(page);
-    await page.locator('#pal-players-add').click();
-    await page.locator('#pal-player-form:not(.hidden)').waitFor();
-    const out = page.locator('.pal-seed-out');
-    await expect(out.innerText()).resolves.toMatch(/^400 · Tier 4 Pike/);
-    await page.locator('#pal-f-seed').fill('560');
-    await expect(out.innerText()).resolves.toMatch(/^560 · Tier 7 Hammerhead — Dangerous from anywhere/);
-    await page.locator('#pal-f-seed').fill('300');
-    await expect(out.innerText()).resolves.toMatch(/^300 · Tier 2 Guppy/);
-    await page.locator('#pal-f-seed').fill('295');
-    await expect(out.innerText()).resolves.toMatch(/^295 · Tier 1 Minnow/);
-    await page.locator('#pal-f-seed').fill('650');
-    await expect(out.innerText()).resolves.toMatch(/^650 · Tier 9 Megalodon/);
-  });
+  run(
+    'starts the seed at 400 and shows the tier it picks as the slider moves',
+    {},
+    async (page) => {
+      await open(page);
+      await page.locator('#pal-players-add').click();
+      await page.locator('#pal-player-form:not(.hidden)').waitFor();
+      const out = page.locator('.pal-seed-out');
+      await expect(out.innerText()).resolves.toMatch(/^400 · Tier 4 Pike/);
+      await page.locator('#pal-f-seed').fill('560');
+      await expect(out.innerText()).resolves.toMatch(
+        /^560 · Tier 7 Hammerhead — Dangerous from anywhere/
+      );
+      await page.locator('#pal-f-seed').fill('300');
+      await expect(out.innerText()).resolves.toMatch(/^300 · Tier 2 Guppy/);
+      await page.locator('#pal-f-seed').fill('295');
+      await expect(out.innerText()).resolves.toMatch(/^295 · Tier 1 Minnow/);
+      await page.locator('#pal-f-seed').fill('650');
+      await expect(out.innerText()).resolves.toMatch(/^650 · Tier 9 Megalodon/);
+    }
+  );
 
-  run('sends the name, nickname and seed to the callable, and says what came back', {}, async (page) => {
-    await open(page);
-    await page.locator('#pal-players-add').click();
-    await page.locator('#pal-f-name').fill('  Cy Young ');
-    await page.locator('#pal-f-nickname').fill('Cy');
-    await page.locator('#pal-f-seed').fill('520');
-    await page.locator('#pal-player-form button[type="submit"]').click();
-    await page.locator('#pal-players-status:not(.hidden)').waitFor();
-    expect(await calls(page)).toEqual([
-      {
-        name: 'palaestraCreatePlayer',
-        payload: { name: 'Cy Young', nickname: 'Cy', seedRating: 520 },
-      },
-    ]);
-    await expect(page.locator('#pal-players-status').innerText()).resolves.toBe(
-      'palaestraCreatePlayer done.'
-    );
-    // The form closes and the list is read again.
-    await expect(page.locator('#pal-player-form').isVisible()).resolves.toBe(false);
-    const queries = await page.evaluate(() => window.__queries);
-    expect(queries.filter((q) => q.name === 'palaestra_players')).toHaveLength(2);
-  });
+  run(
+    'sends the name, nickname and seed to the callable, and says what came back',
+    {},
+    async (page) => {
+      await open(page);
+      await page.locator('#pal-players-add').click();
+      await page.locator('#pal-f-name').fill('  Cy Young ');
+      await page.locator('#pal-f-nickname').fill('Cy');
+      await page.locator('#pal-f-seed').fill('520');
+      await page.locator('#pal-player-form button[type="submit"]').click();
+      await page.locator('#pal-players-status:not(.hidden)').waitFor();
+      expect(await calls(page)).toEqual([
+        {
+          name: 'palaestraCreatePlayer',
+          payload: { name: 'Cy Young', nickname: 'Cy', seedRating: 520 },
+        },
+      ]);
+      await expect(page.locator('#pal-players-status').innerText()).resolves.toBe(
+        'palaestraCreatePlayer done.'
+      );
+      // The form closes and the list is read again.
+      await expect(page.locator('#pal-player-form').isVisible()).resolves.toBe(false);
+      const queries = await page.evaluate(() => window.__queries);
+      expect(
+        queries.filter((q) => q.name === 'palaestra_players' && q.order === 'name')
+      ).toHaveLength(2);
+    }
+  );
 
   run('sends no nickname as null, and the default seed untouched', {}, async (page) => {
     await open(page);
@@ -338,18 +374,26 @@ describe('adding a player', () => {
     expect(await calls(page)).toEqual([]);
   });
 
-  run('shows the function’s refusal in the form and lets them fix it', {
-    callError: 'A player needs a name.',
-  }, async (page) => {
-    await open(page);
-    await page.locator('#pal-players-add').click();
-    await page.locator('#pal-player-form button[type="submit"]').click();
-    await page.locator('#pal-form-error:not(.hidden)').waitFor();
-    await expect(page.locator('#pal-form-error').innerText()).resolves.toBe('A player needs a name.');
-    await expect(page.locator('#pal-form-error').getAttribute('role')).resolves.toBe('alert');
-    // Still open, and its buttons work again.
-    await expect(page.locator('#pal-player-form button[type="submit"]').isDisabled()).resolves.toBe(false);
-  });
+  run(
+    'shows the function’s refusal in the form and lets them fix it',
+    {
+      callError: 'A player needs a name.',
+    },
+    async (page) => {
+      await open(page);
+      await page.locator('#pal-players-add').click();
+      await page.locator('#pal-player-form button[type="submit"]').click();
+      await page.locator('#pal-form-error:not(.hidden)').waitFor();
+      await expect(page.locator('#pal-form-error').innerText()).resolves.toBe(
+        'A player needs a name.'
+      );
+      await expect(page.locator('#pal-form-error').getAttribute('role')).resolves.toBe('alert');
+      // Still open, and its buttons work again.
+      await expect(
+        page.locator('#pal-player-form button[type="submit"]').isDisabled()
+      ).resolves.toBe(false);
+    }
+  );
 });
 
 describe('editing a player', () => {
@@ -396,9 +440,9 @@ describe('merging', () => {
     await expect(page.locator('#pal-f-keeper-hint').innerText()).resolves.toMatch(
       /Zoe Park is deleted/
     );
-    await expect(
-      page.locator('#pal-player-form button[type="submit"]').innerText()
-    ).resolves.toBe('Merge and delete Zoe Park');
+    await expect(page.locator('#pal-player-form button[type="submit"]').innerText()).resolves.toBe(
+      'Merge and delete Zoe Park'
+    );
     await page.locator('#pal-f-keeper').selectOption('p2');
     await page.locator('#pal-player-form button[type="submit"]').click();
     await page.locator('#pal-players-status:not(.hidden)').waitFor();
@@ -428,17 +472,21 @@ describe('linking and inviting', () => {
     ]);
   });
 
-  run('a linked player can be unlinked, and the field is closed to another account', {}, async (page) => {
-    await open(page);
-    await press(page, 'Ann Lee', 'link');
-    await expect(page.locator('#pal-f-account').isDisabled()).resolves.toBe(true);
-    await expect(page.locator('#pal-player-form button[type="submit"]').count()).resolves.toBe(0);
-    await page.locator('#pal-player-form button', { hasText: 'Unlink account' }).click();
-    await page.locator('#pal-players-status:not(.hidden)').waitFor();
-    expect(await calls(page)).toEqual([
-      { name: 'palaestraLinkPlayerAccount', payload: { playerId: 'p1', uid: null } },
-    ]);
-  });
+  run(
+    'a linked player can be unlinked, and the field is closed to another account',
+    {},
+    async (page) => {
+      await open(page);
+      await press(page, 'Ann Lee', 'link');
+      await expect(page.locator('#pal-f-account').isDisabled()).resolves.toBe(true);
+      await expect(page.locator('#pal-player-form button[type="submit"]').count()).resolves.toBe(0);
+      await page.locator('#pal-player-form button', { hasText: 'Unlink account' }).click();
+      await page.locator('#pal-players-status:not(.hidden)').waitFor();
+      expect(await calls(page)).toEqual([
+        { name: 'palaestraLinkPlayerAccount', payload: { playerId: 'p1', uid: null } },
+      ]);
+    }
+  );
 
   run('invites by email', {}, async (page) => {
     await open(page);
@@ -456,21 +504,25 @@ describe('linking and inviting', () => {
 });
 
 describe('on a phone (§13.1)', () => {
-  run('doesn’t scroll sideways, its buttons are 48 px tall and Add player is at the bottom', { screen: PHONE }, async (page) => {
-    await open(page);
-    await press(page, 'Zoe Park', 'edit');
-    const sizes = await page.evaluate(() => ({
-      wide: document.documentElement.scrollWidth > document.documentElement.clientWidth,
-      heights: [...document.querySelectorAll('.pal-btn, .pal-input, .pal-slider')]
-        .filter((n) => n.offsetParent !== null)
-        .map((n) => n.getBoundingClientRect().height),
-    }));
-    expect(sizes.wide).toBe(false);
-    expect(sizes.heights.length).toBeGreaterThan(8);
-    sizes.heights.forEach((h) => expect(h).toBeGreaterThanOrEqual(47.5));
-    const box = await page.locator('#pal-players-add').boundingBox();
-    const viewport = page.viewportSize();
-    expect(box.y + box.height).toBeLessThanOrEqual(viewport.height + 1);
-    expect(box.y).toBeGreaterThan(viewport.height / 2);
-  });
+  run(
+    'doesn’t scroll sideways, its buttons are 48 px tall and Add player is at the bottom',
+    { screen: PHONE },
+    async (page) => {
+      await open(page);
+      await press(page, 'Zoe Park', 'edit');
+      const sizes = await page.evaluate(() => ({
+        wide: document.documentElement.scrollWidth > document.documentElement.clientWidth,
+        heights: [...document.querySelectorAll('.pal-btn, .pal-input, .pal-slider')]
+          .filter((n) => n.offsetParent !== null)
+          .map((n) => n.getBoundingClientRect().height),
+      }));
+      expect(sizes.wide).toBe(false);
+      expect(sizes.heights.length).toBeGreaterThan(8);
+      sizes.heights.forEach((h) => expect(h).toBeGreaterThanOrEqual(47.5));
+      const box = await page.locator('#pal-players-add').boundingBox();
+      const viewport = page.viewportSize();
+      expect(box.y + box.height).toBeLessThanOrEqual(viewport.height + 1);
+      expect(box.y).toBeGreaterThan(viewport.height / 2);
+    }
+  );
 });

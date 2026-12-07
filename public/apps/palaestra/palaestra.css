@@ -529,8 +529,312 @@
   margin-top: 0.75rem;
 }
 
+/* ── Standings, profiles and Play next (P-206) ── */
+
+/* Said to a screen reader, not shown. */
+.pal-sr {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+}
+
+/* A tier's badge: its number in a ring (the name beside it or read out). */
+.pal-tier {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+  width: 1.75rem;
+  height: 1.75rem;
+  border: 2px solid var(--pal-accent);
+  border-radius: 50%;
+  color: var(--pal-accent-strong);
+  font-weight: 700;
+  font-size: 0.85rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.pal-standings thead th {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  background: #0f1624;
+}
+
+.pal-standings thead th {
+  white-space: nowrap;
+}
+
+.pal-standings .pal-num {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+  padding-right: 0.5rem;
+}
+
+.pal-col-rank {
+  width: 2rem;
+  font-weight: 700;
+  color: #fff;
+  font-variant-numeric: tabular-nums;
+}
+
+.pal-standing-player {
+  color: #fff;
+  font-weight: 600;
+}
+
+.pal-standing-name {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  min-width: 0;
+}
+
+.pal-standing-link,
+.pal-recent a,
+.pal-next-group > .pal-link {
+  display: inline-flex;
+  align-items: center;
+  min-height: 48px;
+  color: inherit;
+  text-decoration: none;
+  overflow-wrap: anywhere;
+}
+
+.pal-standing-link:hover,
+.pal-recent a:hover {
+  text-decoration: underline;
+}
+
+.pal-standing-link:focus-visible,
+.pal-fold-toggle:focus-visible,
+.pal-recent a:focus-visible,
+.pal-next-play:focus-visible {
+  outline: 2px solid var(--pal-accent-strong);
+  outline-offset: 2px;
+}
+
+/* The fold: on a wide screen every column shows and there is nothing to open. */
+.pal-fold-toggle,
+.pal-standing-more {
+  display: none;
+}
+
+.pal-facts {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: 0.25rem 1rem;
+  margin: 0;
+}
+
+.pal-facts dt {
+  color: var(--pal-muted);
+}
+
+.pal-facts dd {
+  margin: 0;
+  color: #fff;
+  font-variant-numeric: tabular-nums;
+}
+
+/* A profile. */
+#pal-profile {
+  display: grid;
+  gap: 0.75rem;
+}
+
+#pal-profile.hidden {
+  display: none;
+}
+
+#pal-profile > .pal-back {
+  justify-self: start;
+}
+
+.pal-profile-head {
+  display: flex;
+  align-items: center;
+  gap: 1rem;
+}
+
+.pal-tier-large {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.25rem;
+  color: var(--pal-accent-strong);
+  font-size: 0.8rem;
+  text-align: center;
+}
+
+.pal-tier-large .pal-tier {
+  width: 3rem;
+  height: 3rem;
+  font-size: 1.3rem;
+}
+
+.pal-profile-name {
+  color: #fff;
+  font-size: 1.35rem;
+  overflow-wrap: anywhere;
+}
+
+.pal-profile-part .pal-subheading {
+  margin-top: 0;
+}
+
+.pal-rating-big {
+  font-size: 2.25rem;
+  font-weight: 700;
+  color: #fff;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.1;
+}
+
+.pal-provisional {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem 0.75rem;
+  margin: 0.5rem 0;
+}
+
+.pal-progress {
+  width: 8rem;
+  height: 0.75rem;
+  accent-color: var(--pal-accent);
+}
+
+.pal-progress-text {
+  color: #cfd8dc;
+  font-size: 0.9rem;
+}
+
+.pal-tag-inline {
+  display: inline-block;
+  margin: 0.5rem 0;
+}
+
+.pal-trend {
+  margin-top: 0.5rem;
+}
+
+.pal-sparkline {
+  display: block;
+  width: 100%;
+  max-width: 420px;
+  height: 64px;
+}
+
+.pal-sparkline-line {
+  stroke: var(--pal-accent);
+  stroke-width: 2;
+  stroke-linejoin: round;
+  stroke-linecap: round;
+}
+
+.pal-sparkline-dot {
+  fill: var(--pal-accent-strong);
+}
+
+.pal-recent {
+  list-style: none;
+  display: grid;
+  gap: 0.25rem;
+}
+
+.pal-recent-item {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0 0.75rem;
+  border-bottom: 1px solid var(--pal-line);
+}
+
+.pal-h2h .pal-num {
+  text-align: right;
+}
+
+/* Play next. */
+.pal-next-list {
+  list-style: none;
+  display: grid;
+  gap: 0.75rem;
+}
+
+.pal-next-head {
+  display: flex;
+  flex-direction: column;
+}
+
+.pal-next-name {
+  color: #fff;
+  font-weight: 600;
+  font-size: 1.05rem;
+}
+
+.pal-next .pal-race-line {
+  font-size: 1.05rem;
+  margin: 0.5rem 0 0;
+}
+
+.pal-next .pal-race-odds {
+  margin-top: 0.25rem;
+}
+
+.pal-next-play {
+  justify-content: center;
+  text-decoration: none;
+  margin-top: 0.75rem;
+}
+
+.pal-next-group + .pal-next-group {
+  margin-top: 1rem;
+}
+
 /* On a phone the admin entry points sit at the bottom, within a thumb's reach. */
 @media (max-width: 600px) {
+  /* The standings fold: games and rating under the player, opened by More. */
+  .pal-standings .pal-fold {
+    display: none;
+  }
+
+  .pal-standing-player {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.5rem;
+  }
+
+  .pal-fold-toggle {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    flex: none;
+    min-width: 48px;
+    min-height: 48px;
+    padding: 0 0.5rem;
+    background: none;
+    border: 1px solid var(--pal-line);
+    border-radius: 10px;
+    color: var(--pal-accent-strong);
+    font: inherit;
+    font-size: 0.85rem;
+    cursor: pointer;
+  }
+
+  .pal-standing-more:not([hidden]) {
+    display: table-row;
+  }
+
+  .pal-standing-more td {
+    padding: 0.25rem 0 0.75rem 2rem;
+  }
+
   .pal-dock,
   .pal-bar {
     position: sticky;
