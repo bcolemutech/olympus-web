@@ -1,6 +1,6 @@
 # The Muse — Design Document v0.1
 
-**Status:** Decided 2026-11-20. Epics M-100 (#888), M-200 (#895), M-300 (#896), M-400 (#897) and M-500 (#898) filed. **M-100 shipped 2026-11-23** (M-101 to M-107, #889–#894 and #906). **M-200 shipped 2026-11-25** (M-201 to M-203, #914–#916). **M-300's details decided 2026-11-25** (§3, "M-300 details"), its sub-issues M-301 to M-304 filed as #922–#925 (§7); M-301 built 2026-11-26, M-302 built 2026-11-28, M-303 built 2026-11-30, M-304 checked by hand 2026-12-03, and **M-300 shipped 2026-12-03**. **M-600, a quieter Muse,** added and decided 2026-12-04 (§3, "M-600 details"), filed as #971 with M-601 to M-604 (#972–#975), and next, before M-400. The later epics' sub-issues are filed when each is next.
+**Status:** Decided 2026-11-20. Epics M-100 (#888), M-200 (#895), M-300 (#896), M-400 (#897) and M-500 (#898) filed. **M-100 shipped 2026-11-23** (M-101 to M-107, #889–#894 and #906). **M-200 shipped 2026-11-25** (M-201 to M-203, #914–#916). **M-300's details decided 2026-11-25** (§3, "M-300 details"), its sub-issues M-301 to M-304 filed as #922–#925 (§7); M-301 built 2026-11-26, M-302 built 2026-11-28, M-303 built 2026-11-30, M-304 checked by hand 2026-12-03, and **M-300 shipped 2026-12-03**. **M-600, a quieter Muse,** added and decided 2026-12-04 (§3, "M-600 details"), filed as #971 with M-601 to M-604 (#972–#975); M-601 built 2026-12-04, M-602 and M-603 built 2026-12-04, M-604 checked by hand, and **M-600 shipped 2026-12-05**. **M-400's details decided 2026-12-07** (§3, "M-400 details"), its sub-issues M-401 to M-404 filed as #992–#995 (§7); M-400 is next. M-500's sub-issues are filed when it is next.
 **Project:** Olympus (`olympus-dfa00`)
 **Phase:** The Muse, its own app and phase (milestone #27), prefix **M-**, label `muse`. From idea #873.
 **Depends on:** the Image Studio (L-700, [`the-image-studio.md`](./the-image-studio.md)), the MCP host (MCP Initiative 1, [`initiative-1-mcp-foundation.md`](./initiative-1-mcp-foundation.md)).
@@ -165,6 +165,26 @@ The owner's two directives (2026-12-04): **the project home has too much** (keep
 - **PL10** — Four stories (§7): Edit everywhere first, then the home and Settings, then lists and element pages, then a test by hand on a phone, an iPad and a desktop. The exit criterion as proposed (§6).
 - **PL11** — **M-600 is next,** before M-400.
 
+### M-400 details (answered 2026-12-07)
+
+What was there: since M-105, a version is a whole copy of one document (the project, an element, a class or a schematic) in `versions`, kept by "Save version" on the page and by the connector before each of its writes (unnamed, `by: mcp`); the last 50 of each are kept. Nothing listed, compared or reverted them. No page had a print layout, and nothing exported. Every question was answered as recommended except EX3 and EX4.
+
+- **VR3** — **A version is compared with now by what changed only:** field by field, old above new, with words added and removed marked in the text.
+- **VR4** — **A revert brings back the whole document as kept:** name, aliases, bio, fields, dates, photos, classes and points. Relationships and schematics are their own things and stay as they are; a class, lane or photo deleted since is left out, and the revert says so.
+- **EX3** — **The project's PDF holds the groups you tick:** the cover, summary and stats, a contents page, then the ticked groups' elements, each as its page reads, with classes and the timeline's list at the end if ticked. _(Everything was recommended.)_
+- **EX4** — **The timeline's PDF is its list by date,** as on a phone, of what the filters keep, as text. _(The view as drawn, then the list, was recommended.)_
+- **MU4** — **A Cloud Function builds the zip** into Storage and gives a link that lasts an hour, the same for the page and the connector.
+- **MU5** — **Ordinary Markdown links between pages,** `[Aria](../Characters/Aria.md)`, a folder per group.
+- **PL12** — Four stories (§7): M-401 browsing and reverting, with the connector's version tools; M-402 the print layouts; M-403 the Markdown export, with the connector's; M-404 testing the epic by hand. The exit criterion as before (§6).
+
+**M-400, decided in design (not asked):**
+
+- **Versions are listed on each thing's page while editing,** under "Save version": its name (or "Kept before Claude changed it" for an unnamed connector one), by whom and when. The project's are on the Settings page.
+- **A revert keeps the present first** (VR1), named "Before reverting to …", and goes in one batch with the index line and `mentions`, so the rules' checks hold.
+- **Print is a stylesheet, not new pages:** a Print button while reading prints the page as it reads, on white, with no controls, folded sections open and photos sized to the page. The project's PDF and the timeline's list are print views of their own, opened from Settings and the timeline.
+- **The export:** a page per element, class and schematic with YAML front matter (type, aliases, classes, fields, dates) and the readable page under it; the timeline as one page by date; each element's relationships on its page; every photo's screen copy (at most 2048 px) in an `images` folder. A link to a retired element still works; the retired are in their own folder. File names are the names, made safe, with a number added when two match.
+- **The connector gains** `list_versions`, `get_version` (with what changed) and `revert`, and `export` (the link).
+
 ### Decided in design (not asked)
 
 - **D1 — The page writes to Firestore itself,** under owner-only rules that check each document's shape, as the Symposium does.
@@ -285,7 +305,7 @@ All under `muse_projects/{projectId}`. Owner only: rules check `resource.data.ow
 
 ### M-600 A quieter Muse
 
-Built next, before M-400 (PL11).
+Built before M-400 (PL11); shipped 2026-12-05.
 
 - **One Edit button on every page** (QM9–QM14; M-601): every page opens read-only; Edit shows every change control in place, Done hides them; parts save on their own with a warning for unsaved ones; New only while editing; photos browsed without it.
 - **The project home and Settings** (QM1–QM5; M-602, built 2026-12-04): cover, title, short line, summary, stats (counts, photos, the timeline's span, last changed) and group tiles with the Timeline among them; a Settings page for classifications, lanes, fields, the calendar, versions, rename and delete; a trail back on every page.
@@ -293,10 +313,11 @@ Built next, before M-400 (PL11).
 
 ### M-400 Versions and export
 
-- **Browsing and reverting:** each thing's versions, listed and compared with now. Reverting first saves the present as a version.
-- **PDF (EX1):** print layouts for an element, a class, the timeline and the project.
-- **The Markdown export (MU3):** the project zipped, with images and links between pages kept.
-- **The connector** gains versions (list, get, revert) and the export.
+Next, after M-600; details decided 2026-12-07 (§3, "M-400 details").
+
+- **Browsing and reverting** (VR3, VR4; M-401): each thing's versions, listed while editing and compared with now by what changed. Reverting first saves the present as a version, and brings back the whole document. The connector gains `list_versions`, `get_version` and `revert`.
+- **PDF** (EX1, EX3, EX4; M-402): print layouts for an element, a class and a schematic; the project's, of the groups ticked; and the timeline's list by date.
+- **The Markdown export** (MU3, MU4, MU5; M-403): the project zipped by a Cloud Function, with images and ordinary links between pages kept; the connector gains `export`.
 
 ### M-500 Manuscripts
 
@@ -466,7 +487,17 @@ M-602 and M-603 can be built side by side once M-601 is in.
 - **Folding is one helper** (`fold.js`), by `data-fold-items`, folding at 600 px or less, while reading, from 3 items; the heading carries the count and a ▸ or ▾. A schematic's points fold the same way; its picture and a picked point's card stay in view.
 - **The Filter button** says what is kept ("Filter · Sword") when its choice is closed, so a hidden filter is never a hidden one.
 
+### M-400 (filed 2026-12-07)
+
+| ID    | Story                           | Issue | Depends on  | Model  |
+| ----- | ------------------------------- | ----- | ----------- | ------ |
+| M-401 | Browsing and reverting versions | #992  | M-600       | Opus   |
+| M-402 | Print layouts                   | #993  | M-600       | Sonnet |
+| M-403 | The Markdown export             | #994  | M-600       | Opus   |
+| M-404 | Testing the epic by hand        | #995  | M-401–M-403 | Sonnet |
+
+M-401, M-402 and M-403 can be built side by side.
+
 ### Later epics (planned; filed when next)
 
-- **M-400:** M-401 browsing and reverting, M-402 PDF layouts, M-403 the Markdown export.
 - **M-500:** M-501 manuscripts and chapters, M-502 the editor, M-503 bookmarks and stats, M-504 the book layout and connector.
