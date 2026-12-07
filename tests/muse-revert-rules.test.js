@@ -163,6 +163,11 @@ beforeEach(async () => {
   await seedProject('p1', 'ann');
 });
 
+// Suites in a CI shard share one emulator: leave nothing for the next.
+afterEach(async () => {
+  await testEnv.clearFirestore();
+});
+
 describe('reverting an element', () => {
   const PETER = 'muse_projects/p1/elements/el_peter';
 
