@@ -4,9 +4,10 @@
   // A league's page (planning/the-palaestra-design.md §13.2, §13.3; P-202 /
   // #959): tabs Standings · Matches · Players · Tournaments, and for its
   // admins (an app admin, or one named in the league's `admins`) a Settings
-  // tab. Standings, Matches and Tournaments are empty until the stories that
-  // fill them (P-206, P-500); Matches is matches.js's (P-205); Players lists the members with their tier,
-  // and lets an admin add and remove them. The page only reads; every change
+  // tab. Standings is standings.js's (P-206) and Matches matches.js's
+  // (P-205); Tournaments is empty until P-500. Players lists the members with
+  // their tier, each opening their profile (profile.js, P-206), and lets an
+  // admin add and remove them. The page only reads; every change
   // is a callable's (§9), and the page says what came back, in words.
 
   var Palaestra = window.Palaestra;
@@ -25,7 +26,8 @@
 
   var current = null; // { id, data, members, admin } while a league is shown
   var tab = 'standings';
-  var sub = ''; // on the Matches tab: '' the list, 'new' the setup, or a match ID
+  var sub = ''; // Matches: '' the list, 'new' the setup, or a match ID; Players: a profile
+  var extra = ''; // the opponent chosen in the setup (from Play next)
 
   function plural(n, one, many) {
     return n === 1 ? '1 ' + one : n + ' ' + (many || one + 's');
@@ -93,14 +95,23 @@
       button.tabIndex = selected ? 0 : -1;
       Palaestra.show($('pal-tab-' + name), selected);
     });
-    if (tab === 'matches') Palaestra.matches.show(current, sub);
+    if (tab === 'standings') Palaestra.standings.show(current);
+    if (tab === 'matches') Palaestra.matches.show(current, sub, extra);
+    var profile = tab === 'players' && !!sub;
+    Palaestra.show($('pal-members-view'), !profile);
+    Palaestra.show($('pal-profile'), profile);
+    if (profile) Palaestra.profile.show(current, sub);
   }
 
   function memberCard(player) {
     var item = el('li', 'pal-card pal-player');
     item.dataset.id = player.id;
     var head = el('div', 'pal-player-head');
-    head.appendChild(el('h3', 'pal-player-name', player.name));
+    var title = el('h3', 'pal-player-name');
+    var link = el('a', 'pal-link', player.name);
+    link.href = '#league/' + current.id + '/players/' + player.id;
+    title.appendChild(link);
+    head.appendChild(title);
     if (player.nickname) head.appendChild(el('span', 'pal-nickname', '“' + player.nickname + '”'));
     item.appendChild(head);
     var tags = el('p', 'pal-league-tags');
@@ -667,7 +678,7 @@
     forget: function () {
       current = null;
     },
-    show: function (id, wantedTab, wantedSub) {
+    show: function (id, wantedTab, wantedSub, wantedExtra) {
       wire();
       closePicker();
       Palaestra.say($('pal-league-error'), '');
@@ -675,6 +686,7 @@
       Palaestra.league.notice = '';
       tab = wantedTab || 'standings';
       sub = wantedSub || '';
+      extra = wantedExtra || '';
       // The same league, only another tab: no need to read it again.
       if (current && current.id === id) {
         drawHead();

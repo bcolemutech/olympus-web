@@ -598,6 +598,11 @@ describe('palaestraSetLeaguePlayers: adding', () => {
       name: 'Ann',
       tier: 5,
       displayRating: 455.2,
+      // Ranked at once (P-206): nobody has played, so both share first.
+      rank: 1,
+      provisional: true,
+      games: 0,
+      updatedAt: expect.anything(),
     });
   });
 

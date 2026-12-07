@@ -209,6 +209,12 @@ describe('a player’s home screen', () => {
           wheres: [{ field: 'admins', op: 'array-contains', value: 'zed' }],
           limit: 100,
         },
+        // Their own players, for rank and Play next (P-206)
+        {
+          name: 'palaestra_players',
+          wheres: [{ field: 'uid', op: '==', value: 'zed' }],
+          limit: 10,
+        },
       ]);
     }
   );
@@ -300,7 +306,14 @@ describe('an app admin’s home screen', () => {
       'Tuesday Nine-Ball',
     ]);
     expect(new Set(rows.map((r) => r[1].split('\n')[0]))).toEqual(new Set(['App admin']));
-    expect(await queries(page)).toEqual([{ name: 'palaestra_leagues', wheres: [], limit: 100 }]);
+    expect(await queries(page)).toEqual([
+      { name: 'palaestra_leagues', wheres: [], limit: 100 },
+      {
+        name: 'palaestra_players',
+        wheres: [{ field: 'uid', op: '==', value: 'boss' }],
+        limit: 10,
+      },
+    ]);
   });
 
   run('also sees the admin entry points', { claims: APP_ADMIN, uid: 'boss' }, async (page) => {

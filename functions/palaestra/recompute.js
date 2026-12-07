@@ -5,13 +5,17 @@ const { FieldValue } = require('firebase-admin/firestore');
 const { HttpsError } = require('firebase-functions/v2/https');
 const { fit } = require('./rating');
 const { addAudit } = require('./audit');
+const { createStandingsService } = require('./standings');
 
 /**
  * The Palaestra's recompute (planning/the-palaestra-design.md §4.1, §11;
  * P-203 / #960): fits every player's rating from every final match
  * (./rating.js) and writes what changed to the player documents, with a
  * `history/{matchId}` entry, rating before and after, for the players of the
- * matches that asked for it. Standings are left to P-206.
+ * matches that asked for it. Each player's `stats.matches` and
+ * `stats.matchesWon` are counted from the same matches, and every league's
+ * standings are rebuilt from them with the new ratings (./standings.js,
+ * P-206), so a result, an edit and a void each reach the table.
  *
  *   const ratings = createRecomputeService({ db, now?, leaseMs? });
  *   ratings.onMatchWritten(before, after, matchId)   // the trigger
@@ -72,6 +76,7 @@ function createRecomputeService({ db, now = () => Date.now(), leaseMs = LEASE_MS
   const metaRef = db.collection(META).doc(META_ID);
   const playersRef = db.collection(PLAYERS);
   const matchesRef = db.collection(MATCHES);
+  const standings = createStandingsService({ db });
 
   // Asks for a recompute; true when this caller holds the lease and must run it.
   async function request(holder, item) {
@@ -133,6 +138,15 @@ function createRecomputeService({ db, now = () => Date.now(), leaseMs = LEASE_MS
     });
     const matches = matchSnap.docs.map((d) => d.data());
     const result = fit({ players, matches, now: now() });
+    const matchCounts = {};
+    for (const m of matches) {
+      if (!Array.isArray(m.playerIds)) continue;
+      for (const pid of m.playerIds) {
+        const c = (matchCounts[pid] = matchCounts[pid] || { matches: 0, matchesWon: 0 });
+        c.matches += 1;
+        if (m.winnerId === pid) c.matchesWon += 1;
+      }
+    }
 
     const ops = [];
     const changed = [];
@@ -141,6 +155,13 @@ function createRecomputeService({ db, now = () => Date.now(), leaseMs = LEASE_MS
       const was = current[id];
       const diff = {};
       for (const key of RATED) if (was[key] !== next[key]) diff[key] = next[key];
+      // Matches played and won (other stats come from the live scorer, P-302).
+      const stats = was.stats || {};
+      const played = matchCounts[id] || { matches: 0, matchesWon: 0 };
+      if ((stats.matches || 0) !== played.matches) diff['stats.matches'] = played.matches;
+      if ((stats.matchesWon || 0) !== played.matchesWon) {
+        diff['stats.matchesWon'] = played.matchesWon;
+      }
       if (!Object.keys(diff).length) continue;
       diff.updatedAt = FieldValue.serverTimestamp();
       ops.push((b) => b.update(playersRef.doc(id), diff));
@@ -185,6 +206,13 @@ function createRecomputeService({ db, now = () => Date.now(), leaseMs = LEASE_MS
       ops.slice(i, i + CHUNK).forEach((op) => op(batch));
       await batch.commit();
     }
+
+    // Every league's table, from the same matches and the new ratings.
+    const shown = {};
+    for (const id of Object.keys(current)) {
+      shown[id] = { ...current[id], ...(result.ratings[id] || {}) };
+    }
+    await standings.rebuild(null, { matches, players: shown });
     return {
       players: Object.keys(result.ratings).length,
       changed,

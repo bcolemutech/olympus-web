@@ -151,6 +151,7 @@ function stub({ uid, claims, players, leagues, callError }) {
   const collection = (name) => ({
     ...makeQuery(name, [], null, undefined),
     doc: (id) => ({
+      collection: (sub) => collection(`${name}/${id}/${sub}`),
       get() {
         queries.push({ name, doc: id });
         if (window.__failReads)
@@ -709,9 +710,9 @@ describe('the settings form', () => {
 
   // The live race preview (P-204): §5.2's pairs under the settings being typed.
   const previewRows = (page) =>
-    page.locator('#pal-race-preview tbody tr').evaluateAll((rows) =>
-      rows.map((row) => [...row.cells].map((c) => c.textContent))
-    );
+    page
+      .locator('#pal-race-preview tbody tr')
+      .evaluateAll((rows) => rows.map((row) => [...row.cells].map((c) => c.textContent)));
 
   run(
     'the race preview shows §5.2, and changing the race settings updates it',
