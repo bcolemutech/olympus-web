@@ -6,7 +6,9 @@
   // classifications (made and changed here, QM3), the timeline's lanes, the
   // custom fields, the calendar's link, the project's versions, rename and
   // delete. Each part is as it was on the project's home (M-102 to M-302),
-  // and shows its controls behind the page's own Edit (M-601).
+  // and shows its controls behind the page's own Edit (M-601). Printing the
+  // project (M-402) and exporting it as Markdown (M-403) are there while
+  // reading: they change nothing.
 
   var Muse = window.Muse;
   var state = Muse.state;
@@ -73,6 +75,55 @@
     Muse.say(Muse.$('muse-p-rename-error'), '');
   }
 
+  // ── The Markdown export (MU3, MU4; M-403) ──
+  // museExport builds the zip in Storage and gives a link that lasts an hour;
+  // the page waits, then opens it, which downloads it (it is sent as an
+  // attachment), and keeps the link in view in case the download was stopped.
+  var exporting = null;
+
+  function resetExport() {
+    Muse.say(Muse.$('muse-p-export-status'), '');
+    Muse.say(Muse.$('muse-p-export-error'), '');
+    Muse.show(Muse.$('muse-p-export-ready'), false);
+    Muse.$('muse-p-export-btn').disabled = !!exporting;
+  }
+
+  function exportMarkdown() {
+    var p = project();
+    if (!p || exporting) return;
+    var button = Muse.$('muse-p-export-btn');
+    resetExport();
+    button.disabled = true;
+    Muse.say(Muse.$('muse-p-export-status'), 'Exporting… a big project takes a minute.');
+    exporting = firebase
+      .functions()
+      .httpsCallable('museExport', { timeout: 540000 })({ projectId: p.id })
+      .then(function (result) {
+        var done = result.data;
+        if (!project() || project().id !== p.id) return;
+        Muse.say(Muse.$('muse-p-export-status'), '');
+        var link = Muse.$('muse-p-export-link');
+        link.href = done.link;
+        link.textContent = done.name;
+        Muse.show(Muse.$('muse-p-export-ready'), true);
+        var a = document.createElement('a');
+        a.href = done.link;
+        a.download = done.name;
+        a.rel = 'noopener';
+        document.body.appendChild(a);
+        a.click();
+        a.remove();
+      })
+      .catch(function (err) {
+        Muse.say(Muse.$('muse-p-export-status'), '');
+        Muse.say(Muse.$('muse-p-export-error'), 'It couldn’t be exported: ' + err.message);
+      })
+      .then(function () {
+        exporting = null;
+        button.disabled = false;
+      });
+  }
+
   Muse.settingsPage = {
     init: function () {
       Muse.$('muse-p-rename-form').addEventListener('submit', function (event) {
@@ -98,6 +149,7 @@
         confirmDelete(false);
       });
       Muse.$('muse-p-delete-yes').addEventListener('click', remove);
+      Muse.$('muse-p-export-btn').addEventListener('click', exportMarkdown);
 
       versionBox = Muse.versionForm.mount(Muse.$('muse-p-versions-box'), function () {
         return { projectId: project().id, collection: null, id: null };
@@ -132,6 +184,7 @@
         drawHead();
         drawCalendar();
         Muse.print.drawSettings();
+        resetExport();
         Muse.classifications.show();
         return true;
       });

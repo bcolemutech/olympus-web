@@ -287,6 +287,7 @@ const READING = [
   /^button\.muse-chip:/,
   /^muse-(e|c|tl|sc)-print$/,
   /^muse-p-print-/,
+  /^muse-p-export-/,
 ];
 const reading = (name) => READING.some((re) => re.test(name));
 

@@ -1,6 +1,6 @@
 # The Muse — Design Document v0.1
 
-**Status:** Decided 2026-11-20. Epics M-100 (#888), M-200 (#895), M-300 (#896), M-400 (#897) and M-500 (#898) filed. **M-100 shipped 2026-11-23** (M-101 to M-107, #889–#894 and #906). **M-200 shipped 2026-11-25** (M-201 to M-203, #914–#916). **M-300's details decided 2026-11-25** (§3, "M-300 details"), its sub-issues M-301 to M-304 filed as #922–#925 (§7); M-301 built 2026-11-26, M-302 built 2026-11-28, M-303 built 2026-11-30, M-304 checked by hand 2026-12-03, and **M-300 shipped 2026-12-03**. **M-600, a quieter Muse,** added and decided 2026-12-04 (§3, "M-600 details"), filed as #971 with M-601 to M-604 (#972–#975); M-601 built 2026-12-04, M-602 and M-603 built 2026-12-04, M-604 checked by hand, and **M-600 shipped 2026-12-05**. **M-400's details decided 2026-12-07** (§3, "M-400 details"), its sub-issues M-401 to M-404 filed as #992–#995 (§7); M-401 and M-402 built 2026-12-07; M-400 is next. M-500's sub-issues are filed when it is next.
+**Status:** Decided 2026-11-20. Epics M-100 (#888), M-200 (#895), M-300 (#896), M-400 (#897) and M-500 (#898) filed. **M-100 shipped 2026-11-23** (M-101 to M-107, #889–#894 and #906). **M-200 shipped 2026-11-25** (M-201 to M-203, #914–#916). **M-300's details decided 2026-11-25** (§3, "M-300 details"), its sub-issues M-301 to M-304 filed as #922–#925 (§7); M-301 built 2026-11-26, M-302 built 2026-11-28, M-303 built 2026-11-30, M-304 checked by hand 2026-12-03, and **M-300 shipped 2026-12-03**. **M-600, a quieter Muse,** added and decided 2026-12-04 (§3, "M-600 details"), filed as #971 with M-601 to M-604 (#972–#975); M-601 built 2026-12-04, M-602 and M-603 built 2026-12-04, M-604 checked by hand, and **M-600 shipped 2026-12-05**. **M-400's details decided 2026-12-07** (§3, "M-400 details"), its sub-issues M-401 to M-404 filed as #992–#995 (§7); M-401, M-402 and M-403 built 2026-12-07; M-404, testing by hand, is next. M-500's sub-issues are filed when it is next.
 **Project:** Olympus (`olympus-dfa00`)
 **Phase:** The Muse, its own app and phase (milestone #27), prefix **M-**, label `muse`. From idea #873.
 **Depends on:** the Image Studio (L-700, [`the-image-studio.md`](./the-image-studio.md)), the MCP host (MCP Initiative 1, [`initiative-1-mcp-foundation.md`](./initiative-1-mcp-foundation.md)).
@@ -513,6 +513,15 @@ M-401, M-402 and M-403 can be built side by side.
 - **The project's PDF reads each element whole once** (`elements.all`, the relationships in one read) and draws it with the page's own parts (`element.factsInto`, `classPath`, `project.statsInto`, `timelinePage.printList`), so paper and screen read alike. Its contents page lists every element's name by group; a printed page has no number to point to.
 - **A schematic prints as the stage whole:** the page sizes its canvas in pixels and zooms it with a transform, so on paper both are reset and its pins stay at their places however it was zoomed.
 - **The timeline's list prints what its filters keep;** the project's PDF, with no timeline open, everything on it.
+
+**Decided while building M-403 (2026-12-07):**
+
+- **The zip is written as it goes,** by a small writer of our own (`functions/muse/zip.js`, Node's `zlib`), straight into Storage: one file held at a time, so no package is added and memory stays bounded. The pages are pure functions (`functions/muse/export.js`); `exporter.js` reads and writes.
+- **The link carries a download token, and the zip is deleted an hour on** by a Cloud Tasks queue (`museExportExpire`), as the studio queues its jobs, rather than a signed URL, which needs the functions' account to sign as itself. If the deletion can't be queued, no link is given; each export also clears its owner's older ones.
+- **Classes are `Classes/<classification>/<class>.md`,** with `Classes/<classification>.md` as its tree; schematics are `Schematics/<element> - <schematic>.md`; the README lists everything.
+- **Only the links written in a text become links.** Names the page links as it draws them stay words, so the export says what the writer wrote. A field linking to an element links to its page.
+- **A photo whose files are gone is left out,** as the page leaves it out, so no page links to an image the zip hasn't.
+- **Front matter's values are as they read:** dates in the project's form, a linked element by its name, classes as paths; fields under `fields`, by label.
 
 ### Later epics (planned; filed when next)
 

@@ -82,6 +82,15 @@ service firebase.storage {
       allow read: if isOwner(uid) && hasApp('loom');
     }
 
+    // ── The Muse's Markdown exports (M-403) ───────────────
+    // muse_exports/{uid}/{exportId}.zip: a project zipped by museExport, read
+    // by its owner only (the link it gives carries a download token, and the
+    // zip is deleted an hour on); only the server writes.
+
+    match /muse_exports/{uid}/{file} {
+      allow read: if isOwner(uid) && hasApp('muse');
+    }
+
     // ── World map images ──────────────────────────────────
     // The world map (map.png), towns' art (town-<settlement>-<n>.png) and
     // battle maps' art (map-<map>-<n>.png),

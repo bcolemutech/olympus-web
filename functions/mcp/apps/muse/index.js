@@ -258,7 +258,7 @@ function museStudioTools({ studio, store }) {
   });
 }
 
-function museApp({ store, studio }) {
+function museApp({ store, studio, exporter }) {
   const run = (fn) => (ctx, args) => relay(() => fn(ctx, args));
   const withPage = (pid, element) => ({
     ...element,
@@ -1300,6 +1300,27 @@ function museApp({ store, studio }) {
         ),
       },
 
+      // ── The Markdown export (M-403) ──
+      ...(exporter
+        ? [
+            {
+              name: 'export',
+              title: 'Export as Markdown',
+              description:
+                'The whole project as a zip of Markdown pages, for Obsidian, Craft or any notes ' +
+                'app: README.md (the cover, summary and contents), a folder per group with a page ' +
+                'per element (YAML front matter, then the page as it reads), Classes/, ' +
+                'Schematics/, Timeline.md, Retired/ and images/ (each photo at most 2048 px). ' +
+                'Links between pages are ordinary relative links. Gives a download link that ' +
+                'lasts an hour (expiresAt); give it to the user to download. Big projects take ' +
+                'a while.',
+              inputSchema: { projectId },
+              annotations: { ...writes, idempotentHint: false },
+              handler: run(async (ctx, args) => exporter().exportProject(ctx.uid, args.projectId)),
+            },
+          ]
+        : []),
+
       // ── The image studio ──
       ...(studio ? museStudioTools({ studio, store }) : []),
     ],
@@ -1338,6 +1359,7 @@ function register(registry) {
     APP_ID,
     museApp({
       store,
+      exporter: () => require('../../../muse/exporter').productionExporter(),
       studio: {
         library: () => studio().library,
         costs: () => studio().costs,
