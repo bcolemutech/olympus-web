@@ -1093,3 +1093,138 @@ describe('access', () => {
     );
   });
 });
+
+describe('versions over the connector (M-401)', () => {
+  const elementDoc = async (pid, id) =>
+    (await db.doc(`muse_projects/${pid}/elements/${id}`).get()).data();
+
+  test('an element changed by update_element is listed, compared and reverted', async () => {
+    const { project, peter } = await court();
+    const pid = project.id;
+    await call(ann, 'update_element', {
+      projectId: pid,
+      elementId: peter.id,
+      name: 'Peter the Drowned',
+      bio: 'Rules from the deep.',
+    });
+    const listed = await call(ann, 'list_versions', { projectId: pid, elementId: peter.id });
+    expect(listed.thing).toEqual({ kind: 'element', id: peter.id });
+    expect(listed.kept).toBe(50);
+    const before = listed.versions.find((v) => v.label === 'Kept before Claude changed it');
+    expect(before).toMatchObject({ name: null, by: expect.stringMatching(/^Claude/) });
+    expect(before.at).toEqual(expect.stringMatching(/^\d{4}-/));
+
+    const opened = await call(ann, 'get_version', { projectId: pid, versionId: before.id });
+    expect(opened.version.thing).toEqual({ kind: 'element', id: peter.id });
+    const keys = opened.changes.map((c) => c.key);
+    expect(keys).toEqual(expect.arrayContaining(['name', 'bio']));
+    expect(opened.changes.find((c) => c.key === 'name')).toMatchObject({
+      then: 'King Peter',
+      now: 'Peter the Drowned',
+    });
+    const bio = opened.changes.find((c) => c.key === 'bio');
+    expect(bio.words.some((run) => run.op === 'add' && run.text.includes('the deep'))).toBe(true);
+    expect(opened.snapshot).toBeUndefined();
+    const full = await call(ann, 'get_version', {
+      projectId: pid,
+      versionId: before.id,
+      full: true,
+    });
+    expect(full.snapshot.name).toBe('King Peter');
+
+    const done = await call(ann, 'revert', { projectId: pid, versionId: before.id });
+    expect(done.reverted.id).toBe(before.id);
+    expect(done.kept.name).toBe('Before reverting to “Kept before Claude changed it”');
+    expect(done.left).toBeUndefined();
+    const back = await elementDoc(pid, peter.id);
+    expect(back.name).toBe('King Peter');
+    expect(back.bio).toMatch(/^Rules from \[Old Brass\]/);
+    expect(back.mentions).toHaveLength(1);
+    const line = (await db.doc(`muse_projects/${pid}/index/${back.shard}`).get()).data().entries[
+      peter.id
+    ];
+    expect(line.name).toBe('King Peter');
+    const found = await call(ann, 'find_elements', { projectId: pid, query: 'King Peter' });
+    expect(JSON.stringify(found)).toContain(peter.id);
+
+    // The present was kept first, by the connector, so the revert can be undone.
+    const again = await call(ann, 'list_versions', { projectId: pid, elementId: peter.id });
+    const kept = again.versions.find((v) => v.id === done.kept.id);
+    expect(kept.name).toBe(done.kept.name);
+    expect(again.versions[0].id).toBe(done.kept.id);
+    const undo = await call(ann, 'revert', { projectId: pid, versionId: done.kept.id });
+    expect(undo.reverted.id).toBe(done.kept.id);
+    expect((await elementDoc(pid, peter.id)).name).toBe('Peter the Drowned');
+  });
+
+  test('a photo deleted from the studio since is left out, and said', async () => {
+    const { project, peter } = await court();
+    const pid = project.id;
+    await call(ann, 'update_element', { projectId: pid, elementId: peter.id, bio: 'Changed.' });
+    const { versions } = await call(ann, 'list_versions', { projectId: pid, elementId: peter.id });
+    await call(ann, 'remove_photo', { projectId: pid, elementId: peter.id, imageId: IMG });
+    await db.doc(`studio_images/${IMG}`).delete();
+    const before = versions.find((v) => v.by.startsWith('Claude'));
+    const done = await call(ann, 'revert', { projectId: pid, versionId: before.id });
+    expect(done.left).toEqual(['A photo deleted from the studio since was left out.']);
+    const back = await elementDoc(pid, peter.id);
+    expect(back.images).toEqual([]);
+    expect(back.bio).toMatch(/^Rules from/);
+  });
+
+  test('the project and a class are reverted too', async () => {
+    const { project } = await court();
+    const pid = project.id;
+    await call(ann, 'update_project', { projectId: pid, title: 'The Drowned Court' });
+    const listed = await call(ann, 'list_versions', { projectId: pid });
+    expect(listed.thing).toEqual({ kind: 'project', id: null });
+    const opened = await call(ann, 'get_version', {
+      projectId: pid,
+      versionId: listed.versions[0].id,
+    });
+    expect(opened.changes).toEqual([
+      { key: 'title', label: 'Title', then: 'The Court', now: 'The Drowned Court' },
+    ]);
+    await call(ann, 'revert', { projectId: pid, versionId: listed.versions[0].id });
+    expect((await call(ann, 'get_project', { projectId: pid })).title).toBe('The Court');
+
+    await call(ann, 'create_classification', { projectId: pid, type: 'character', name: 'Rank' });
+    const made = await call(ann, 'create_class', {
+      projectId: pid,
+      classificationId: 'Rank',
+      name: 'King',
+      description: 'Who rules.',
+    });
+    await call(ann, 'update_class', {
+      projectId: pid,
+      classId: made.id,
+      description: 'Rulers.',
+    });
+    const classVersions = await call(ann, 'list_versions', {
+      projectId: pid,
+      classId: made.id,
+    });
+    expect(classVersions.thing.kind).toBe('class');
+    await call(ann, 'revert', { projectId: pid, versionId: classVersions.versions[0].id });
+    const cls = (await db.doc(`muse_projects/${pid}/classes/${made.id}`).get()).data();
+    expect(cls.description).toBe('Who rules.');
+  });
+
+  test('another user’s versions are not found', async () => {
+    const { project, peter } = await court();
+    await call(ann, 'update_element', { projectId: project.id, elementId: peter.id, bio: 'x' });
+    const { versions } = await call(ann, 'list_versions', {
+      projectId: project.id,
+      elementId: peter.id,
+    });
+    await expect(
+      call(bob, 'get_version', { projectId: project.id, versionId: versions[0].id })
+    ).rejects.toThrow(/not found/i);
+    await expect(
+      call(bob, 'revert', { projectId: project.id, versionId: versions[0].id })
+    ).rejects.toThrow(/not found/i);
+    await expect(
+      call(ann, 'get_version', { projectId: project.id, versionId: 'v_none' })
+    ).rejects.toThrow('Version not found.');
+  });
+});

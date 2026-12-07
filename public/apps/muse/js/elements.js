@@ -211,6 +211,20 @@
     mentionedIn: mentionedIn,
     projectRef: projectRef,
     typeOf: typeOf,
+
+    // What checking an element of `type` needs of the project (./model.js
+    // checkElement's context), for a revert (M-401, ./revert.js).
+    contextFor: function (type) {
+      return Object.assign(
+        {
+          defs: defsFor(type),
+          elementType: typeOf,
+          tree: state.tree,
+          calendar: Muse.calendar.of(state.project),
+        },
+        timelineContext()
+      );
+    },
     parentOf: parentOf,
     nameOf: nameOf,
     defsFor: defsFor,

@@ -1,6 +1,6 @@
 # The Muse — Design Document v0.1
 
-**Status:** Decided 2026-11-20. Epics M-100 (#888), M-200 (#895), M-300 (#896), M-400 (#897) and M-500 (#898) filed. **M-100 shipped 2026-11-23** (M-101 to M-107, #889–#894 and #906). **M-200 shipped 2026-11-25** (M-201 to M-203, #914–#916). **M-300's details decided 2026-11-25** (§3, "M-300 details"), its sub-issues M-301 to M-304 filed as #922–#925 (§7); M-301 built 2026-11-26, M-302 built 2026-11-28, M-303 built 2026-11-30, M-304 checked by hand 2026-12-03, and **M-300 shipped 2026-12-03**. **M-600, a quieter Muse,** added and decided 2026-12-04 (§3, "M-600 details"), filed as #971 with M-601 to M-604 (#972–#975); M-601 built 2026-12-04, M-602 and M-603 built 2026-12-04, M-604 checked by hand, and **M-600 shipped 2026-12-05**. **M-400's details decided 2026-12-07** (§3, "M-400 details"), its sub-issues M-401 to M-404 filed as #992–#995 (§7); M-400 is next. M-500's sub-issues are filed when it is next.
+**Status:** Decided 2026-11-20. Epics M-100 (#888), M-200 (#895), M-300 (#896), M-400 (#897) and M-500 (#898) filed. **M-100 shipped 2026-11-23** (M-101 to M-107, #889–#894 and #906). **M-200 shipped 2026-11-25** (M-201 to M-203, #914–#916). **M-300's details decided 2026-11-25** (§3, "M-300 details"), its sub-issues M-301 to M-304 filed as #922–#925 (§7); M-301 built 2026-11-26, M-302 built 2026-11-28, M-303 built 2026-11-30, M-304 checked by hand 2026-12-03, and **M-300 shipped 2026-12-03**. **M-600, a quieter Muse,** added and decided 2026-12-04 (§3, "M-600 details"), filed as #971 with M-601 to M-604 (#972–#975); M-601 built 2026-12-04, M-602 and M-603 built 2026-12-04, M-604 checked by hand, and **M-600 shipped 2026-12-05**. **M-400's details decided 2026-12-07** (§3, "M-400 details"), its sub-issues M-401 to M-404 filed as #992–#995 (§7); M-401 built 2026-12-07; M-400 is next. M-500's sub-issues are filed when it is next.
 **Project:** Olympus (`olympus-dfa00`)
 **Phase:** The Muse, its own app and phase (milestone #27), prefix **M-**, label `muse`. From idea #873.
 **Depends on:** the Image Studio (L-700, [`the-image-studio.md`](./the-image-studio.md)), the MCP host (MCP Initiative 1, [`initiative-1-mcp-foundation.md`](./initiative-1-mcp-foundation.md)).
@@ -497,6 +497,15 @@ M-602 and M-603 can be built side by side once M-601 is in.
 | M-404 | Testing the epic by hand        | #995  | M-401–M-403 | Sonnet |
 
 M-401, M-402 and M-403 can be built side by side.
+
+**Decided while building M-401 (2026-12-07):**
+
+- **Comparing and reverting are their own shared file,** `revert.js` (the page's and `functions/muse/`'s, the same bytes), so `versions.js` stays free of the other plans; the revert runs a version back through each thing's own save (`model.checkElement` and `planUpdate`, `classes.planUpdateClass`, `schematics.planUpdate`), so the index line, `mentions`, `first` and `timeline` are worked out again and the rules check it as any save.
+- **An element stays retired or live as it is now;** a revert says so when the version differs.
+- **Left out, and said:** a class, a lane, an epoch, a residence, a photo (no longer in the studio), a point's element and a field no longer in the project. A field's or a date's value that no longer passes its check is left as it is now; a class's old name taken by a sibling too.
+- **A project's revert writes its document whole,** fields, lanes and calendar too; events in a lane it takes away are then left in none, and timelines brought up to its fields, as setting them does.
+- **Words:** an unchanged run shorter than the changes on both sides of it (a lone "the") is counted in them, so a rewritten sentence reads as one removal and one addition.
+- **The list is opened by "Earlier versions"** while editing, so a page reads no versions until asked.
 
 ### Later epics (planned; filed when next)
 
