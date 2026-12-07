@@ -9,7 +9,8 @@ const { HttpsError } = require('firebase-functions/v2/https');
  * league admin is named in a league's `admins`, which only a league says, so
  * each write checks the leagues it touches (`canManage`).
  *
- * A caller is `{ uid, appAdmin }`; the connector (P-207) makes the same shape.
+ * A caller is `{ uid, appAdmin }`; the connector (P-207) makes the same shape,
+ * with `actor: 'mcp:<uid>'`, which its audit entries name (`actorOf`).
  */
 
 function callerOf(request) {
@@ -36,4 +37,9 @@ function canManage(caller, leagues) {
   );
 }
 
-module.exports = { callerOf, canManage };
+// Who an audit entry names: the connector's `mcp:<uid>`, else the uid.
+function actorOf(caller) {
+  return typeof caller.actor === 'string' && caller.actor ? caller.actor : caller.uid;
+}
+
+module.exports = { callerOf, canManage, actorOf };

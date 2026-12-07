@@ -5,7 +5,7 @@ const { handleMcpRequest } = require('./transport');
 const { resolveOrigin } = require('./config');
 const { verifyAccessToken } = require('./oauth/tokens');
 const { scopeForAppId } = require('./oauth/config');
-const { ToolError } = require('./registry');
+const { ToolError, refusalFor } = require('./registry');
 const { noopAuditLog } = require('./audit');
 const { unlimited } = require('./rate-limit');
 
@@ -24,6 +24,10 @@ const { unlimited } = require('./rate-limit');
 //   4. Grant check (phase 1h): the token's grant (`gid`) must exist and not be
 //      revoked. One document read per request, so a revoked connection is
 //      refused on its very next call rather than when its token expires.
+//
+//   5. An app that asks more than its claim (`requires`, registry.js; the
+//      Palaestra's connector is for its app admins, P-207) has the user's
+//      claims read as they are now, one Auth read per request, and checked.
 //
 // Handlers then receive ctx = { uid, appId, grantId, claims } where claims is
 // the verified token payload. Every tool call is rate limited per user and app
@@ -227,7 +231,7 @@ async function buildAppServer(app, ctx, services) {
 async function handleAppRequest(
   req,
   res,
-  { registry, appId, getGrant, audit = noopAuditLog, rateLimiter = unlimited }
+  { registry, appId, getGrant, getClaims, audit = noopAuditLog, rateLimiter = unlimited }
 ) {
   if (typeof getGrant !== 'function') throw new Error('handleAppRequest requires getGrant.');
   const app = registry.getApp(appId);
@@ -235,8 +239,26 @@ async function handleAppRequest(
     res.status(404).json({ error: 'not_found', message: 'No MCP resource at this path.' });
     return;
   }
+  // No permissive default: an app that asks more than its claim is never
+  // served without its check.
+  if (app.requires && typeof getClaims !== 'function') {
+    throw new Error(`handleAppRequest requires getClaims for ${appId}.`);
+  }
   const ctx = await authenticate(req, res, appId, { getGrant, audit });
   if (!ctx) return;
+  if (app.requires) {
+    const refused = refusalFor(app, await getClaims(ctx.uid));
+    if (refused) {
+      await audit.record('access_rejected', {
+        appId,
+        uid: ctx.uid,
+        grantId: ctx.grantId,
+        reason: 'no_role',
+      });
+      res.status(403).json({ error: 'access_denied', message: refused });
+      return;
+    }
+  }
   const services = { audit, rateLimiter };
   await handleMcpRequest(req, res, () => buildAppServer(app, ctx, services));
 }

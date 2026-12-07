@@ -100,6 +100,9 @@ function createAuthorizeHandler(deps) {
     store,
     verifyIdToken,
     isKnownApp,
+    // refusal(appId, claims) -> why these claims (the decoded ID token) may
+    // not connect an app that asks more than its claim, or null (P-207).
+    refusal = () => null,
     audit = noopAuditLog,
     rateLimiter = unlimited,
     now = () => Date.now(),
@@ -244,6 +247,19 @@ function createAuthorizeHandler(deps) {
         `You do not have access to ${appNameFromId(appId)}.`,
         403
       );
+    }
+
+    // More than the claim, where the app asks it: the Palaestra's connector is
+    // for its app admins only (PL11, P-207).
+    const refused = refusal(appId, decoded);
+    if (refused) {
+      await audit.record('authorization_denied', {
+        uid,
+        clientId: params.clientId,
+        appId,
+        reason: 'no_role',
+      });
+      return oauthError(res, 'access_denied', refused, 403);
     }
 
     const code = generateAuthCode();

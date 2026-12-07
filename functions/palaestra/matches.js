@@ -4,7 +4,7 @@ const { Timestamp } = require('firebase-admin/firestore');
 const { HttpsError } = require('firebase-functions/v2/https');
 const races = require('./race');
 const { addAudit, plain } = require('./audit');
-const { canManage } = require('./access');
+const { canManage, actorOf } = require('./access');
 const { pairingId } = require('./players');
 
 /**
@@ -224,7 +224,7 @@ function createMatchService({ db, now = () => Timestamp.now() }) {
       tx.set(ref, match);
       tx.update(pairingRef, { liveMatchId: ref.id });
       addAudit(tx, db, {
-        actor: caller.uid,
+        actor: actorOf(caller),
         action: 'match.start',
         leagueId,
         target: { type: 'match', id: ref.id },
@@ -278,7 +278,7 @@ function createMatchService({ db, now = () => Timestamp.now() }) {
         });
       }
       addAudit(tx, db, {
-        actor: caller.uid,
+        actor: actorOf(caller),
         action: 'match.result',
         leagueId: match.leagueId,
         target: { type: 'match', id: ref.id },
@@ -324,7 +324,7 @@ function createMatchService({ db, now = () => Timestamp.now() }) {
       const changes = { score, winnerId, editedBy: caller.uid, editedAt: now() };
       tx.update(ref, changes);
       addAudit(tx, db, {
-        actor: caller.uid,
+        actor: actorOf(caller),
         action: 'match.edit',
         leagueId: match.leagueId,
         target: { type: 'match', id: ref.id },
@@ -393,7 +393,7 @@ function createMatchService({ db, now = () => Timestamp.now() }) {
         if (Object.keys(update).length) tx.update(pairingRef, update);
       }
       addAudit(tx, db, {
-        actor: caller.uid,
+        actor: actorOf(caller),
         action: 'match.void',
         leagueId: match.leagueId,
         target: { type: 'match', id: ref.id },

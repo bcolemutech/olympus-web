@@ -4,7 +4,7 @@ const { FieldValue } = require('firebase-admin/firestore');
 const { HttpsError } = require('firebase-functions/v2/https');
 const config = require('./config');
 const { addAudit, plain } = require('./audit');
-const { canManage } = require('./access');
+const { canManage, actorOf } = require('./access');
 const { shown } = require('./rating');
 
 /**
@@ -252,7 +252,7 @@ function createPlayerService({ db, auth, sendSetupEmail }) {
       };
       batch.set(ref, doc);
       addAudit(batch, db, {
-        actor: caller.uid,
+        actor: actorOf(caller),
         action: 'player.create',
         target: { type: 'player', id: ref.id },
         after: summary(doc),
@@ -342,7 +342,7 @@ function createPlayerService({ db, auth, sendSetupEmail }) {
       }
       const next = { ...player, ...changes };
       addAudit(tx, db, {
-        actor: caller.uid,
+        actor: actorOf(caller),
         action: 'player.update',
         target: { type: 'player', id: playerId },
         before: summary(player),
@@ -420,7 +420,7 @@ function createPlayerService({ db, auth, sendSetupEmail }) {
         });
       });
       addAudit(tx, db, {
-        actor: caller.uid,
+        actor: actorOf(caller),
         action: action || (uid === null ? 'player.unlink' : 'player.link'),
         target: { type: 'player', id: playerId },
         before: { uid: current },
@@ -715,7 +715,7 @@ function createPlayerService({ db, auth, sendSetupEmail }) {
       del(players.doc(dupId)),
     ];
     addAudit({ set: (ref, entry) => tail.push(set(ref, entry)) }, db, {
-      actor: caller.uid,
+      actor: actorOf(caller),
       action: 'player.merge',
       target: { type: 'player', id: keeperId },
       before: { keeper: summary(keeper), duplicate: { id: dupId, ...summary(dup) } },

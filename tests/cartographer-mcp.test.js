@@ -283,7 +283,7 @@ describe('connector surface', () => {
   test('the production registration mounts the Cartographer beside Scriptorium and the Muse', () => {
     const prod = createRegistry();
     registerApps(prod);
-    expect(prod.appIds()).toEqual(['scriptorium', 'cartographer', 'muse']);
+    expect(prod.appIds()).toEqual(['scriptorium', 'cartographer', 'muse', 'palaestra']);
   });
 });
 

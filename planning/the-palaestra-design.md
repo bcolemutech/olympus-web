@@ -1,6 +1,6 @@
 # The Palaestra — Design Document v0.1
 
-**Status:** P-100 Foundations shipped (P-101, P-102); P-200 in progress (P-201 players and invites, P-202 leagues and pairings, P-203 the rating engine, P-204 races, P-205 matches, P-206 standings, home and profiles built; P-207 next). Gap sheet answered 2026-12-02 and open questions 2026-12-03 (§0). Epics P-100 to P-500 filed 2026-12-03 (#951–#955); stories for P-100 and P-200 filed (§16), the rest filed when next.
+**Status:** P-100 Foundations shipped (P-101, P-102); P-200 in progress (P-201 players and invites, P-202 leagues and pairings, P-203 the rating engine, P-204 races, P-205 matches, P-206 standings, home and profiles, P-207 the connector built; P-208 next). Gap sheet answered 2026-12-02 and open questions 2026-12-03 (§0). Epics P-100 to P-500 filed 2026-12-03 (#951–#955); stories for P-100 and P-200 filed (§16), the rest filed when next.
 **Project:** Olympus (`olympus-dfa00`)
 **Phase:** The Palaestra, its own app and phase, prefix **P-**, label `palaestra`, milestone #28 The Palaestra.
 **App:** `public/apps/palaestra/`, opened by a `palaestra` claim. **MCP connector:** `/mcp/palaestra`.
@@ -423,6 +423,8 @@ A connector on the existing MCP host (OAuth scope, audit log and rate limits as 
 - `recompute_ratings`
 
 Bulk-friendly: `create_player` and `add_players_to_league` accept arrays, so a league can be set up in one prompt.
+
+**Built (P-207):** `functions/mcp/apps/palaestra/` with the read and write tools above that P-200 needs (not yet `overdue_report`, `advance_cycle`, `record_forfeit`, `apply_sweep` or the tournament tools, which come with P-400 and P-500; `link_player_account` and `invite_player` added). The role is checked by a new `requires` on the registry: at consent, on every refresh and on every request against the user's claims as they are now. Each write calls the callable's service with the caller `{ uid, appAdmin: true, actor: 'mcp:<uid>' }`, so its audit entries name the connector. `record_match` starts and records a match in one call, checking the score against the race first so a bad score writes nothing. Players and leagues are named by id or by a name only one has.
 
 ---
 

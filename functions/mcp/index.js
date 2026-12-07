@@ -40,6 +40,13 @@ function services() {
   return _services;
 }
 
+// A user's custom claims as they are now, for a connector that asks more than
+// its claim (app-server.js; the Palaestra's, P-207): one Auth read a request.
+async function currentClaims(uid) {
+  const { getAuth } = require('firebase-admin/auth');
+  return (await getAuth().getUser(uid)).customClaims || {};
+}
+
 // OAuth authorization-server handlers (/register, /authorize, /token,
 // /revoke), built lazily on first use.
 let _oauth;
@@ -54,20 +61,22 @@ function oauthHandlers() {
     const { store, audit, rateLimiter } = services();
     const verifyIdToken = async (idToken) => {
       const decoded = await getAuth().verifyIdToken(idToken);
-      return { uid: decoded.uid, sub: decoded.sub, apps: decoded.apps };
+      return { uid: decoded.uid, sub: decoded.sub, apps: decoded.apps, roles: decoded.roles };
     };
     // Current app entitlements for a uid, re-checked on refresh so a revoked
-    // claim stops working within the access-token TTL.
+    // claim stops working within the access-token TTL. An app that asks more
+    // than its claim (the Palaestra's role, P-207) is left out unless met.
     const getEntitlements = async (uid) => {
-      const user = await getAuth().getUser(uid);
-      const apps = user.customClaims && user.customClaims.apps;
-      return Array.isArray(apps) ? apps : [];
+      const claims = (await getAuth().getUser(uid)).customClaims || {};
+      const apps = Array.isArray(claims.apps) ? claims.apps : [];
+      return apps.filter((appId) => !registry.refusal(appId, claims));
     };
     _oauth = {
       authorize: createAuthorizeHandler({
         store,
         verifyIdToken,
         isKnownApp: (appId) => registry.has(appId),
+        refusal: (appId, claims) => registry.refusal(appId, claims),
         audit,
         rateLimiter,
       }),
@@ -146,6 +155,7 @@ async function route(req, res) {
       registry,
       appId: appMatch[1],
       getGrant: (grantId) => store.getGrant(grantId),
+      getClaims: currentClaims,
       audit,
       rateLimiter,
     });

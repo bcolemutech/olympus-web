@@ -4,7 +4,7 @@ const { FieldValue } = require('firebase-admin/firestore');
 const { HttpsError } = require('firebase-functions/v2/https');
 const config = require('./config');
 const { addAudit, plain } = require('./audit');
-const { canManage } = require('./access');
+const { canManage, actorOf } = require('./access');
 const { pairingId } = require('./players');
 const { createStandingsService } = require('./standings');
 
@@ -256,7 +256,7 @@ function createLeagueService({ db, auth }) {
     const batch = db.batch();
     batch.set(ref, doc);
     addAudit(batch, db, {
-      actor: caller.uid,
+      actor: actorOf(caller),
       action: 'league.create',
       leagueId: ref.id,
       target: { type: 'league', id: ref.id },
@@ -340,7 +340,7 @@ function createLeagueService({ db, auth }) {
       // A league's name is shown with its standings and in its players' lists
       // only by reading the league, so no other document carries it.
       addAudit(tx, db, {
-        actor: caller.uid,
+        actor: actorOf(caller),
         action: 'league.update',
         leagueId,
         target: { type: 'league', id: leagueId },
@@ -531,7 +531,7 @@ function createLeagueService({ db, auth }) {
       });
     }
     addAudit({ set: (r, d) => q.set(r, d) }, db, {
-      actor: caller.uid,
+      actor: actorOf(caller),
       action: 'league.players',
       leagueId,
       target: { type: 'league', id: leagueId },
