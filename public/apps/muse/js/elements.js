@@ -248,6 +248,20 @@
         });
     },
 
+    // Every live element of a project, whole, in one read: for the print view
+    // of the project (M-402). Retired ones are left out, as the index leaves
+    // them out.
+    all: function (projectId) {
+      return projectRef(projectId)
+        .collection('elements')
+        .get()
+        .then(function (snap) {
+          return snap.docs.map(fromDoc).filter(function (e) {
+            return !e.retired && e.type;
+          });
+        });
+    },
+
     get: function (projectId, id) {
       return projectRef(projectId)
         .collection('elements')

@@ -165,8 +165,8 @@
     return { first: Muse.calendar.write(cal, first), last: Muse.calendar.write(cal, last) };
   }
 
-  function drawStats() {
-    var list = Muse.$('muse-p-stats');
+  // The stats as rows of `list`: the project's home, and its PDF (./print.js, M-402).
+  function statsInto(list) {
     list.textContent = '';
     var entries = (state.index && state.index.entries) || {};
     var ids = Object.keys(entries);
@@ -192,6 +192,10 @@
     });
   }
 
+  function drawStats() {
+    statsInto(Muse.$('muse-p-stats'));
+  }
+
   function draw() {
     drawHead();
     drawSummary();
@@ -200,6 +204,8 @@
   }
 
   Muse.project = {
+    statsInto: statsInto,
+
     init: function () {
       coverAdder = Muse.photos.adder(Muse.$('muse-p-head-cover-add'), {
         id: 'muse-p-cover',

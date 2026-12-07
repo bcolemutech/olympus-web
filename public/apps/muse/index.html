@@ -18,6 +18,8 @@
 
     <!-- App-specific styles -->
     <link rel="stylesheet" href="/apps/muse/muse.css" />
+    <!-- On paper (M-402): a page prints as it reads -->
+    <link rel="stylesheet" href="/apps/muse/print.css" media="print" />
   </head>
   <body>
     <!-- Shared header — rendered by app-header.js -->
@@ -299,6 +301,28 @@
           </div>
         </section>
 
+        <!-- The project's PDF (EX3; M-402): the groups ticked, saved from the print dialog -->
+        <section class="muse-card muse-print-settings" id="muse-p-print">
+          <h2 class="muse-heading">Print the project</h2>
+          <p class="muse-hint">
+            The cover, summary and a contents page, then each element of the groups you tick on a
+            page of its own. Save it as a PDF from the print dialog.
+          </p>
+          <div class="muse-p-print-groups" id="muse-p-print-groups"></div>
+          <label class="muse-check">
+            <input type="checkbox" id="muse-p-print-classes" />
+            The classes
+          </label>
+          <label class="muse-check">
+            <input type="checkbox" id="muse-p-print-timeline" />
+            The timeline’s list by date
+          </label>
+          <p class="muse-error hidden" id="muse-p-print-error" role="alert"></p>
+          <div class="muse-actions">
+            <button type="button" class="muse-btn" id="muse-p-print-btn">Print…</button>
+          </div>
+        </section>
+
         <section class="muse-card muse-settings" id="muse-p-settings">
           <h2 class="muse-heading">The project</h2>
 
@@ -471,6 +495,8 @@
             <a class="muse-btn muse-btn-quiet hidden" id="muse-e-timeline" href="#/">
               On the timeline
             </a>
+            <!-- Prints it as it reads, for a PDF (EX1; M-402) -->
+            <button type="button" class="muse-btn muse-btn-quiet" id="muse-e-print">Print</button>
           </div>
         </header>
 
@@ -685,6 +711,7 @@
           >
             Edit
           </button>
+          <button type="button" class="muse-btn muse-btn-quiet" id="muse-c-print">Print</button>
         </header>
 
         <section class="muse-card" id="muse-c-photos" aria-labelledby="muse-c-photos-heading">
@@ -986,6 +1013,10 @@
           >
             Edit
           </button>
+          <!-- Its list by date, of what the filters keep (EX4; M-402) -->
+          <button type="button" class="muse-btn muse-btn-quiet" id="muse-tl-print">
+            Print the list
+          </button>
         </div>
 
         <!-- Narrowing it (TV3): lanes shown, a class, what concerns an element -->
@@ -1098,6 +1129,10 @@
         <p class="muse-empty hidden" id="muse-tl-empty"></p>
       </section>
 
+      <!-- What the project's PDF and the timeline's list print (M-402): filled when
+           printed, shown only on paper -->
+      <div class="muse-print-sheet" id="muse-print-sheet" aria-hidden="true"></div>
+
       <!-- ── A project or element that isn't there ── -->
       <section class="hidden" id="muse-missing">
         <a class="muse-back" href="#/">&larr; All projects</a>
@@ -1151,6 +1186,7 @@
     <script src="/apps/muse/js/gallery.js"></script>
     <script src="/apps/muse/js/schematic-page.js"></script>
     <script src="/apps/muse/js/element.js"></script>
+    <script src="/apps/muse/js/print.js"></script>
     <script src="/apps/muse/js/classifications.js"></script>
     <script src="/apps/muse/js/class-page.js"></script>
     <script src="/apps/muse/js/app.js"></script>

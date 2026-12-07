@@ -301,6 +301,18 @@
     });
     open.appendChild(bar);
 
+    // Prints just this schematic: its picture with the numbered points, then
+    // their list (EX1; M-402).
+    var printRow = Muse.el('div', 'muse-sc-print-row');
+    ui.print = Muse.el('button', 'muse-btn muse-btn-quiet', 'Print this schematic');
+    ui.print.type = 'button';
+    ui.print.id = 'muse-sc-print';
+    ui.print.addEventListener('click', function () {
+      Muse.print.schematic();
+    });
+    printRow.appendChild(ui.print);
+    open.appendChild(printRow);
+
     var more = Muse.el('details', 'muse-sc-more muse-edit-only');
     ui.more = more;
     more.appendChild(Muse.el('summary', '', 'Change the picture'));

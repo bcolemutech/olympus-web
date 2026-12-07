@@ -664,14 +664,16 @@
   }
 
   // ── On a phone: a list by date (TV2) ────────────
-  function drawList() {
-    var box = Muse.$('muse-tl-list');
+  // `items` as a list by date, under era and year headings, into `box`. A row
+  // is a link to its element on a phone; on paper (`plain`, M-402) it is its
+  // words, as there is nothing to follow.
+  function listInto(box, items, plain) {
     box.textContent = '';
     var c = cal();
     var lastEra = null;
     var lastYear = null;
     var frag = document.createDocumentFragment();
-    v.items.forEach(function (item) {
+    items.forEach(function (item) {
       if (item.laneAt === -1) return;
       var from = T.spanOf(item.when).from;
       var era = CAL.eraOf(c, from.year);
@@ -684,8 +686,8 @@
         lastYear = from.year;
         frag.appendChild(Muse.el('h3', 'muse-tl-year', CAL.write(c, { year: from.year })));
       }
-      var a = Muse.el('a', 'muse-el-row muse-tl-row');
-      a.href = projectHash() + '/e/' + encodeURIComponent(item.id);
+      var a = Muse.el(plain ? 'div' : 'a', 'muse-el-row muse-tl-row');
+      if (!plain) a.href = projectHash() + '/e/' + encodeURIComponent(item.id);
       a.dataset.uid = item.uid;
       if (item.circa) a.classList.add('muse-tl-circa');
       a.appendChild(Muse.el('span', 'muse-el-row-name', item.label));
@@ -703,6 +705,10 @@
       frag.appendChild(a);
     });
     box.appendChild(frag);
+  }
+
+  function drawList() {
+    listInto(Muse.$('muse-tl-list'), v.items, false);
   }
 
   // Shows the canvas or the list, as the screen is wide or narrow.
@@ -725,6 +731,19 @@
   }
 
   Muse.timelinePage = {
+    // The timeline's list by date as text, into `box`: what the open
+    // timeline's filters keep, or, with no timeline open, everything the
+    // index puts on it (the project's PDF). For ./print.js (M-402, EX3, EX4).
+    printList: function (box) {
+      var items = v.shown ? v.items : null;
+      if (!items) {
+        items = TV.itemsOf(state.index.entries, state.project, TV.makeScale(cal()));
+        TV.layout(items, state.project.lanes || [], {});
+      }
+      listInto(box, items, true);
+      return box.querySelectorAll('.muse-tl-row').length;
+    },
+
     init: function () {
       var canvas = Muse.$('muse-tl-canvas');
       wire(canvas);

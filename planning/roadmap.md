@@ -171,26 +171,26 @@ The other gaps, each designed when next: the **dungeon epic** is now L-980 (abov
 
 A world bible and manuscript app of its own, in the spirit of Campfire, from idea #873. No AI is built in: Claude works on projects over its own MCP connector. Design: [`the-muse.md`](./the-muse.md). Its order puts manuscripts last; no bridge to Loom worlds is built, since Claude reads a project over MCP when building a world.
 
-| Epic                                            | State                                                                      |
-| ----------------------------------------------- | -------------------------------------------------------------------------- |
-| **M-100 Projects and elements** (#888)          | ✅ Shipped 2026-11-23                                                      |
-| **M-200 Classifications and schematics** (#895) | ✅ Shipped 2026-11-25                                                      |
-| **M-300 The timeline** (#896)                   | ✅ Shipped 2026-12-03                                                      |
-| **M-600 A quieter Muse** (#971)                 | ✅ Shipped 2026-12-05                                                      |
-| **M-400 Versions and export** (#897)            | 🚧 Next: decided 2026-12-07; M-401 to M-404 filed (#992–#995); M-401 built |
-| **M-500 Manuscripts** (#898)                    | 📋 Planned; stories filed when next                                        |
+| Epic                                            | State                                                                             |
+| ----------------------------------------------- | --------------------------------------------------------------------------------- |
+| **M-100 Projects and elements** (#888)          | ✅ Shipped 2026-11-23                                                             |
+| **M-200 Classifications and schematics** (#895) | ✅ Shipped 2026-11-25                                                             |
+| **M-300 The timeline** (#896)                   | ✅ Shipped 2026-12-03                                                             |
+| **M-600 A quieter Muse** (#971)                 | ✅ Shipped 2026-12-05                                                             |
+| **M-400 Versions and export** (#897)            | 🚧 Next: decided 2026-12-07; M-401 to M-404 filed (#992–#995); M-401, M-402 built |
+| **M-500 Manuscripts** (#898)                    | 📋 Planned; stories filed when next                                               |
 
 ### The Palaestra (drafted 2026-12-02)
 
 A handicapped pool league app of its own: rolling round-robin leagues, races set from a Fargo-style rating each player carries across leagues, per-league tournaments, and an admin MCP connector that grows with each epic. Design: [`the-palaestra-design.md`](./the-palaestra-design.md) (gap sheet answered 2026-12-02, open questions 2026-12-03). Milestone #28, label `palaestra`. Doesn't touch the Loom.
 
-| Epic                                     | State                                                                                                                                                                                                                                |
-| ---------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| **P-100 Foundations** (#951)             | ✅ Shipped: P-101 (#956), P-102 (#957)                                                                                                                                                                                               |
+| Epic                                     | State                                                                                                                                                                                                                                                                      |
+| ---------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **P-100 Foundations** (#951)             | ✅ Shipped: P-101 (#956), P-102 (#957)                                                                                                                                                                                                                                     |
 | **P-200 The first league** (#952)        | ✅ Shipped 2026-12-07 (P-201 to P-208: #958–#965): P-201 to P-204 built by 2026-12-06, P-205 to P-207 on 2026-12-07, P-208 checked by hand over the connector on 2026-12-07 |
-| **P-300 At the table** (#953)            | 📋 Planned; stories filed when next                                                                                                                                                                                                  |
-| **P-400 The rolling round-robin** (#954) | 📋 Planned; stories filed when next                                                                                                                                                                                                  |
-| **P-500 Tournaments** (#955)             | 📋 Planned; stories filed when next                                                                                                                                                                                                  |
+| **P-300 At the table** (#953)            | 📋 Planned; stories filed when next                                                                                                                                                                                                                                        |
+| **P-400 The rolling round-robin** (#954) | 📋 Planned; stories filed when next                                                                                                                                                                                                                                        |
+| **P-500 Tournaments** (#955)             | 📋 Planned; stories filed when next                                                                                                                                                                                                                                        |
 
 ### Not yet placed
 
