@@ -270,7 +270,8 @@ const tabbed = async (page, presses = 80) => {
 
 // The controls that only read, allowed while Edit is off: the Edit itself,
 // the photos shown large, the schematic's tabs, pins, rows, zoom and full
-// screen, the timeline's canvas, lanes shown, filters, zoom and card.
+// screen, the timeline's canvas, lanes shown, filters, zoom and card, and the
+// print buttons and the project's print choices (M-402).
 const READING = [
   /^muse-(home|p|set|t|e|c|cal|tl)-edit$/,
   /^button\.muse-photo-frame:/,
@@ -284,6 +285,8 @@ const READING = [
   /^button\.muse-fold-btn:/,
   /^muse-tl-(canvas|class|concern|in|out|all|card-close)$/,
   /^button\.muse-chip:/,
+  /^muse-(e|c|tl|sc)-print$/,
+  /^muse-p-print-/,
 ];
 const reading = (name) => READING.some((re) => re.test(name));
 

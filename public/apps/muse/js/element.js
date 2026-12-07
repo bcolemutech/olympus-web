@@ -65,8 +65,7 @@
   }
 
   // An event's or epoch's own date, significance, lane and epoch (M-302).
-  function drawTimed(list) {
-    var e = element();
+  function drawTimed(list, e) {
     var cal = Muse.calendar.of(state.project);
     if (e.when) fact(list, 'When', Muse.datePicker.shownWhen(cal, e.when), 'when');
     fact(list, 'Significance', significanceText(e.significance), 'significance');
@@ -84,14 +83,14 @@
 
   var significanceText = Muse.significanceText;
 
-  function drawFacts() {
-    var e = element();
-    var list = Muse.$('muse-e-facts');
-    list.textContent = '';
+  // An element's details as rows of `list`: a character's residence, an event's
+  // or epoch's date and lane, then the project's own fields for its type. Also
+  // the print view's (./print.js, M-402).
+  function factsInto(list, e) {
     if (e.type === 'character' && e.residence) {
       fact(list, 'Residence', elementLink(e.residence), 'residence');
     }
-    if (e.type === 'event' || e.type === 'epoch') drawTimed(list);
+    if (e.type === 'event' || e.type === 'epoch') drawTimed(list, e);
     Muse.elements.defsFor(e.type).forEach(function (def) {
       var value = e.fields[def.key];
       if (value === undefined || value === null || value === '') return;
@@ -105,6 +104,12 @@
         );
       } else fact(list, def.label, F.format(def, value), def.key);
     });
+  }
+
+  function drawFacts() {
+    var list = Muse.$('muse-e-facts');
+    list.textContent = '';
+    factsInto(list, element());
     // Nothing filled in: the card is left out while reading (QM7).
     Muse.$('muse-e-facts-card').classList.toggle('muse-empty-section', list.children.length === 0);
   }
@@ -647,6 +652,9 @@
   }
 
   Muse.element = {
+    factsInto: factsInto,
+    classPath: classPath,
+
     init: function () {
       // "Undo changes": the form as the element is saved.
       Muse.$('muse-e-cancel').addEventListener('click', function () {

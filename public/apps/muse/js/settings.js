@@ -131,6 +131,7 @@
         resetRename();
         drawHead();
         drawCalendar();
+        Muse.print.drawSettings();
         Muse.classifications.show();
         return true;
       });

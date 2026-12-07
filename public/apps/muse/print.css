@@ -1,0 +1,329 @@
+/* The Muse on paper (planning/the-muse.md §3 EX1, EX3, EX4; M-402 / #993).
+ * Linked with media="print", so none of it touches the screen. A PDF is saved
+ * from the browser's print dialog: a page prints as it reads, on white, with
+ * no header, trail, search, controls or Edit; folded sections are open, photos
+ * fit the page, links keep their words, and a photo or a heading is not left
+ * alone at the foot of a page.
+ *
+ * Three ways in, set on <html> by ./js/print.js as `data-muse-print`:
+ *   (none)      the page as it reads
+ *   schematic   only the open schematic: its picture, its numbered points and
+ *               their list
+ *   sheet       only #muse-print-sheet: the project's PDF (EX3) or the
+ *               timeline's list by date (EX4) */
+
+@page {
+  margin: 16mm 14mm;
+}
+
+html,
+body {
+  background: #fff !important;
+  color: #111 !important;
+}
+
+/* What is not the page itself */
+.app-header,
+#appHeader,
+.app-loading,
+.muse-search,
+.muse-trail,
+.muse-back,
+.muse-edit-toggle,
+.muse-edit-only,
+.muse-btn,
+.muse-form,
+.muse-actions,
+.muse-sections,
+.muse-tl-filters,
+.muse-tl-stage,
+.muse-tl-under,
+.muse-tl-new,
+.muse-tl-card,
+.muse-sc-zoom,
+.muse-sc-tabs,
+.muse-photo-strip,
+.muse-versions,
+.muse-print-only-off,
+.muse-fold-mark,
+.muse-retired button,
+.muse-print-settings,
+.muse-error,
+.muse-hint {
+  display: none !important;
+}
+
+.muse-main,
+.app-main {
+  max-width: none !important;
+  margin: 0 !important;
+  padding: 0 !important;
+  background: #fff !important;
+}
+
+/* Everything on white in dark text: the screen's theme is dark. */
+.muse-main * {
+  color: #111 !important;
+  background: transparent !important;
+  border-color: #999 !important;
+  box-shadow: none !important;
+  text-shadow: none !important;
+}
+
+.muse-main a {
+  text-decoration: none;
+}
+
+.muse-main .muse-e-type,
+.muse-main .muse-e-aliases,
+.muse-main .muse-e-classes,
+.muse-main .muse-empty,
+.muse-main .muse-count,
+.muse-main .muse-fact dt,
+.muse-main .muse-rel-kind,
+.muse-main .muse-tl-circa,
+.muse-main .muse-stat-label {
+  color: #555 !important;
+}
+
+.muse-main .muse-card {
+  margin: 0 0 0.9rem;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+}
+
+.muse-main .muse-heading {
+  break-after: avoid;
+  page-break-after: avoid;
+}
+
+.muse-main h1,
+.muse-main h2,
+.muse-main h3 {
+  break-after: avoid;
+  page-break-after: avoid;
+}
+
+.muse-main p,
+.muse-main li {
+  orphans: 3;
+  widows: 3;
+}
+
+/* Folded sections are open on paper. */
+.muse-folded > .muse-fold-body,
+.muse-folded > .muse-bar + .muse-fold-body {
+  display: block !important;
+}
+
+.muse-fold-btn {
+  min-height: 0 !important;
+  padding: 0 !important;
+  cursor: auto;
+}
+
+/* Photos fit the page, and never split across two. */
+.muse-main img {
+  max-width: 100% !important;
+  max-height: 120mm !important;
+  height: auto;
+  break-inside: avoid;
+  page-break-inside: avoid;
+}
+
+.muse-photo-main,
+.muse-fact,
+.muse-rel,
+.muse-sc-row,
+.muse-tl-row {
+  break-inside: avoid;
+  page-break-inside: avoid;
+}
+
+.muse-main .muse-photo-main {
+  display: block;
+  max-height: none;
+  margin-bottom: 0.6rem;
+  border: 0 !important;
+  border-radius: 0;
+  overflow: visible;
+}
+
+/* The photos card has its picture, not a heading over it. */
+#muse-e-photos > .muse-bar,
+#muse-c-photos > .muse-bar {
+  display: none !important;
+}
+
+/* A schematic: the picture whole, its pins on it, then the list. */
+.muse-sc-stage {
+  width: 100% !important;
+  max-width: 150mm !important;
+  margin: 0 !important;
+  overflow: hidden !important;
+  border: 1px solid #999 !important;
+  break-inside: avoid;
+  page-break-inside: avoid;
+  --inv: 1 !important;
+}
+
+/* The page sizes the canvas in pixels for the screen it is on, and zooms it
+ * with a transform: on paper it is the stage whole. */
+.muse-sc-canvas {
+  width: 100% !important;
+  height: 100% !important;
+  transform: none !important;
+}
+
+.muse-sc-img {
+  object-fit: fill;
+  max-height: none !important;
+}
+
+.muse-main .muse-sc-pin {
+  background: #f59e0b !important;
+  color: #111 !important;
+  border: 2px solid #111 !important;
+  print-color-adjust: exact;
+  -webkit-print-color-adjust: exact;
+}
+
+.muse-sc-body {
+  display: block !important;
+}
+
+.muse-sc-side {
+  width: auto !important;
+  margin-top: 0.6rem;
+}
+
+.muse-sc-points {
+  max-height: none !important;
+  overflow: visible !important;
+}
+
+.muse-sc-num {
+  border: 1px solid #111 !important;
+}
+
+/* Only the open schematic */
+html[data-muse-print='schematic'] #app-main > * {
+  display: none !important;
+}
+
+html[data-muse-print='schematic'] #muse-element {
+  display: block !important;
+}
+
+html[data-muse-print='schematic'] #muse-element > :not(#muse-e-schematics):not(.muse-e-head) {
+  display: none !important;
+}
+
+html[data-muse-print='schematic'] .muse-e-head .muse-e-aliases,
+html[data-muse-print='schematic'] .muse-e-head .muse-e-classes {
+  display: none !important;
+}
+
+html[data-muse-print='schematic'] #muse-e-schematics .muse-bar,
+html[data-muse-print='schematic'] #muse-e-schematics .muse-empty {
+  display: none !important;
+}
+
+/* The project's PDF and the timeline's list: one sheet, nothing else. */
+html[data-muse-print='sheet'] #app-main > :not(#muse-print-sheet) {
+  display: none !important;
+}
+
+html[data-muse-print='sheet'] #muse-print-sheet {
+  display: block !important;
+}
+
+.muse-ps-cover {
+  min-height: 60vh;
+  break-after: page;
+  page-break-after: always;
+}
+
+.muse-ps-cover-art {
+  margin-bottom: 1rem;
+}
+
+.muse-ps-cover-img {
+  display: block;
+  max-width: 100mm;
+  max-height: 80mm;
+}
+
+.muse-ps-title {
+  margin: 0 0 0.4rem;
+  font-size: 2.2rem;
+}
+
+.muse-ps-short {
+  margin: 0 0 1.2rem;
+  font-size: 1.2rem;
+  color: #555 !important;
+}
+
+.muse-ps-toc {
+  break-after: page;
+  page-break-after: always;
+}
+
+.muse-ps-toc ol {
+  margin: 0 0 0.8rem;
+  padding-left: 1.4rem;
+}
+
+.muse-ps-group {
+  break-before: page;
+  page-break-before: always;
+}
+
+.muse-ps-group-title {
+  margin: 0 0 0.8rem;
+  font-size: 1.6rem;
+}
+
+/* Each element starts a new page. */
+.muse-ps-el {
+  break-before: page;
+  page-break-before: always;
+}
+
+.muse-ps-group > .muse-ps-el:first-of-type {
+  break-before: auto;
+  page-break-before: auto;
+}
+
+.muse-ps-el-name {
+  margin: 0 0 0.3rem;
+  font-size: 1.7rem;
+}
+
+.muse-ps-sub {
+  margin: 1rem 0 0.3rem;
+  font-size: 1.1rem;
+}
+
+.muse-ps-photo {
+  margin: 0.4rem 0;
+}
+
+.muse-tl-era {
+  margin: 1rem 0 0.2rem;
+  font-size: 1.3rem;
+}
+
+.muse-tl-year {
+  margin: 0.6rem 0 0.2rem;
+  font-size: 1.05rem;
+}
+
+.muse-main .muse-tl-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 1rem;
+  padding: 0.15rem 0;
+}
