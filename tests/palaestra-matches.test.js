@@ -6,7 +6,8 @@
  * callables through functions/index.js against the Firestore emulator. Start
  * locks the race and keeps it after the ratings change; a score that doesn't
  * fit the race is refused (winner short, loser at their target, past a
- * target); who may start, record, edit and void (D6); one live match per
+ * target); who may start, record, edit and void (D6: a live match by its
+ * players too, a final one by the admins only); one live match per
  * pairing; the pairing's count after a result and a void; every change
  * audited; and the recompute (P-203's trigger, run here as the trigger would
  * be) refitting after a result, an edit and a void.
@@ -457,10 +458,38 @@ describe('palaestraVoidMatch', () => {
     await startAnnBob();
   });
 
-  test('only the admins may void, once', async () => {
+  test('a live match is voided by either of its players, not another member', async () => {
+    const id = (await startAnnBob()).data.match.id;
+    await refused(
+      voidMatch({ matchId: id }, CY),
+      'permission-denied',
+      'Only one of the two players, an admin of the league, or an app admin may void this match.'
+    );
+    await refused(voidMatch({ matchId: id }, NO_APP), 'permission-denied');
+    const result = await voidMatch({ matchId: id, reason: 'Wrong opponent' }, BOB);
+    expect(result.message).toBe('Voided Ann Lee v Bob Marsh.');
+    expect(await get('palaestra_matches', id)).toMatchObject({
+      status: 'void',
+      voidedBy: 'u-bob',
+      voidReason: 'Wrong opponent',
+    });
+    expect(await pair('ann_bob')).toMatchObject({ played: 0, liveMatchId: null });
+    const entry = (await audits()).find((e) => e.action === 'match.void');
+    expect(entry).toMatchObject({ actor: 'u-bob', target: { type: 'match', id } });
+    // And by the one who started it.
+    const again = (await startAnnBob()).data.match.id;
+    await voidMatch({ matchId: again }, ANN);
+    expect(await get('palaestra_matches', again)).toMatchObject({ status: 'void' });
+  });
+
+  test('a final match is voided by the admins only, once', async () => {
     const id = await play('ann', 1);
     for (const who of [ANN, BOB, CY]) {
-      await refused(voidMatch({ matchId: id }, who), 'permission-denied');
+      await refused(
+        voidMatch({ matchId: id }, who),
+        'permission-denied',
+        'Only an admin of the league, or an app admin, may void a recorded match.'
+      );
     }
     await refused(voidMatch({ matchId: id, reason: 'x'.repeat(201) }, APP_ADMIN), 'invalid-argument');
     await voidMatch({ matchId: id }, APP_ADMIN);

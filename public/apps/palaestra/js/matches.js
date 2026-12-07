@@ -6,7 +6,8 @@
   // sets one up (opponent, the race with its odds, the game) and starts it;
   // a match shows its race as `Bob Marsh 5 : 3 Ann Lee` with pips toward each
   // target, and takes its final score with two steppers held to the race.
-  // Admins edit a final score and void a match from it. Every change is a
+  // Its players void it while it's live; admins edit a final score and void
+  // a recorded match. Every change is a
   // callable's (§9): the page reads, and says in words what came back.
   //
   // Addresses: `#league/<id>/matches` the list, `.../matches/new` the setup,
@@ -678,7 +679,13 @@
         });
         actions.appendChild(editButton);
       }
-      if ((match.status === 'final' || match.status === 'live') && league.admin) {
+      // A live match is voided by whoever may record it (a wrong start, or
+      // one left unfinished); a recorded one by the admins only.
+      var mayVoid =
+        match.status === 'live'
+          ? mayPlay(match.playerIds)
+          : match.status === 'final' && league.admin;
+      if (mayVoid) {
         var voidButton = button('Void match');
         voidButton.dataset.action = 'void';
         voidButton.addEventListener('click', function () {

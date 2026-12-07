@@ -78,6 +78,12 @@ The average-based base race gave races players don't know (650 vs 300 played 11:
 - **RA11** — **The fairness search stays, within the grid's range.** Two even players race to the league's **race** (`raceBase`, 4), or its **shorter race** (`raceShort`, 3) when both are at or below a rating (`raceShortAtOrBelow`, 449, compared as shown, to the whole point). The search then picks the race closest to 50% for the weaker player, as before, with **every target from `raceMin` (2) to `raceMax` (6)**. All five are league settings, replacing `raceScale`. The race is a grid's in range and feel, without its swings at band edges (the grid's 520 vs 480 at 4/4 gives the weaker 35%; its 440 vs 380 at 3/2 favours the weaker).
 - **RA12** — **The shorter race is for every game**, not 8-ball only as the grid has it, so the race is known before the lag (§6.1).
 
+### Players void their live match (answered 2026-12-07)
+
+An admin is not always at the table, and a match started by mistake (the wrong opponent or game) or left unfinished would hold its pairing until one came.
+
+- **LG12** — **Whoever may start a match may void it while it is live**: a user linked to one of its two players, a league admin or an app admin (D6). A recorded (final) match is still voided, and its score edited, by the admins only (LG4), so a result can't be undone by the player who lost it.
+
 ### Decided in design (2026-12-03, not asked)
 
 - **D1** — **Reads.** Any `palaestra` user reads players (names, ratings, stats; no emails are stored). A league, its standings and pairings, its matches and its tournaments are read by its members (`memberUids[]` on the league, the linked players' users), its admins and app admins. The audit log is read by app admins, and by a league's admins for its entries. Every client write is denied.
@@ -237,13 +243,13 @@ The game type is per match. Ratings are shared across game types.
 - **Required:** the final score in games (e.g. 5–3). The server validates it against the locked race: the winner hit their target and the loser is below theirs.
 - **Optional live scorer:** game-by-game entry with stat flags. If used, the final score comes from it.
 - **Stats tracked** (live scorer only): break-and-run, 8/9/10 on the break, scratch on the money ball, and who broke each rack.
-- **No opponent confirmation.** Either player in the match can record it. Admins can edit or void any match. Every change goes to the audit log and triggers a rating recompute.
+- **No opponent confirmation.** Either player in the match can record it, or void it while it is live (LG12). Admins can edit or void any match. Every change goes to the audit log and triggers a rating recompute.
 
 ### 6.3 Match states
 
-`setup → live → final`, plus `void` (admin) and `forfeit` (explicit or admin sweep).
+`setup → live → final`, plus `void` (a live match by its players or an admin, a final one by an admin; LG12) and `forfeit` (explicit or admin sweep).
 
-**Built (P-205):** `functions/palaestra/matches.js` with four callables (§11). `palaestraStartMatch` starts a match `live` straight away (no `setup` until the lag comes in P-300), for two players in an active league with a pairing, its race locked by `race.js` from their `displayRating` under the league's settings; the pairing holds it as `liveMatchId`, so it has at most one live match. `palaestraRecordResult` makes it `final` with a score that fits the race (the winner at their target, the loser under theirs, nobody past theirs), and the pairing counts it (`played`, `lastMatchId`, `lastPlayedAt`). `palaestraEditMatch` changes a final score, checked again; `palaestraVoidMatch` voids a live or final match, with an optional reason (at most 200 characters): a final one gives the pairing its count back and points `lastMatchId` at its latest other final match. Start and record are for a user linked to one of the two players, a league admin or an app admin (D6); edit and void for the admins only, so a player who starts the wrong match asks an admin to void it. Each is audited (`match.start`, `match.result`, `match.edit`, `match.void`); the ratings follow through `palaestraOnMatchWrite` (P-203). A match doesn't keep its pairing's id, which a merge would leave stale: the pairing is found from the two players. On the page, the Matches tab lists the league's matches newest first; **New match** is the setup (opponent, the race and its odds worked out on the page by `race.js`, with the warning, the game, Start); a match shows its race as `Bob Marsh 6 : 2 Ann Lee` (names, the tiers beside them) with pips; the quick result's two steppers are held to the race, and Finish asks first (§13.1).
+**Built (P-205):** `functions/palaestra/matches.js` with four callables (§11). `palaestraStartMatch` starts a match `live` straight away (no `setup` until the lag comes in P-300), for two players in an active league with a pairing, its race locked by `race.js` from their `displayRating` under the league's settings; the pairing holds it as `liveMatchId`, so it has at most one live match. `palaestraRecordResult` makes it `final` with a score that fits the race (the winner at their target, the loser under theirs, nobody past theirs), and the pairing counts it (`played`, `lastMatchId`, `lastPlayedAt`). `palaestraEditMatch` changes a final score, checked again; `palaestraVoidMatch` voids a live or final match, with an optional reason (at most 200 characters): a final one gives the pairing its count back and points `lastMatchId` at its latest other final match. Start, record and voiding a live match are for a user linked to one of the two players, a league admin or an app admin (D6, LG12); editing a score and voiding a final match for the admins only (LG4). Each is audited (`match.start`, `match.result`, `match.edit`, `match.void`); the ratings follow through `palaestraOnMatchWrite` (P-203). A match doesn't keep its pairing's id, which a merge would leave stale: the pairing is found from the two players. On the page, the Matches tab lists the league's matches newest first; **New match** is the setup (opponent, the race and its odds worked out on the page by `race.js`, with the warning, the game, Start); a match shows its race as `Bob Marsh 6 : 2 Ann Lee` (names, the tiers beside them) with pips; the quick result's two steppers are held to the race, and Finish asks first (§13.1).
 
 ---
 
@@ -315,7 +321,7 @@ Olympus today uses the `admin` (boolean) and `apps[]` claims. Palaestra needs ap
 - **Platform extension (PL6):** a `roles` claim map, e.g. `{ palaestra: "admin" }`, set by a new `setUserAppRole` callable in The Pantheon. Reusable by future apps with roles.
 - **App admin** (`roles.palaestra == "admin"`): create leagues, manage all players, run tournaments, edit or void any match, use the MCP.
 - **League admin** (uid in `league.admins[]`): the same powers, but only within that league. Stored in Firestore, not in claims.
-- **Player** (`apps[]` contains `palaestra`): view leagues they belong to, record their own matches, use the live scorer.
+- **Player** (`apps[]` contains `palaestra`): view leagues they belong to, start, record and (while live) void their own matches, use the live scorer.
 - **Players without logins:** admins create player records with `uid: null`. An admin invites a person by email (`palaestraInvitePlayer`, PL7): the login is made with the `palaestra` app and linked to the record, or an existing user is linked.
 
 All writes go through callable Cloud Functions, which is the server-authority rule. Firestore rules allow reads only and deny client writes on `palaestra_*`.
@@ -381,7 +387,7 @@ Static config (`public/apps/palaestra/js/config.js` and `functions/palaestra/con
 | `palaestraFlipCoin`                                                                   | player in match | Server-side coin flip                             |
 | `palaestraStartMatch`                                                                 | player in match | Validates the pairing is playable, locks the race |
 | `palaestraRecordGame` / `RecordResult`                                                | player in match | Live scoring / final score                        |
-| `palaestraEditMatch` / `VoidMatch`                                                    | admin           | Corrections (audited)                             |
+| `palaestraEditMatch` / `VoidMatch`                                                    | admin; void a live match: player in match | Corrections (audited)                             |
 | `palaestraForfeit`                                                                    | player or admin | Explicit forfeit                                  |
 | `palaestraOverdueReport` / `ApplySweep`                                               | admin           | Maintenance sweep                                 |
 | `palaestraCreateTournament` / `SetEntrants` / `StartTournament` / `TournamentForfeit` | admin           | Tournaments                                       |

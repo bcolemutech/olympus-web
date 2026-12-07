@@ -7,8 +7,9 @@
  * match callables: the Matches tab lists a league's matches, newest first; a
  * player sets up a match against an opponent and sees the race and its odds
  * before starting it; the result goes in with two steppers held to the race,
- * and a score that doesn't fit the race is refused on the page with why; an
- * admin edits a final score and voids a match; a member who isn't playing
+ * and a score that doesn't fit the race is refused on the page with why; a
+ * player voids their live match; an admin edits a final score and voids a
+ * match; a member who isn't playing
  * sees a live match without the steppers. On a phone the screens don't
  * scroll sideways and their controls are 48 px.
  *
@@ -549,6 +550,7 @@ describe('recording the result', () => {
       // A player can't change it now, and isn't offered to.
       await expect(page.locator('.pal-scorer').count()).resolves.toBe(0);
       await expect(page.locator('[data-action="edit"]').count()).resolves.toBe(0);
+      await expect(page.locator('[data-action="void"]').count()).resolves.toBe(0);
     }
   );
 
@@ -599,6 +601,28 @@ describe('recording the result', () => {
       await expect(page.locator('[data-action="void"]').count()).resolves.toBe(0);
       await expect(text(page, '#pal-match-card > .pal-hint')).resolves.toBe(
         'Cy Young’s chance 11.7%, locked when the match started.'
+      );
+    }
+  );
+});
+
+describe('voiding a live match', () => {
+  run(
+    'one of its players voids it, with no admin there',
+    { uid: 'u-cy', hash: `${TUE}/m2` },
+    async (page) => {
+      await page.locator('[data-action="void"]').click();
+      await expect(text(page, '.pal-confirm > .pal-hint')).resolves.toBe(
+        'Void this match? Nothing has counted yet, and the pairing can be played again.'
+      );
+      await page.locator('#pal-void-reason').fill('Wrong opponent');
+      await page.locator('.pal-confirm [data-action="confirm"]').click();
+      await page.locator('#pal-match-status:not(.hidden)').waitFor();
+      expect(await calls(page)).toEqual([
+        { name: 'palaestraVoidMatch', payload: { matchId: 'm2', reason: 'Wrong opponent' } },
+      ]);
+      await expect(page.locator('#pal-match-card .pal-tag').first().innerText()).resolves.toBe(
+        'Void'
       );
     }
   );

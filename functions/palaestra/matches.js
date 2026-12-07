@@ -22,8 +22,11 @@ const { pairingId } = require('./players');
  *   matches.void(caller, { matchId, reason? })
  *
  * **Who** (D6): starting and recording are for a user linked to one of the
- * two players, an admin of the league, or an app admin; editing and voiding
- * for the admins only (LG4).
+ * two players, an admin of the league, or an app admin, and so is voiding a
+ * live match (a wrong start, or one left unfinished, with no admin at the
+ * table; decided 2026-12-07). Editing a final score and voiding a final match
+ * are for the admins only (LG4), so a recorded result can't be undone by
+ * the player who lost it.
  *
  * **States** (§6.3): a match starts `live`, its race locked from the players'
  * current shown ratings under the league's settings (RA7): `race` is
@@ -295,7 +298,7 @@ function createMatchService({ db, now = () => Timestamp.now() }) {
     if (!canManage(caller, [league])) {
       throw new HttpsError(
         'permission-denied',
-        `Only an admin of the league, or an app admin, may ${what} a match.`
+        `Only an admin of the league, or an app admin, may ${what} match.`
       );
     }
   }
@@ -305,7 +308,7 @@ function createMatchService({ db, now = () => Timestamp.now() }) {
     return db.runTransaction(async (tx) => {
       const { ref, match } = await readMatch(tx, data.matchId);
       const { league, names } = await readSides(tx, match);
-      requireAdmin(caller, league, 'edit');
+      requireAdmin(caller, league, 'edit a');
       if (match.status !== 'final') {
         throw refused(
           match.status === 'live'
@@ -336,15 +339,22 @@ function createMatchService({ db, now = () => Timestamp.now() }) {
     });
   }
 
-  // ── Void (admins) ─────────────────────────────────────
+  // ── Void (a live match: its players too; a final one: admins) ──
   async function voidMatch(caller, data) {
     const reason = cleanReason(data.reason);
     return db.runTransaction(async (tx) => {
       const { ref, match } = await readMatch(tx, data.matchId);
-      const { league, names } = await readSides(tx, match);
-      requireAdmin(caller, league, 'void');
-      if (match.status !== 'live' && match.status !== 'final') {
-        throw refused('This match is voided already.');
+      const { league, players, names } = await readSides(tx, match);
+      if (match.status === 'live') {
+        if (!mayPlay(caller, league, players)) {
+          throw new HttpsError(
+            'permission-denied',
+            'Only one of the two players, an admin of the league, or an app admin may void this match.'
+          );
+        }
+      } else {
+        requireAdmin(caller, league, 'void a recorded');
+        if (match.status !== 'final') throw refused('This match is voided already.');
       }
       const [a, b] = match.playerIds;
       const pairingRef = leaguesRef.doc(match.leagueId).collection('pairings').doc(pairingId(a, b));
