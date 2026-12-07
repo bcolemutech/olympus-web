@@ -21,6 +21,13 @@
 //     ],
 //   });
 //
+// An app may ask for more than its claim with `requires`: a check of the
+// user's current custom claims (`{ apps, roles, … }`) and the refusal to give
+// when it fails. The Palaestra's connector is for its app admins only (PL11,
+// P-207): `requires: { allows: (c) => c.roles?.palaestra === 'admin',
+// refusal: '…' }`. The consent page, every refresh and every request check it
+// (`refusal(appId, claims)`), against the user's claims as they are now.
+//
 // The design sketch also passed a `resource` URL. It is derived instead
 // (`<canonical origin>/mcp/<appId>`) so an app cannot declare an audience that
 // disagrees with where it is mounted or with the tokens the AS issues for it.
@@ -80,15 +87,56 @@ function validateResources(appId, resources) {
   }
 }
 
+function validateRequires(appId, requires) {
+  if (requires === undefined) return;
+  assert(requires && typeof requires === 'object', `${appId}: requires must be an object`);
+  assert(typeof requires.allows === 'function', `${appId}: requires.allows must be a function`);
+  assert(
+    typeof requires.refusal === 'string' && requires.refusal.trim() !== '',
+    `${appId}: requires.refusal is required`
+  );
+}
+
+// Why a user with these claims (their custom claims, or a decoded ID token's)
+// may not use an app's connector, or null if they may: the app's claim first,
+// then whatever more it requires.
+function refusalFor(app, claims) {
+  const c = claims && typeof claims === 'object' ? claims : {};
+  const apps = Array.isArray(c.apps) ? c.apps : [];
+  if (!apps.includes(app.appId)) return `You do not have access to ${app.appId}.`;
+  if (app.requires && app.requires.allows(c) !== true) return app.requires.refusal;
+  return null;
+}
+
 function createRegistry() {
   const apps = new Map();
 
-  function registerApp(appId, { tools = [], resources = [] } = {}) {
+  function registerApp(appId, { tools = [], resources = [], requires } = {}) {
     assert(APP_ID_PATTERN.test(appId || ''), `invalid appId "${appId}"`);
     assert(!apps.has(appId), `app "${appId}" is already registered`);
     validateTools(appId, tools);
     validateResources(appId, resources);
-    apps.set(appId, Object.freeze({ appId, tools: [...tools], resources: [...resources] }));
+    validateRequires(appId, requires);
+    apps.set(
+      appId,
+      Object.freeze({
+        appId,
+        tools: [...tools],
+        resources: [...resources],
+        requires: requires ? Object.freeze({ ...requires }) : null,
+      })
+    );
+  }
+
+  // Null when the app asks nothing beyond its claim, or these claims meet it.
+  // Only `requires` is checked here; the claim itself is the caller's to check
+  // (the consent page and the refresh already do).
+  function refusal(appId, claims) {
+    const app = apps.get(appId);
+    if (!app || !app.requires) return null;
+    return app.requires.allows(claims && typeof claims === 'object' ? claims : {}) === true
+      ? null
+      : app.requires.refusal;
   }
 
   return {
@@ -96,6 +144,7 @@ function createRegistry() {
     getApp: (appId) => apps.get(appId) || null,
     has: (appId) => apps.has(appId),
     appIds: () => [...apps.keys()],
+    refusal,
   };
 }
 
@@ -103,4 +152,4 @@ function createRegistry() {
 // register into it from functions/mcp/apps/index.js.
 const registry = createRegistry();
 
-module.exports = { createRegistry, registry, ToolError, APP_ID_PATTERN };
+module.exports = { createRegistry, registry, ToolError, APP_ID_PATTERN, refusalFor };

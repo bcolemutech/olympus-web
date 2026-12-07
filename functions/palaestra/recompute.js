@@ -6,6 +6,7 @@ const { HttpsError } = require('firebase-functions/v2/https');
 const { fit } = require('./rating');
 const { addAudit } = require('./audit');
 const { createStandingsService } = require('./standings');
+const { actorOf } = require('./access');
 
 /**
  * The Palaestra's recompute (planning/the-palaestra-design.md §4.1, §11;
@@ -265,7 +266,7 @@ function createRecomputeService({ db, now = () => Date.now(), leaseMs = LEASE_MS
     }
     const batch = db.batch();
     addAudit(batch, db, {
-      actor: caller.uid,
+      actor: actorOf(caller),
       action: 'ratings.recompute',
       target: { type: 'ratings', id: 'all' },
       after: {
