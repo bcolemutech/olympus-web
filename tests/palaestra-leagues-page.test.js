@@ -406,12 +406,15 @@ describe('a league’s page', () => {
   );
 
   run(
-    'Matches and Tournaments are empty for now, and the back button leaves',
+    'a league without matches says so, Tournaments are empty for now, and back leaves',
     { hash: '#league/tue/matches' },
     async (page) => {
-      await page.locator('#pal-league-tabs:not(.hidden)').waitFor();
+      await page.locator('#pal-matches-empty:not(.hidden)').waitFor();
       await expect(page.locator('#pal-tab-matches .pal-empty-title').innerText()).resolves.toBe(
         'No matches yet.'
+      );
+      await expect(page.locator('#pal-matches-empty-text').innerText()).resolves.toBe(
+        'Start one with New match: pick an opponent, see the race, and play.'
       );
       await page.locator('[data-tab="tournaments"]').click();
       await expect(page.locator('#pal-tab-tournaments .pal-empty-title').innerText()).resolves.toBe(

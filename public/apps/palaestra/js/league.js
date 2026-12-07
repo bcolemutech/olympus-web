@@ -5,7 +5,7 @@
   // #959): tabs Standings · Matches · Players · Tournaments, and for its
   // admins (an app admin, or one named in the league's `admins`) a Settings
   // tab. Standings, Matches and Tournaments are empty until the stories that
-  // fill them (P-205, P-206, P-500); Players lists the members with their tier,
+  // fill them (P-206, P-500); Matches is matches.js's (P-205); Players lists the members with their tier,
   // and lets an admin add and remove them. The page only reads; every change
   // is a callable's (§9), and the page says what came back, in words.
 
@@ -25,6 +25,7 @@
 
   var current = null; // { id, data, members, admin } while a league is shown
   var tab = 'standings';
+  var sub = ''; // on the Matches tab: '' the list, 'new' the setup, or a match ID
 
   function plural(n, one, many) {
     return n === 1 ? '1 ' + one : n + ' ' + (many || one + 's');
@@ -92,6 +93,7 @@
       button.tabIndex = selected ? 0 : -1;
       Palaestra.show($('pal-tab-' + name), selected);
     });
+    if (tab === 'matches') Palaestra.matches.show(current, sub);
   }
 
   function memberCard(player) {
@@ -665,13 +667,14 @@
     forget: function () {
       current = null;
     },
-    show: function (id, wantedTab) {
+    show: function (id, wantedTab, wantedSub) {
       wire();
       closePicker();
       Palaestra.say($('pal-league-error'), '');
       Palaestra.say($('pal-league-status'), Palaestra.league.notice);
       Palaestra.league.notice = '';
       tab = wantedTab || 'standings';
+      sub = wantedSub || '';
       // The same league, only another tab: no need to read it again.
       if (current && current.id === id) {
         drawHead();

@@ -1,0 +1,414 @@
+'use strict';
+
+const { Timestamp } = require('firebase-admin/firestore');
+const { HttpsError } = require('firebase-functions/v2/https');
+const races = require('./race');
+const { addAudit, plain } = require('./audit');
+const { canManage } = require('./access');
+const { pairingId } = require('./players');
+
+/**
+ * The Palaestra's matches (planning/the-palaestra-design.md §5.3, §6.2, §6.3,
+ * §11; RA7, LG3, LG4, D3, D4, D6; P-205 / #962): start a match from a pairing
+ * with its race locked, record its final score, and, for admins, edit the
+ * score or void the match. Every write is a transaction with its audit entry;
+ * the ratings follow by themselves, through `palaestraOnMatchWrite` (P-203),
+ * which refits whenever a match is made final, edited or voided.
+ *
+ *   const matches = createMatchService({ db });
+ *   matches.start(caller, { leagueId, playerIds: [a, b], gameType })
+ *   matches.record(caller, { matchId, score: { [a]: n, [b]: m } })
+ *   matches.edit(caller, { matchId, score })
+ *   matches.void(caller, { matchId, reason? })
+ *
+ * **Who** (D6): starting and recording are for a user linked to one of the
+ * two players, an admin of the league, or an app admin, and so is voiding a
+ * live match (a wrong start, or one left unfinished, with no admin at the
+ * table; decided 2026-12-07). Editing a final score and voiding a final match
+ * are for the admins only (LG4), so a recorded result can't be undone by
+ * the player who lost it.
+ *
+ * **States** (§6.3): a match starts `live`, its race locked from the players'
+ * current shown ratings under the league's settings (RA7): `race` is
+ * race.js's `forMatch`, `{ [pid]: target, base, roundBonus, ratings, p,
+ * oddsWeaker }`, and stays as it was whatever the ratings do after. Its
+ * pairing holds it as `liveMatchId`, so a pairing has one live match at most.
+ * Recording makes it `final`: the winner has reached their target and the
+ * loser is under theirs; the pairing counts it (`played`, `lastMatchId`,
+ * `lastPlayedAt`). Voiding makes it `void`: a final match's pairing gives the
+ * count back and points at its last other final match.
+ */
+
+const PLAYERS = 'palaestra_players';
+const LEAGUES = 'palaestra_leagues';
+const MATCHES = 'palaestra_matches';
+
+const ID = /^[A-Za-z0-9_-]{1,128}$/;
+const GAME_TYPES = [8, 9, 10];
+const REASON_MAX = 200;
+
+const bad = (message) => new HttpsError('invalid-argument', message);
+const gone = (message) => new HttpsError('not-found', message);
+const refused = (message) => new HttpsError('failed-precondition', message);
+
+function cleanId(value, what) {
+  if (typeof value !== 'string' || !ID.test(value)) throw bad(`${what} is required.`);
+  return value;
+}
+
+function cleanGameType(value) {
+  if (!GAME_TYPES.includes(value)) throw bad('The game is 8, 9 or 10-ball.');
+  return value;
+}
+
+function cleanReason(value) {
+  if (value === undefined || value === null) return null;
+  if (typeof value !== 'string') throw bad('A reason is text.');
+  const reason = value.trim().replace(/\s+/g, ' ');
+  if (reason.length > REASON_MAX) throw bad(`A reason is at most ${REASON_MAX} characters.`);
+  return reason || null;
+}
+
+const nameOf = (player, id) => (player && player.name ? String(player.name) : id);
+
+/**
+ * Checks a final score against a match's locked race (§6.2): a whole number
+ * of games for each of its two players, nobody past their target, and exactly
+ * one at it, the winner. Returns `{ score, winnerId }`; refuses with what is
+ * wrong, in words, otherwise. `names` are the players' names by id.
+ */
+function checkScore(match, value, names = {}) {
+  const [a, b] = match.playerIds;
+  const name = (id) => names[id] || id;
+  if (!value || typeof value !== 'object' || Array.isArray(value)) {
+    throw bad('A score is a number of games for each of the two players.');
+  }
+  const extra = Object.keys(value).filter((id) => id !== a && id !== b);
+  if (extra.length) throw bad('A score is for the match’s two players only.');
+  const score = {};
+  for (const id of [a, b]) {
+    const games = value[id];
+    if (!Number.isInteger(games) || games < 0) {
+      throw bad(`${name(id)}’s games are a whole number, 0 or more.`);
+    }
+    const target = match.race[id];
+    if (games > target) {
+      throw bad(`${name(id)} races to ${target}, so can’t win ${games}.`);
+    }
+    score[id] = games;
+  }
+  const atTarget = [a, b].filter((id) => score[id] === match.race[id]);
+  if (atTarget.length === 0) {
+    throw bad(
+      `Nobody has won yet: ${name(a)} needs ${match.race[a]} and ${name(b)} ${match.race[b]}.`
+    );
+  }
+  if (atTarget.length === 2) {
+    throw bad('Only one player can reach their target: the match ends when the first does.');
+  }
+  return { score, winnerId: atTarget[0] };
+}
+
+function createMatchService({ db, now = () => Timestamp.now() }) {
+  const playersRef = db.collection(PLAYERS);
+  const leaguesRef = db.collection(LEAGUES);
+  const matchesRef = db.collection(MATCHES);
+
+  // Whether the caller may start or record a match between these players (D6).
+  function mayPlay(caller, league, players) {
+    return canManage(caller, [league]) || players.some((p) => p && p.uid === caller.uid);
+  }
+
+  async function readMatch(tx, matchId) {
+    const ref = matchesRef.doc(cleanId(matchId, 'A match ID'));
+    const snap = await tx.get(ref);
+    if (!snap.exists) throw gone('No such match.');
+    return { ref, match: snap.data() };
+  }
+
+  // The league and the two players of a match, read in a transaction.
+  async function readSides(tx, match) {
+    const [leagueSnap, ...playerSnaps] = await Promise.all([
+      tx.get(leaguesRef.doc(match.leagueId)),
+      ...match.playerIds.map((id) => tx.get(playersRef.doc(id))),
+    ]);
+    const league = leagueSnap.exists ? leagueSnap.data() : null;
+    const players = playerSnaps.map((s) => (s.exists ? s.data() : null));
+    const names = {};
+    match.playerIds.forEach((id, i) => (names[id] = nameOf(players[i], id)));
+    return { league, players, names };
+  }
+
+  const summary = (match) => ({
+    status: match.status,
+    score: match.score || null,
+    winnerId: match.winnerId || null,
+  });
+
+  // ── Start ─────────────────────────────────────────────
+  async function start(caller, data) {
+    const leagueId = cleanId(data.leagueId, 'A league ID');
+    if (!Array.isArray(data.playerIds) || data.playerIds.length !== 2) {
+      throw bad('A match is between two players.');
+    }
+    const [a, b] = data.playerIds.map((id) => cleanId(id, 'A player ID'));
+    if (a === b) throw bad('A match is between two different players.');
+    const gameType = cleanGameType(data.gameType);
+
+    return db.runTransaction(async (tx) => {
+      const leagueRef = leaguesRef.doc(leagueId);
+      const pairingRef = leagueRef.collection('pairings').doc(pairingId(a, b));
+      const [leagueSnap, aSnap, bSnap, pairingSnap] = await Promise.all([
+        tx.get(leagueRef),
+        tx.get(playersRef.doc(a)),
+        tx.get(playersRef.doc(b)),
+        tx.get(pairingRef),
+      ]);
+      if (!leagueSnap.exists) throw gone('No such league.');
+      const league = leagueSnap.data();
+      const players = [aSnap, bSnap].map((s) => (s.exists ? s.data() : null));
+      if (!mayPlay(caller, league, players)) {
+        throw new HttpsError(
+          'permission-denied',
+          'Only one of the two players, an admin of the league, or an app admin may start this match.'
+        );
+      }
+      if (league.status === 'archived') {
+        throw refused(`${league.name} is archived: its matches can’t be started.`);
+      }
+      const inLeague = league.playerIds || [];
+      [a, b].forEach((id, i) => {
+        if (!players[i]) throw gone(`No such player (${id}).`);
+        if (!inLeague.includes(id)) {
+          throw refused(`${nameOf(players[i], id)} isn’t a player in ${league.name}.`);
+        }
+      });
+      if (!pairingSnap.exists) {
+        throw refused('These two have no pairing in this league.');
+      }
+      const pairing = pairingSnap.data();
+      if (pairing.liveMatchId) {
+        const liveSnap = await tx.get(matchesRef.doc(pairing.liveMatchId));
+        if (liveSnap.exists && liveSnap.data().status === 'live') {
+          throw refused(
+            `${nameOf(players[0], a)} and ${nameOf(players[1], b)} have a match going already. Record or void it first.`
+          );
+        }
+      }
+      const ratings = players.map((p) => p.displayRating);
+      if (!ratings.every((r) => typeof r === 'number' && Number.isFinite(r))) {
+        throw refused('Both players need a rating to set the race.');
+      }
+
+      // The race, locked (RA7, §5.3).
+      const result = races.race(ratings[0], ratings[1], { settings: league.settings });
+      const race = races.forMatch(a, b, result);
+      const ref = matchesRef.doc();
+      const startedAt = now();
+      const match = {
+        leagueId,
+        tournamentId: null,
+        round: null,
+        playerIds: [a, b],
+        status: 'live',
+        gameType,
+        lag: null,
+        race,
+        score: { [a]: 0, [b]: 0 },
+        winnerId: null,
+        startedBy: caller.uid,
+        startedAt,
+        recordedBy: null,
+        finalAt: null,
+      };
+      tx.set(ref, match);
+      tx.update(pairingRef, { liveMatchId: ref.id });
+      addAudit(tx, db, {
+        actor: caller.uid,
+        action: 'match.start',
+        leagueId,
+        target: { type: 'match', id: ref.id },
+        after: { playerIds: [a, b], gameType, race },
+      });
+      const names = [nameOf(players[0], a), nameOf(players[1], b)];
+      const [strong, weak] = result.weaker === 0 ? [1, 0] : [0, 1];
+      return {
+        success: true,
+        message:
+          `Started ${names[0]} v ${names[1]}, ${gameType}-ball: ` +
+          `${names[strong]} ${result.targets[strong]} : ${result.targets[weak]} ${names[weak]}.`,
+        data: { match: { id: ref.id, ...plain(match) }, warning: result.warning },
+      };
+    });
+  }
+
+  // ── Record the final score ────────────────────────────
+  async function record(caller, data) {
+    return db.runTransaction(async (tx) => {
+      const { ref, match } = await readMatch(tx, data.matchId);
+      const { league, players, names } = await readSides(tx, match);
+      if (!mayPlay(caller, league, players)) {
+        throw new HttpsError(
+          'permission-denied',
+          'Only one of the two players, an admin of the league, or an app admin may record this match.'
+        );
+      }
+      if (match.status !== 'live') {
+        throw refused(
+          match.status === 'final'
+            ? 'This match is recorded already. An admin can edit its score.'
+            : 'This match was voided.'
+        );
+      }
+      const { score, winnerId } = checkScore(match, data.score, names);
+      const [a, b] = match.playerIds;
+      const pairingRef = leaguesRef.doc(match.leagueId).collection('pairings').doc(pairingId(a, b));
+      const pairingSnap = await tx.get(pairingRef);
+
+      const finalAt = now();
+      const changes = { status: 'final', score, winnerId, recordedBy: caller.uid, finalAt };
+      tx.update(ref, changes);
+      if (pairingSnap.exists) {
+        const pairing = pairingSnap.data();
+        tx.update(pairingRef, {
+          played: (pairing.played || 0) + 1,
+          lastMatchId: ref.id,
+          lastPlayedAt: finalAt,
+          liveMatchId: pairing.liveMatchId === ref.id ? null : pairing.liveMatchId || null,
+        });
+      }
+      addAudit(tx, db, {
+        actor: caller.uid,
+        action: 'match.result',
+        leagueId: match.leagueId,
+        target: { type: 'match', id: ref.id },
+        before: summary(match),
+        after: summary({ ...match, ...changes }),
+      });
+      const loser = winnerId === a ? b : a;
+      return {
+        success: true,
+        message: `${names[winnerId]} won ${score[winnerId]}–${score[loser]} against ${names[loser]}.`,
+        data: { match: { id: ref.id, ...plain({ ...match, ...changes }) } },
+      };
+    });
+  }
+
+  function requireAdmin(caller, league, what) {
+    if (!canManage(caller, [league])) {
+      throw new HttpsError(
+        'permission-denied',
+        `Only an admin of the league, or an app admin, may ${what} match.`
+      );
+    }
+  }
+
+  // ── Edit a final score (admins) ───────────────────────
+  async function edit(caller, data) {
+    return db.runTransaction(async (tx) => {
+      const { ref, match } = await readMatch(tx, data.matchId);
+      const { league, names } = await readSides(tx, match);
+      requireAdmin(caller, league, 'edit a');
+      if (match.status !== 'final') {
+        throw refused(
+          match.status === 'live'
+            ? 'This match has no result yet: record it instead.'
+            : 'A voided match can’t be edited.'
+        );
+      }
+      const { score, winnerId } = checkScore(match, data.score, names);
+      const [a, b] = match.playerIds;
+      if (score[a] === match.score[a] && score[b] === match.score[b]) {
+        return { success: true, message: 'Nothing changed.', data: { match: { id: ref.id } } };
+      }
+      const changes = { score, winnerId, editedBy: caller.uid, editedAt: now() };
+      tx.update(ref, changes);
+      addAudit(tx, db, {
+        actor: caller.uid,
+        action: 'match.edit',
+        leagueId: match.leagueId,
+        target: { type: 'match', id: ref.id },
+        before: summary(match),
+        after: summary({ ...match, ...changes }),
+      });
+      return {
+        success: true,
+        message: `The score is now ${names[a]} ${score[a]}–${score[b]} ${names[b]}.`,
+        data: { match: { id: ref.id, ...plain({ ...match, ...changes }) } },
+      };
+    });
+  }
+
+  // ── Void (a live match: its players too; a final one: admins) ──
+  async function voidMatch(caller, data) {
+    const reason = cleanReason(data.reason);
+    return db.runTransaction(async (tx) => {
+      const { ref, match } = await readMatch(tx, data.matchId);
+      const { league, players, names } = await readSides(tx, match);
+      if (match.status === 'live') {
+        if (!mayPlay(caller, league, players)) {
+          throw new HttpsError(
+            'permission-denied',
+            'Only one of the two players, an admin of the league, or an app admin may void this match.'
+          );
+        }
+      } else {
+        requireAdmin(caller, league, 'void a recorded');
+        if (match.status !== 'final') throw refused('This match is voided already.');
+      }
+      const [a, b] = match.playerIds;
+      const pairingRef = leaguesRef.doc(match.leagueId).collection('pairings').doc(pairingId(a, b));
+      const pairingSnap = await tx.get(pairingRef);
+      // The pair's other final matches in this league, for the pairing's last.
+      const others =
+        match.status === 'final'
+          ? (await tx.get(matchesRef.where('playerIds', 'array-contains', a))).docs.filter((d) => {
+              const m = d.data();
+              return (
+                d.id !== ref.id &&
+                m.leagueId === match.leagueId &&
+                m.status === 'final' &&
+                (m.playerIds || []).includes(b)
+              );
+            })
+          : [];
+
+      const changes = { status: 'void', voidedBy: caller.uid, voidedAt: now(), voidReason: reason };
+      tx.update(ref, changes);
+      if (pairingSnap.exists) {
+        const pairing = pairingSnap.data();
+        const update = {};
+        if (pairing.liveMatchId === ref.id) update.liveMatchId = null;
+        if (match.status === 'final') {
+          update.played = Math.max(0, (pairing.played || 0) - 1);
+          if (pairing.lastMatchId === ref.id) {
+            const millis = (t) => (t && t.toMillis ? t.toMillis() : 0);
+            const last = others.sort(
+              (x, y) => millis(y.data().finalAt) - millis(x.data().finalAt)
+            )[0];
+            update.lastMatchId = last ? last.id : null;
+            update.lastPlayedAt = last ? last.data().finalAt || null : null;
+          }
+        }
+        if (Object.keys(update).length) tx.update(pairingRef, update);
+      }
+      addAudit(tx, db, {
+        actor: caller.uid,
+        action: 'match.void',
+        leagueId: match.leagueId,
+        target: { type: 'match', id: ref.id },
+        before: summary(match),
+        after: { ...summary({ ...match, ...changes }), reason },
+      });
+      return {
+        success: true,
+        message: `Voided ${names[a]} v ${names[b]}.`,
+        data: { match: { id: ref.id, ...plain({ ...match, ...changes }) } },
+      };
+    });
+  }
+
+  return { start, record, edit, void: voidMatch };
+}
+
+module.exports = { createMatchService, checkScore, GAME_TYPES };

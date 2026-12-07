@@ -641,7 +641,7 @@ exports.inviteUser = onCall(async (request) => {
   return { uid: userRecord.uid, email: email.trim() };
 });
 
-// ── The Palaestra (P-201 to P-204) ──────────────────────────────
+// ── The Palaestra (P-201 to P-205) ──────────────────────────────
 // Handicapped pool leagues. Every write is a callable's, through the Admin SDK
 // with an audit entry (functions/palaestra/audit.js); the page reads only.
 // See planning/the-palaestra-design.md §9, §11.
@@ -723,6 +723,35 @@ function palaestraRaces() {
 // any palaestra user, under a league's settings they may read, or the defaults.
 exports.palaestraPreviewRace = onCall(async (request) =>
   palaestraRaces().preview(palaestraAccess.callerOf(request), request.data || {})
+);
+
+let _palaestraMatches;
+function palaestraMatches() {
+  if (!_palaestraMatches) {
+    _palaestraMatches = require('./palaestra/matches').createMatchService({ db: getFirestore() });
+  }
+  return _palaestraMatches;
+}
+
+// Start a match from a pairing, its race locked (P-205): one of its players,
+// a league admin or an app admin.
+exports.palaestraStartMatch = onCall(async (request) =>
+  palaestraMatches().start(palaestraAccess.callerOf(request), request.data || {})
+);
+
+// Record a live match's final score, held to its race.
+exports.palaestraRecordResult = onCall(async (request) =>
+  palaestraMatches().record(palaestraAccess.callerOf(request), request.data || {})
+);
+
+// Correct a final score (admins); the ratings refit through the trigger.
+exports.palaestraEditMatch = onCall(async (request) =>
+  palaestraMatches().edit(palaestraAccess.callerOf(request), request.data || {})
+);
+
+// Void a live or final match (admins); its pairing gives the count back.
+exports.palaestraVoidMatch = onCall(async (request) =>
+  palaestraMatches().void(palaestraAccess.callerOf(request), request.data || {})
 );
 
 let _palaestraRatings;

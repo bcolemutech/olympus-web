@@ -84,9 +84,11 @@
 
   // The screens, by their address in the page: '' is home, '#players' the
   // Players screen and '#leagues' the Leagues screen (an app admin's), and
-  // '#league/<id>' a league's page, on its tab: '#league/<id>/players'. The
-  // address makes the browser's back button work. A screen the user may not
-  // open is the home screen; the rules decide what a league lets them read.
+  // '#league/<id>' a league's page, on its tab: '#league/<id>/players', and
+  // on the Matches tab a match or the setup: '#league/<id>/matches/<matchId>'
+  // or '.../matches/new' (P-205). The address makes the browser's back button
+  // work. A screen the user may not open is the home screen; the rules decide
+  // what a league lets them read.
   var LEAGUE_ID = /^[A-Za-z0-9_-]{1,128}$/;
   Palaestra.where = function () {
     var parts = window.location.hash.replace(/^#/, '').split('/');
@@ -94,7 +96,8 @@
     if (parts[0] === 'players' && admin) return { screen: 'players' };
     if (parts[0] === 'leagues' && admin) return { screen: 'leagues' };
     if (parts[0] === 'league' && LEAGUE_ID.test(parts[1] || '')) {
-      return { screen: 'league', id: parts[1], tab: parts[2] || 'standings' };
+      var sub = parts[2] === 'matches' && LEAGUE_ID.test(parts[3] || '') ? parts[3] : '';
+      return { screen: 'league', id: parts[1], tab: parts[2] || 'standings', sub: sub };
     }
     return { screen: 'home' };
   };
@@ -113,6 +116,6 @@
     });
     if (where.screen !== 'league' && Palaestra.league) Palaestra.league.forget();
     var module = Palaestra[SCREENS[where.screen][1]];
-    return where.screen === 'league' ? module.show(where.id, where.tab) : module.show();
+    return where.screen === 'league' ? module.show(where.id, where.tab, where.sub) : module.show();
   };
 })();
