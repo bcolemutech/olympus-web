@@ -1,6 +1,6 @@
 # The Muse — Design Document v0.1
 
-**Status:** Decided 2026-11-20. Epics M-100 (#888), M-200 (#895), M-300 (#896), M-400 (#897) and M-500 (#898) filed. **M-100 shipped 2026-11-23** (M-101 to M-107, #889–#894 and #906). **M-200 shipped 2026-11-25** (M-201 to M-203, #914–#916). **M-300's details decided 2026-11-25** (§3, "M-300 details"), its sub-issues M-301 to M-304 filed as #922–#925 (§7); M-301 built 2026-11-26, M-302 built 2026-11-28, M-303 built 2026-11-30, M-304 checked by hand 2026-12-03, and **M-300 shipped 2026-12-03**. **M-600, a quieter Muse,** added and decided 2026-12-04 (§3, "M-600 details"), filed as #971 with M-601 to M-604 (#972–#975); M-601 built 2026-12-04, M-602 and M-603 built 2026-12-04, M-604 checked by hand, and **M-600 shipped 2026-12-05**. **M-400's details decided 2026-12-07** (§3, "M-400 details"), its sub-issues M-401 to M-404 filed as #992–#995 (§7); M-401, M-402 and M-403 built 2026-12-07; M-404, testing by hand, is next. M-500's sub-issues are filed when it is next.
+**Status:** Decided 2026-11-20. Epics M-100 (#888), M-200 (#895), M-300 (#896), M-400 (#897) and M-500 (#898) filed. **M-100 shipped 2026-11-23** (M-101 to M-107, #889–#894 and #906). **M-200 shipped 2026-11-25** (M-201 to M-203, #914–#916). **M-300's details decided 2026-11-25** (§3, "M-300 details"), its sub-issues M-301 to M-304 filed as #922–#925 (§7); M-301 built 2026-11-26, M-302 built 2026-11-28, M-303 built 2026-11-30, M-304 checked by hand 2026-12-03, and **M-300 shipped 2026-12-03**. **M-600, a quieter Muse,** added and decided 2026-12-04 (§3, "M-600 details"), filed as #971 with M-601 to M-604 (#972–#975); M-601 built 2026-12-04, M-602 and M-603 built 2026-12-04, M-604 checked by hand, and **M-600 shipped 2026-12-05**. **M-400's details decided 2026-12-07** (§3, "M-400 details"), its sub-issues M-401 to M-404 filed as #992–#995 (§7); M-401, M-402 and M-403 built 2026-12-07; M-404 checked by hand, with two fixes to the export (#1002), and **M-400 shipped 2026-12-08**. **M-500 is next;** its sub-issues are filed when it is.
 **Project:** Olympus (`olympus-dfa00`)
 **Phase:** The Muse, its own app and phase (milestone #27), prefix **M-**, label `muse`. From idea #873.
 **Depends on:** the Image Studio (L-700, [`the-image-studio.md`](./the-image-studio.md)), the MCP host (MCP Initiative 1, [`initiative-1-mcp-foundation.md`](./initiative-1-mcp-foundation.md)).
@@ -313,7 +313,7 @@ Built before M-400 (PL11); shipped 2026-12-05.
 
 ### M-400 Versions and export
 
-Next, after M-600; details decided 2026-12-07 (§3, "M-400 details").
+Built after M-600; details decided 2026-12-07 (§3, "M-400 details"); shipped 2026-12-08.
 
 - **Browsing and reverting** (VR3, VR4; M-401): each thing's versions, listed while editing and compared with now by what changed. Reverting first saves the present as a version, and brings back the whole document. The connector gains `list_versions`, `get_version` and `revert`.
 - **PDF** (EX1, EX3, EX4; M-402): print layouts for an element, a class and a schematic; the project's, of the groups ticked; and the timeline's list by date.
