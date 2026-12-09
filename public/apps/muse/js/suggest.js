@@ -9,6 +9,9 @@
   //   Muse.suggest.mention(textarea)       typing @ in a Markdown text offers
   //     elements and inserts [Name](muse:el/<id>) where the @ was; classes
   //     too, as [Name](muse:cl/<id>) (M-201, D5)
+  //   Muse.suggest.popup(wrap, control, choose), .listKey(event, list)
+  //                                        the list and its keys, for the
+  //     chapter editor's @ (./editor.js; M-502)
   //
   // The list is the index's, in memory, so it answers as you type. Arrow keys
   // move, Enter or Tab picks, Escape closes; a tap picks too.
@@ -314,5 +317,5 @@
     return { hide: list.hide };
   }
 
-  Muse.suggest = { input: input, mention: mention, token: token };
+  Muse.suggest = { input: input, mention: mention, token: token, popup: popup, listKey: key };
 })();

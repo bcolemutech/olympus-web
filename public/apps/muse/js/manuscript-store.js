@@ -74,6 +74,23 @@
     get: get,
     chapter: chapter,
 
+    // Hears of a chapter's changes made elsewhere (M-502, ED3): `fn(chapter)`
+    // with it as stored, or null once it is gone; not for this page's own
+    // writes still on their way. Gives the function that stops it.
+    watchChapter: function (id, fn) {
+      return chapters()
+        .doc(id)
+        .onSnapshot(
+          function (doc) {
+            if (doc.metadata && doc.metadata.hasPendingWrites) return;
+            fn(doc.exists ? M.readChapter(doc.id, doc.data()) : null);
+          },
+          function () {
+            // Not heard now (offline): the editor's own saves still win.
+          }
+        );
+    },
+
     // A manuscript's retired chapters, last changed first.
     retired: function (manuscriptId) {
       return chapters()

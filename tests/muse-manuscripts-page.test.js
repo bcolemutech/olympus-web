@@ -15,7 +15,7 @@
  * Run: cd tests && npx jest muse-manuscripts-page --verbose
  */
 
-const { serveFixtures } = require('./helpers/fixture-server');
+const { serveFixtures, routeUnpkg } = require('./helpers/fixture-server');
 const { stub } = require('./helpers/muse-stub');
 
 let chromium = null;
@@ -156,6 +156,7 @@ async function open(options, hash) {
   await page.route('**/__/firebase/**', (route) =>
     route.fulfill({ contentType: 'text/javascript', body: '' })
   );
+  await routeUnpkg(page);
   await page.addInitScript(stub, { apps: ['muse'], docs: DOCS });
   await page.goto(`${origin}/apps/muse/index.html${hash}`);
   return { context, page, errors };
@@ -190,6 +191,19 @@ const words = async (page, selector) =>
   (await page.locator(selector).textContent()).replace(/\s+/g, ' ').trim();
 const edit = (page) => page.locator('.muse-edit-toggle:visible').first().click();
 const stored = (page, path) => page.evaluate((p) => window.__store.get(p), path);
+// Writes in the chapter editor (CodeMirror), as a writer types: everything
+// selected and typed over, line by line.
+const write = async (page, value) => {
+  await page.waitForSelector('#muse-ch-editor .cm-content');
+  await page.locator('#muse-ch-editor .cm-content').click();
+  await page.keyboard.press('Control+A');
+  await page.keyboard.press('Backspace');
+  const lines = value.split('\n');
+  for (let i = 0; i < lines.length; i++) {
+    if (i) await page.keyboard.press('Enter');
+    if (lines[i]) await page.keyboard.type(lines[i]);
+  }
+};
 const chapterShown = (page, title) =>
   page.waitForFunction(
     (t) =>
@@ -301,15 +315,14 @@ describe('editing (MN2, MN3, MS1)', () => {
     await expect(visible(page, '#muse-ch-text')).resolves.toBe(false);
     await page.fill('#muse-ch-title-input', 'The Loud Town');
     await page.selectOption('#muse-ch-status', 'draft');
-    await page.fill(
-      '#muse-ch-text-input',
-      'The town was loud.\n\n***\n\nIt was late, and well-known.'
-    );
+    await write(page, 'The town was loud.\n\n***\n\nIt was late, and well-known.');
     await expect(text(page, '#muse-ch-count')).resolves.toBe('9 words');
     await page.fill('#muse-ch-notes-input', 'Too short.');
-    await page.locator('#muse-ch-save').click();
+    // It saves itself once typing stops (ED2).
     await page.waitForFunction(
-      () => document.getElementById('muse-ch-title').textContent === 'The Loud Town'
+      () =>
+        document.getElementById('muse-ch-title').textContent === 'The Loud Town' &&
+        document.getElementById('muse-ch-saved').textContent === 'Saved'
     );
     const c = await stored(page, 'muse_projects/p_book/chapters/ch_town');
     expect(c).toMatchObject({ title: 'The Loud Town', status: 'draft', words: 9 });

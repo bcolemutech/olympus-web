@@ -5,7 +5,7 @@ const { ToolError } = require('../../registry');
 const { worldId, entityId } = require('./schemas');
 const { KINDS, VIEWS, summary, normalizeLabels } = require('../../../studio/library');
 const { viewLibraryImage } = require('./images');
-const { readImage } = require('../../../studio/formats');
+const { importImage, MAX_DATA_BYTES } = require('../../../studio/import');
 const fetcher = require('../../../studio/fetch');
 const { TIERS, MODELS, ASPECT_RATIOS, MAX_REFERENCES } = require('../../../studio/config');
 const { FROM_KINDS } = require('../../../studio/jobs');
@@ -132,7 +132,6 @@ const readOnly = { readOnlyHint: true, openWorldHint: false };
 // studio_import (images already made elsewhere): how many a call, and the
 // largest file sent as base64 data rather than a link.
 const MAX_IMPORT = 10;
-const MAX_DATA_BYTES = 5 * 1024 * 1024;
 const MAX_DATA_CHARS = Math.ceil(MAX_DATA_BYTES / 3) * 4;
 
 // The studio's refusals, as tool errors.
@@ -299,43 +298,17 @@ function libraryTools({ studio, worlds = true }) {
   async function importOne(uid, item, skipExisting) {
     const label = { title: item.title, ...(item.url ? { url: item.url } : {}) };
     try {
-      if (!item.url === !item.data) {
-        throw new ToolError('Give each image a url or its data, not both.');
-      }
-      let source = null;
-      let bytes;
-      if (item.url) {
-        fetcher.checkUrl(item.url);
-        source = { url: fetcher.sourceOf(item.url) };
-        if (skipExisting) {
-          const found = await library().findBySource(source.url);
-          if (found) return { ...label, existing: true, image: dated(summary(found.id, found)) };
-        }
-        bytes = await fetchImage(item.url);
-      } else {
-        bytes = Buffer.from(item.data, 'base64');
-        if (!bytes.length || bytes.length > MAX_DATA_BYTES) {
-          throw new ToolError('The data must be base64, up to 5 MB.');
-        }
-      }
-      let file;
-      try {
-        file = readImage(bytes);
-      } catch (err) {
-        throw new ToolError(`The image can’t be used: ${err.message}.`);
-      }
-      const record = await library().addImage({
-        title: item.title,
-        kind: item.kind,
-        view: item.view || null,
-        labels: item.labels,
-        prompt: item.prompt || null,
-        file,
-        createdBy: uid,
-        via: 'import',
-        source,
+      const { record, existing } = await importImage(library(), {
+        ...item,
+        uid,
+        skipExisting,
+        fetchImage,
       });
-      return { ...label, image: dated(summary(record.id, record)) };
+      return {
+        ...label,
+        ...(existing ? { existing: true } : {}),
+        image: dated(summary(record.id, record)),
+      };
     } catch (err) {
       if (err instanceof ToolError || (err && typeof err.code === 'string' && err.message)) {
         return { ...label, error: err.message };

@@ -62,4 +62,34 @@ async function serveFixtures({ artDelay = () => 0 } = {}) {
   return { server, origin: `http://127.0.0.1:${server.address().port}` };
 }
 
-module.exports = { serveFixtures };
+/**
+ * The page's ES modules from unpkg.com (the Muse's chapter editor, CodeMirror,
+ * through its import map; M-502), served from the tests' own copy, which must
+ * be the same version the page names: a link to another version is refused,
+ * so the page and the tests can't drift apart.
+ *
+ *   await routeUnpkg(page);
+ */
+async function routeUnpkg(page) {
+  await page.route('https://unpkg.com/**', (route) => {
+    const url = new URL(route.request().url());
+    const m = /^\/((?:@[^/]+\/)?[^@/]+)@([^/]+)\/(.+)$/.exec(decodeURIComponent(url.pathname));
+    const dir = m && path.join(TESTS, 'node_modules', m[1]);
+    const file = dir && path.join(dir, m[3]);
+    const known =
+      dir &&
+      fs.existsSync(path.join(dir, 'package.json')) &&
+      JSON.parse(fs.readFileSync(path.join(dir, 'package.json'), 'utf8')).version === m[2];
+    if (!known || !file.startsWith(dir) || !fs.existsSync(file)) {
+      return route.fulfill({ status: 404, body: 'not in the tests’ node_modules' });
+    }
+    return route.fulfill({
+      status: 200,
+      contentType: 'text/javascript',
+      headers: { 'access-control-allow-origin': '*' },
+      body: fs.readFileSync(file),
+    });
+  });
+}
+
+module.exports = { serveFixtures, routeUnpkg };

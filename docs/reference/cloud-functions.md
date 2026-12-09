@@ -158,6 +158,12 @@ Start making an image from the studio page's form (prompt, kind, view, tier, sha
 
 The Muse page's "Search all text" (the header box's last row, `#/p/<id>/s/<words>`): `{ projectId, query, types?, limit? }` (query up to 200 characters, limit 1–50, default 30). Searches the names, aliases, bios, appearances and text fields of a project's live elements, its classes, and its live chapters' titles, text and notes (M-501; a chapter's result has `type: 'chapter'` and `manuscript: { id, title }`): every word must be found, "words in quotes" are a phrase, case and accents are set aside, and Markdown is read as shown (a link by its words). Gives `{ terms, total, results }`, each result `{ id, type, name, aliases, primary, where, snippet }`, the snippet `{ in, text, marks }` around the first match in a longer text. The same code as the connector's `search` (`functions/muse/store.js`, `functions/muse/search.js`). Someone else's project is `not-found`
 
+## `museImportImage`
+
+**Who can call:** `muse` claim (M-502)
+
+The chapter editor's "Or by link" (ED5): `{ url, title, kind, labels }` → `{ image, existing }`, the image at an https link brought into the studio's library, so it stays when the page it came from changes. The same code as the connectors' `studio_import` (`functions/studio/import.js`, through the studio service's `importUrl`): the link held to the public web (`functions/studio/fetch.js`: https on the default port, every address public, redirects checked, at most 30 MB within 20 s), the file judged by its bytes (PNG, JPEG, WebP or SVG), kept with `via: 'import'` and its link without the query at `source.url`; a link brought in before gives that image (`existing: true`). A refusal (not https, a private address, no answer, too large, not an image) is `invalid-argument` with why. The page titles it after the chapter, kind `scene`, labelled with the project. 1 GiB
+
 ## `museExport` / `museExportExpire`
 
 **Who can call:** `muse` claim (own projects; M-403). `museExportExpire` is a Cloud Tasks queue function, called only by the queue

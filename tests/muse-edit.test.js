@@ -18,7 +18,7 @@
  * Run: cd tests && npx jest muse-edit --verbose
  */
 
-const { serveFixtures } = require('./helpers/fixture-server');
+const { serveFixtures, routeUnpkg } = require('./helpers/fixture-server');
 const { stub } = require('./helpers/muse-stub');
 
 let chromium = null;
@@ -237,6 +237,7 @@ async function open(options, hash) {
   await page.route('**/__/firebase/**', (route) =>
     route.fulfill({ contentType: 'text/javascript', body: '' })
   );
+  await routeUnpkg(page);
   await page.addInitScript(stub, { apps: ['muse'], docs: DOCS });
   await page.goto(`${origin}/apps/muse/index.html${hash}`);
   return { context, page, errors };
@@ -524,10 +525,10 @@ const PAGES = [
     editOnly: [
       '#muse-ch-title-input',
       '#muse-ch-status',
-      '#muse-ch-text-input',
       '#muse-ch-notes-input',
-      '#muse-ch-save',
-      '#muse-ch-cancel',
+      '#muse-ch-bar',
+      '#muse-ch-image',
+      '#muse-ch-full',
       '#muse-ch-versions-box-save',
       '#muse-ch-retire',
     ],
