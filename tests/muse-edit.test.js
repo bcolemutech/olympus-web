@@ -189,6 +189,44 @@ const DOCS = {
     points: [{ id: 'p1', name: 'Stair', description: '', x: 0.5, y: 0.5, link: null }],
     links: [],
   },
+  // A manuscript with an act and two chapters, one retired (M-501).
+  'muse_projects/p_all/manuscripts/ms_road': {
+    title: 'The Road',
+    peek: 'A long walk.',
+    order: 0,
+    acts: [{ id: 'aone', title: 'One' }],
+    contents: {
+      ch_a: { act: 'aone', place: 0, title: 'Setting out', status: 'draft', words: 3 },
+    },
+    createdAt: 5,
+    updatedAt: 5,
+  },
+  'muse_projects/p_all/chapters/ch_a': {
+    manuscript: 'ms_road',
+    title: 'Setting out',
+    status: 'draft',
+    text: 'We set out.',
+    notes: 'A note.',
+    words: 3,
+    mentions: [],
+    images: [],
+    retired: false,
+    createdAt: 5,
+    updatedAt: 5,
+  },
+  'muse_projects/p_all/chapters/ch_b': {
+    manuscript: 'ms_road',
+    title: 'Cut',
+    status: 'idea',
+    text: 'Gone.',
+    notes: '',
+    words: 1,
+    mentions: [],
+    images: [],
+    retired: true,
+    createdAt: 5,
+    updatedAt: 6,
+  },
 };
 
 async function open(options, hash) {
@@ -270,10 +308,12 @@ const tabbed = async (page, presses = 80) => {
 
 // The controls that only read, allowed while Edit is off: the Edit itself,
 // the photos shown large, the schematic's tabs, pins, rows, zoom and full
-// screen, the timeline's canvas, lanes shown, filters, zoom and card, and the
-// print buttons and the project's print choices (M-402).
+// screen, the timeline's canvas, lanes shown, filters, zoom and card, the
+// print buttons and the project's print choices (M-402), and a chapter's
+// size and width (M-501).
 const READING = [
-  /^muse-(home|p|set|t|e|c|cal|tl)-edit$/,
+  /^muse-(home|p|set|t|e|c|cal|tl|ml|ms|ch)-edit$/,
+  /^muse-ch-(smaller|larger|narrower|wider)$/,
   /^button\.muse-photo-frame:/,
   /^button\.muse-sc-tab:/,
   /^button\.muse-sc-pin:/,
@@ -450,6 +490,46 @@ const PAGES = [
       '#muse-cal-reset',
       '#muse-cal-gregorian',
       '#muse-cal-blank',
+    ],
+  },
+  {
+    name: 'the manuscripts',
+    hash: '#/p/p_all/manuscripts',
+    ready: '#muse-manuscripts:not(.hidden) .muse-ms-row',
+    editOnly: ['#muse-ml-new-open', '.muse-ms-row-tools button'],
+  },
+  {
+    name: 'a manuscript',
+    hash: '#/p/p_all/ms/ms_road',
+    ready: '#muse-manuscript:not(.hidden) .muse-ms-chapter',
+    editOnly: [
+      '#muse-ms-title-input',
+      '#muse-ms-peek-input',
+      '#muse-ms-save',
+      '#muse-ms-cancel',
+      '.muse-ms-act-edit input',
+      '.muse-ms-chapter .muse-ms-move',
+      '[aria-label="Retire Setting out"]',
+      '#muse-ms-chapter-open',
+      '#muse-ms-act-open',
+      '[aria-label="Bring Cut back"]',
+      '#muse-ms-versions-box-save',
+      '#muse-ms-delete',
+    ],
+  },
+  {
+    name: 'a chapter',
+    hash: '#/p/p_all/ms/ms_road/ch_a',
+    ready: '#muse-chapter:not(.hidden) .muse-ch-block',
+    editOnly: [
+      '#muse-ch-title-input',
+      '#muse-ch-status',
+      '#muse-ch-text-input',
+      '#muse-ch-notes-input',
+      '#muse-ch-save',
+      '#muse-ch-cancel',
+      '#muse-ch-versions-box-save',
+      '#muse-ch-retire',
     ],
   },
   {

@@ -11,6 +11,7 @@ const { createVersionStore } = require('./version-store');
 const revert = require('./revert');
 const versions = require('./versions');
 const { searchText, plainText } = require('./search');
+const { createManuscriptStore } = require('./manuscript-store');
 
 /**
  * The Muse's projects as the server reads and writes them (planning/the-muse.md
@@ -25,7 +26,8 @@ const { searchText, plainText } = require('./search');
  * keeps a version of it first, in the same batch (./version-store.js `prepare`,
  * by `mcp`; VR1, MS5). Making something new keeps none: there was nothing
  * before. Relationships and classifications aren't versioned things (§4);
- * classes are (D9; M-201 / #914), as are an element's classes.
+ * classes are (D9; M-201 / #914), as are an element's classes, and
+ * manuscripts and chapters (M-501 / #1004; ./manuscript-store.js).
  *
  *   const store = createMuseStore({ db, FieldValue, images });
  *     images.get(id) → { id, title, kind, link } of a studio image, or null
@@ -92,6 +94,17 @@ function createMuseStore({ db, FieldValue, images = { get: async () => null } })
     });
     await batch.commit();
   }
+
+  // Manuscripts, acts and chapters (M-501), in their own file.
+  const ms = createManuscriptStore({
+    db,
+    projectRef,
+    project: (...args) => project(...args),
+    commit,
+    versionStore,
+    MuseError,
+    iso,
+  });
 
   // ── Reading ─────────────────────────────────────
 
@@ -806,7 +819,8 @@ function createMuseStore({ db, FieldValue, images = { get: async () => null } })
     };
   }
 
-  // The live elements, and the classes (D5), whose texts link to `id`.
+  // The live elements, the classes (D5) and the live chapters (M-501, ME1)
+  // whose texts link to `id`.
   async function mentionedIn(projectId, index, id) {
     const [els, cls] = await Promise.all(
       ['elements', 'classes'].map((collection) =>
@@ -817,6 +831,7 @@ function createMuseStore({ db, FieldValue, images = { get: async () => null } })
           .get()
       )
     );
+    const chapters = await ms.chaptersMentioning(projectId, id, MENTIONS_READ);
     return els.docs
       .filter((doc) => doc.id !== id && index.entries[doc.id])
       .map((doc) => ({ id: doc.id, name: doc.get('name'), type: doc.get('type') }))
@@ -825,7 +840,8 @@ function createMuseStore({ db, FieldValue, images = { get: async () => null } })
           .filter((doc) => doc.id !== id)
           .map((doc) => ({ id: doc.id, name: doc.get('name'), type: 'class' }))
       )
-      .sort(byName);
+      .sort(byName)
+      .concat(chapters);
   }
 
   // What a text's links name: an element's or a class's name.
@@ -1750,23 +1766,43 @@ function createMuseStore({ db, FieldValue, images = { get: async () => null } })
       }));
       if (list.length) classifications[t] = list;
     });
+    const written = type ? [] : await ms.manuscriptsSummary(projectId);
     return {
       project: { id: p.id, title: p.title, short: p.short || '', summary: firstLine(p.summary) },
       types,
       ...(Object.keys(classifications).length ? { classifications } : {}),
+      ...(written.length ? { manuscripts: written } : {}),
       ...(live.length >= ELEMENTS_READ ? { more: true } : {}),
     };
   }
 
   async function search(uid, projectId, query, { types, limit } = {}) {
     const p = await project(uid, projectId);
-    const [live, tree] = await Promise.all([liveElements(projectId), loadTree(projectId)]);
-    // Classes are searched too, by name and description (M-201), unless
-    // only some element types are asked for.
-    const things =
-      types && types.length
-        ? live
-        : live.concat(
+    const only = types && types.length;
+    const [live, tree, chapters] = await Promise.all([
+      liveElements(projectId),
+      loadTree(projectId),
+      only ? [] : ms.liveChapters(projectId, ELEMENTS_READ),
+    ]);
+    // Classes are searched too, by name and description (M-201), and
+    // chapters by title, text and notes (M-501), unless only some element
+    // types are asked for.
+    const things = only
+      ? live
+      : live
+          .concat(
+            chapters.map((c) => ({
+              id: c.id,
+              type: 'chapter',
+              name: c.title,
+              aliases: [],
+              text: c.text,
+              notes: c.notes,
+              primary: null,
+              manuscript: { id: c.manuscript, title: c.manuscriptTitle },
+            }))
+          )
+          .concat(
             Object.values(tree.classes).map((c) => ({
               id: c.id,
               type: 'class',
@@ -1777,8 +1813,19 @@ function createMuseStore({ db, FieldValue, images = { get: async () => null } })
             }))
           );
     const found = searchText(things, query, { fields: p.fields, types, limit });
+    const chapterOf = Object.fromEntries(chapters.map((c) => [c.id, c]));
     found.results = found.results.map((row) =>
-      row.type === 'class' ? { ...row, path: classes.pathText(tree, row.id) } : row
+      row.type === 'class'
+        ? { ...row, path: classes.pathText(tree, row.id) }
+        : row.type === 'chapter' && chapterOf[row.id]
+          ? {
+              ...row,
+              manuscript: {
+                id: chapterOf[row.id].manuscript,
+                title: chapterOf[row.id].manuscriptTitle,
+              },
+            }
+          : row
     );
     return { ...found, ...(live.length >= ELEMENTS_READ ? { more: true } : {}) };
   }
@@ -1814,10 +1861,15 @@ function createMuseStore({ db, FieldValue, images = { get: async () => null } })
     };
   }
 
-  // The thing a version tool names: a schematic (`{ schematicId, element }`),
-  // a class (`{ classId }`), an element (its id) or, with none, the project.
+  // The thing a version tool names: a manuscript (`{ manuscriptId }`) or one
+  // of its chapters (`{ manuscriptId, chapter }`), a schematic (`{ schematicId,
+  // element }`), a class (`{ classId }`), an element (its id) or, with none,
+  // the project.
   // Gives { collection, id } (both null for the project).
   async function versionThing(projectId, ref) {
+    if (ref && typeof ref === 'object' && ref.manuscriptId) {
+      return ms.versionThing(projectId, ref.manuscriptId, ref.chapter);
+    }
     if (ref && typeof ref === 'object' && ref.schematicId) {
       const found = await schematicIn(projectId, ref.schematicId, ref.element);
       return { collection: 'schematics', id: found.id };
@@ -1896,10 +1948,16 @@ function createMuseStore({ db, FieldValue, images = { get: async () => null } })
 
   // What comparing and reverting need of the project (./revert.js).
   async function versionContext(p, now) {
-    const [index, tree] = await Promise.all([loadIndex(p.id), loadTree(p.id)]);
+    const [index, tree, manuscript] = await Promise.all([
+      loadIndex(p.id),
+      loadTree(p.id),
+      // A chapter's manuscript, for its line in the contents (M-501).
+      now && typeof now.manuscript === 'string' ? ms.manuscriptOf(p.id, now.manuscript) : null,
+    ]);
     return {
       index,
       context: {
+        manuscript,
         calendar: calendar.of(p),
         lanes: p.lanes,
         tree,
@@ -2062,6 +2120,17 @@ function createMuseStore({ db, FieldValue, images = { get: async () => null } })
     listVersions,
     getVersion,
     revertVersion,
+    listManuscripts: ms.listManuscripts,
+    getManuscript: ms.getManuscript,
+    createManuscript: ms.createManuscript,
+    updateManuscript: ms.updateManuscript,
+    deleteManuscript: ms.deleteManuscript,
+    addChapter: ms.addChapter,
+    updateChapter: ms.updateChapter,
+    retireChapter: ms.retireChapter,
+    readChapter: ms.readChapter,
+    writeChapter: ms.writeChapter,
+    editChapter: ms.editChapter,
   };
 }
 

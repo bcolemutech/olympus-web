@@ -42,6 +42,8 @@
     'classifications',
     'classes',
     'schematics',
+    'manuscripts',
+    'chapters',
   ];
 
   // ── Helpers ─────────────────────────────────────

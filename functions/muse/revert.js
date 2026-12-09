@@ -9,7 +9,7 @@
   // alike.
   //
   // A version (./versions.js) is a whole copy of one thing: the project, an
-  // element, a class or a schematic. Comparing (VR3) gives what changed from
+  // element, a class, a schematic, a manuscript or a chapter (M-501). Comparing (VR3) gives what changed from
   // the thing as it is now, field by field, with the words added and removed
   // in a text. Reverting (VR4) brings back the whole document as kept, through
   // the same checks a save goes through (./model.js, ./classes.js,
@@ -33,10 +33,23 @@
   var schematics = dep('schematics', './schematics.js');
   var calendar = dep('calendar', './calendar.js');
   var timeline = dep('timeline', './timeline.js');
+  var manuscripts = dep('manuscripts', './manuscripts.js');
 
-  var KINDS = ['project', 'element', 'class', 'schematic'];
-  var COLLECTION = { element: 'elements', class: 'classes', schematic: 'schematics' };
-  var KIND_OF = { elements: 'element', classes: 'class', schematics: 'schematic' };
+  var KINDS = ['project', 'element', 'class', 'schematic', 'manuscript', 'chapter'];
+  var COLLECTION = {
+    element: 'elements',
+    class: 'classes',
+    schematic: 'schematics',
+    manuscript: 'manuscripts',
+    chapter: 'chapters',
+  };
+  var KIND_OF = {
+    elements: 'element',
+    classes: 'class',
+    schematics: 'schematic',
+    manuscripts: 'manuscript',
+    chapters: 'chapter',
+  };
   var MCP_LABEL = 'Kept before Claude changed it';
   var PAGE_LABEL = 'Saved without a name';
   // Past this many token pairs, a text's changed middle is shown removed and
@@ -121,10 +134,11 @@
     return out;
   }
 
-  // The words of `before` and `after` as runs: { op: same, del or add, text }.
-  function wordDiff(before, after) {
-    var a = tokens(before);
-    var b = tokens(after);
+  // The runs between two lists of tokens, `a` and `b` (pushed onto `out`),
+  // by their longest common run; past DIFF_LIMIT pairs, `a` removed and `b`
+  // added whole. `inner(del, add)`, when given, makes runs of a changed
+  // stretch (a removal next to an addition) instead of leaving it whole.
+  function runsOf(a, b, out, inner) {
     var start = 0;
     while (start < a.length && start < b.length && a[start] === b[start]) start++;
     var endA = a.length;
@@ -133,7 +147,6 @@
       endA--;
       endB--;
     }
-    var out = [];
     push(out, 'same', a.slice(0, start).join(''));
     var midA = a.slice(start, endA);
     var midB = b.slice(start, endB);
@@ -171,7 +184,52 @@
       push(out, 'add', midB.join(''));
     }
     push(out, 'same', a.slice(endA).join(''));
-    return tidy(out);
+    if (!inner) return out;
+    // Each changed stretch, a removal and an addition side by side, by words.
+    var fine = [];
+    for (var k = 0; k < out.length; k++) {
+      var del = out[k].op === 'del' ? out[k].text : '';
+      var add = '';
+      var step = k;
+      if (del && out[k + 1] && out[k + 1].op === 'add') {
+        add = out[k + 1].text;
+        step = k + 1;
+      } else if (out[k].op === 'add') {
+        add = out[k].text;
+      }
+      if (del && add) {
+        inner(del, add).forEach(function (run) {
+          push(fine, run.op, run.text);
+        });
+        k = step;
+      } else {
+        push(fine, out[k].op, out[k].text);
+      }
+    }
+    return fine;
+  }
+
+  // The words of `before` and `after` as runs: { op: same, del or add, text }.
+  function wordDiff(before, after) {
+    return tidy(runsOf(tokens(before), tokens(after), []));
+  }
+
+  // A long text's runs (a chapter's): its paragraphs first, then the words of
+  // each paragraph that changed, so a word-by-word table is only ever of a
+  // changed stretch, not of the whole (M-501).
+  function paragraphs(text) {
+    return (
+      String(text === undefined || text === null ? '' : text).match(/\n[ \t]*\n\s*|[^\n]+|\n/g) ||
+      []
+    );
+  }
+
+  function longDiff(before, after) {
+    return tidy(
+      runsOf(paragraphs(before), paragraphs(after), [], function (del, add) {
+        return runsOf(tokens(del), tokens(add), []);
+      })
+    );
   }
 
   // ── Comparing ───────────────────────────────────
@@ -205,6 +263,12 @@
 
   function listText(list) {
     return (list || []).filter(Boolean).join(', ');
+  }
+
+  function actTitles(acts) {
+    return (acts || []).map(function (a) {
+      return a && a.title;
+    });
   }
 
   function photosOf(doc) {
@@ -284,6 +348,7 @@
     if (same(before, after)) return;
     var item = { key: key, label: label, before: show(before), after: show(after) };
     if (how === 'words') item.words = wordDiff(item.before, item.after);
+    if (how === 'long') item.words = longDiff(item.before, item.after);
     if (how === 'photos') item.photos = { before: before, after: after };
     out.push(item);
   }
@@ -374,6 +439,28 @@
         text,
         'words'
       );
+      return out;
+    }
+    if (kind === 'manuscript') {
+      change(out, 'title', 'Title', before.title, now.title, text);
+      change(out, 'peek', 'Sneak peek', before.peek || '', now.peek || '', text, 'words');
+      change(out, 'acts', 'Acts', actTitles(before.acts), actTitles(now.acts), listText);
+      return out;
+    }
+    if (kind === 'chapter') {
+      change(out, 'title', 'Title', before.title, now.title, text);
+      change(
+        out,
+        'status',
+        'Status',
+        before.status || 'draft',
+        now.status || 'draft',
+        function (s) {
+          return manuscripts.STATUS_NAME[s] || s;
+        }
+      );
+      change(out, 'text', 'Text', before.text || '', now.text || '', text, 'long');
+      change(out, 'notes', 'Notes', before.notes || '', now.notes || '', text, 'words');
       return out;
     }
     // An element.
@@ -683,6 +770,84 @@
     return { value: plan.value };
   }
 
+  // A chapter as kept (M-501): its title, status, text and notes, through a
+  // save's checks, so its words, `mentions` and its line in the manuscript's
+  // contents follow. `context.manuscript` is its manuscript now (read()).
+  function revertChapter(projectId, current, snap, context, left) {
+    var manuscript = context.manuscript;
+    if (!manuscript)
+      return { error: 'It couldn’t be reverted: its manuscript is no longer there.' };
+    var chapter = manuscripts.readChapter(current.id, current);
+    if ((snap.retired === true) !== chapter.retired) {
+      left.push(
+        chapter.retired
+          ? 'It stays retired: bring it back to put it in the contents again.'
+          : 'It stays in the contents, though it was retired then.'
+      );
+    }
+    var plan = manuscripts.planUpdateChapter(projectId, manuscript, chapter, {
+      title: snap.title,
+      status: snap.status,
+      text: snap.text || '',
+      notes: snap.notes || '',
+    });
+    if (plan.error) return { error: 'It couldn’t be reverted: ' + plan.error };
+    return { value: plan.value };
+  }
+
+  // A manuscript as kept: its title, sneak peek and acts, never its contents,
+  // which follow its chapters. An act that holds chapters now and wasn't
+  // there then is kept, at the end.
+  function revertManuscript(projectId, current, snap, context, left) {
+    var manuscript = manuscripts.read(current.id, current);
+    var acts = (Array.isArray(snap.acts) ? snap.acts : []).map(function (a) {
+      return { id: a.id, title: a.title };
+    });
+    var known = {};
+    acts.forEach(function (a) {
+      known[a.id] = true;
+    });
+    var held = manuscripts.outline(manuscript).groups.filter(function (g) {
+      return g.act && !known[g.act.id] && g.chapters.length;
+    });
+    held.forEach(function (g) {
+      acts.push({ id: g.act.id, title: g.act.title });
+    });
+    if (held.length) {
+      left.push(
+        count(held.length, 'An act', 'acts') +
+          ' holding chapters now ' +
+          (held.length === 1 ? 'was' : 'were') +
+          ' kept, at the end: ' +
+          held
+            .map(function (g) {
+              return '“' + g.act.title + '”';
+            })
+            .join(', ') +
+          '.'
+      );
+    }
+    // Acts kept then and still known keep their ids; one gone since comes back.
+    var restored = {
+      id: current.id,
+      acts: manuscript.acts.concat(
+        acts.filter(function (a) {
+          return !manuscripts.actIn(manuscript, a.id);
+        })
+      ),
+      contents: manuscript.contents,
+    };
+    var checked = manuscripts.checkActs(restored, acts);
+    if (checked.error) return { error: 'It couldn’t be reverted: ' + checked.error };
+    var plan = manuscripts.planUpdate(projectId, manuscript, {
+      title: snap.title,
+      peek: snap.peek || '',
+    });
+    if (plan.error) return { error: 'It couldn’t be reverted: ' + plan.error };
+    plan.value[0].data.acts = checked.value;
+    return { value: plan.value };
+  }
+
   // The project's document as kept. Lanes it doesn't have are taken away
   // (`followUp.removedLanes`: the caller leaves their events in none, as
   // setting lanes does), and types whose fields differ have their elements'
@@ -756,7 +921,8 @@
   //   keepId      the id of the version that keeps the present
   //   existing    [{ id, at }]: every version of the thing now
   //   by          page or mcp (who keeps the present)
-  //   context     as compare's, and for an element its type's `defs`,
+  //   context     as compare's, and for a chapter its `manuscript` now
+  //               (./manuscripts.js read()); for an element its type's `defs`,
   //               `elementType(id)`, `tree`, `lanes`, `parentOf(id)`; for any
   //               thing with photos `photoExists(id)` (a studio image is
   //               still there)
@@ -783,6 +949,10 @@
       own = revertClass(request.projectId, current, snap, context, left);
     } else if (thing.kind === 'schematic') {
       own = revertSchematic(request.projectId, current, snap, context, left);
+    } else if (thing.kind === 'chapter') {
+      own = revertChapter(request.projectId, current, snap, context, left);
+    } else if (thing.kind === 'manuscript') {
+      own = revertManuscript(request.projectId, current, snap, context, left);
     } else {
       own = revertProject(request.projectId, current, snap, context, left);
     }
@@ -816,6 +986,7 @@
     thingOf: thingOf,
     labelOf: labelOf,
     wordDiff: wordDiff,
+    longDiff: longDiff,
     compare: compare,
     keepName: keepName,
     planRevert: planRevert,

@@ -471,7 +471,8 @@ describe('the home page', () => {
     expect(made.map(([, d]) => d)).toEqual([
       { owner: 'ann', title: 'Brassgate', short: 'A city of gears', summary: '', cover: null },
     ]);
-    // Its sections: one per element type, with counts.
+    // Its sections: one per element type, with counts, the Timeline and Manuscripts.
+    await page.waitForSelector('.muse-section-tile[data-type="manuscripts"] .muse-section-count');
     const tiles = await page.locator('.muse-section-tile').allInnerTexts();
     expect(tiles.map((t) => t.replace(/\s+/g, ' ').trim())).toEqual([
       'Characters 0',
@@ -482,6 +483,7 @@ describe('the home page', () => {
       'Events 0',
       'Epochs 0',
       'Timeline',
+      'Manuscripts 0',
     ]);
     // Back home, it is listed first.
     await page.click('.muse-back');
@@ -925,7 +927,7 @@ describe('links, relationships and search (M-103)', () => {
       'Location · in bio'
     );
     await expect(row.locator('mark').innerText()).resolves.toBe('bells');
-    await expect(page.locator('#muse-s-status').innerText()).resolves.toBe('One element.');
+    await expect(page.locator('#muse-s-status').innerText()).resolves.toBe('One found.');
     await expect(page.locator('#muse-s-trail').innerText()).resolves.toMatch(/The Court/);
 
     // Searching again from its own box; nothing found says so.
@@ -2981,7 +2983,7 @@ describe('events, epochs and lanes (M-302)', () => {
     async (page) => {
       // The home has a tile for each new type.
       const tiles = await texts(page.locator('.muse-section-tile'));
-      expect(tiles.slice(-3)).toEqual(['Events 1', 'Epochs 1', 'Timeline']);
+      expect(tiles.slice(-4, -1)).toEqual(['Events 1', 'Epochs 1', 'Timeline']);
 
       // A new event, by its name; then its date, significance, lane and epoch.
       await go(page, '#/p/p_war/t/event', '#muse-type:not(.hidden)');

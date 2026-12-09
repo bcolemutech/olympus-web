@@ -9,7 +9,8 @@
   // kept first, then the thing as kept, in one batch).
   //
   // A target is { projectId, collection, id }: `collection` is 'elements',
-  // 'classes' or 'schematics' with the thing's `id`, or none for the project.
+  // 'classes', 'schematics', 'manuscripts' or 'chapters' (M-501) with the
+  // thing's `id`, or none for the project.
 
   var Muse = window.Muse;
   var state = Muse.state;
@@ -101,6 +102,18 @@
     );
   }
 
+  // contextFor, with a chapter's manuscript as it is now (M-501), which its
+  // revert writes its contents line into.
+  function contextNow(now) {
+    var context = contextFor(now);
+    if (!now || typeof now.manuscript !== 'string' || !now.manuscript) {
+      return Promise.resolve(context);
+    }
+    return Muse.manuscriptStore.get(now.manuscript).then(function (m) {
+      return Object.assign(context, { manuscript: m });
+    });
+  }
+
   // What changed since `version`: { now, changes } (./revert.js compare).
   function compare(target, version) {
     return current(target).then(function (now) {
@@ -145,24 +158,26 @@
       .then(function (got) {
         var now = got[0];
         if (!now) throw new Error('It is no longer there.');
-        return photosStillThere(version.snapshot || {}).then(function (exists) {
-          var context = Object.assign(contextFor(now), { photoExists: exists });
-          var plan = Muse.revert.planRevert({
-            projectId: target.projectId,
-            version: version,
-            current: now,
-            keepId: keepId,
-            existing: got[1].docs.map(function (doc) {
-              return { id: doc.id, at: doc.data().at };
-            }),
-            by: 'page',
-            context: context,
-          });
-          if (plan.error) throw new Error(plan.error);
-          return Muse.elements.commit(plan.writes).then(function () {
-            return plan;
-          });
-        });
+        return Promise.all([photosStillThere(version.snapshot || {}), contextNow(now)]).then(
+          function (found) {
+            var context = Object.assign(found[1], { photoExists: found[0] });
+            var plan = Muse.revert.planRevert({
+              projectId: target.projectId,
+              version: version,
+              current: now,
+              keepId: keepId,
+              existing: got[1].docs.map(function (doc) {
+                return { id: doc.id, at: doc.data().at };
+              }),
+              by: 'page',
+              context: context,
+            });
+            if (plan.error) throw new Error(plan.error);
+            return Muse.elements.commit(plan.writes).then(function () {
+              return plan;
+            });
+          }
+        );
       })
       .then(function (plan) {
         if (!plan.followUp) return plan;

@@ -2533,3 +2533,309 @@ html.muse-sc-locked body {
 .muse-sc-print-row {
   margin-bottom: 0.5rem;
 }
+
+/* ── Manuscripts (M-501; MN1–MN3, MS2) ── */
+
+.muse-ms-list {
+  display: grid;
+  gap: 0.75rem;
+}
+
+.muse-ms-row {
+  margin: 0;
+}
+
+.muse-ms-row-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 0.75rem;
+}
+
+.muse-ms-row-title {
+  font-family: Georgia, 'Times New Roman', serif;
+  font-size: 1.3rem;
+  color: var(--muse-accent-strong);
+  text-decoration: none;
+}
+
+.muse-ms-row-title:hover,
+.muse-ms-row-title:focus-visible {
+  text-decoration: underline;
+}
+
+.muse-ms-row-meta {
+  margin: 0.2rem 0 0.5rem;
+}
+
+.muse-ms-row-tools,
+.muse-ms-tools {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.35rem;
+}
+
+.muse-ms-peek {
+  margin: 0;
+}
+
+.muse-ms-group + .muse-ms-group {
+  margin-top: 1.25rem;
+}
+
+.muse-ms-act {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 0.5rem;
+  padding-bottom: 0.35rem;
+  border-bottom: 1px solid var(--muse-line);
+}
+
+.muse-ms-act-title {
+  margin: 0;
+  font-family: Georgia, 'Times New Roman', serif;
+  font-size: 1.1rem;
+  font-weight: 600;
+  color: #f3e5f5;
+}
+
+.muse-ms-act-edit {
+  display: flex;
+  flex: 1;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.35rem;
+}
+
+.muse-ms-act-edit .muse-input {
+  flex: 1;
+  min-width: 10rem;
+  margin: 0;
+}
+
+.muse-ms-chapters {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.muse-ms-chapter {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.35rem 0.75rem;
+  padding: 0.55rem 0;
+  border-bottom: 1px solid var(--muse-line);
+}
+
+.muse-ms-chapter-link {
+  display: flex;
+  flex: 1;
+  align-items: baseline;
+  gap: 0.6rem;
+  min-width: 12rem;
+  color: inherit;
+  text-decoration: none;
+}
+
+.muse-ms-chapter-link:hover .muse-ms-chapter-title,
+.muse-ms-chapter-link:focus-visible .muse-ms-chapter-title {
+  color: var(--muse-accent-strong);
+  text-decoration: underline;
+}
+
+.muse-ms-chapter-number {
+  min-width: 1.75rem;
+  color: var(--muse-muted);
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+}
+
+.muse-ms-chapter-title {
+  font-family: Georgia, 'Times New Roman', serif;
+  font-size: 1.05rem;
+}
+
+.muse-ms-chapter-meta {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.6rem;
+  color: var(--muse-muted);
+  font-size: 0.85rem;
+  font-variant-numeric: tabular-nums;
+}
+
+/* A chapter's status (MN3) */
+.muse-ms-status {
+  padding: 0.05rem 0.5rem;
+  border: 1px solid var(--muse-line);
+  border-radius: 999px;
+  font-size: 0.75rem;
+}
+
+.muse-ms-status-idea {
+  color: var(--muse-muted);
+}
+
+.muse-ms-status-draft {
+  color: #ffe082;
+  border-color: rgba(255, 224, 130, 0.35);
+}
+
+.muse-ms-status-revised {
+  color: #90caf9;
+  border-color: rgba(144, 202, 249, 0.35);
+}
+
+.muse-ms-status-done {
+  color: #a5d6a7;
+  border-color: rgba(165, 214, 167, 0.35);
+}
+
+.muse-ms-move {
+  width: auto;
+  margin: 0;
+  padding: 0.2rem 0.4rem;
+  font-size: 0.85rem;
+}
+
+.muse-ms-act-empty {
+  margin: 0.5rem 0 0;
+}
+
+.muse-ms-retired-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem 0.75rem;
+}
+
+/* A chapter, read: a serif face at the reading width, its size and width
+   the reader's own (MS2) */
+.muse-ch-head {
+  max-width: var(--muse-read-width, 665px);
+  margin: 0 auto 1rem;
+}
+
+.muse-ch-title {
+  margin: 0.2rem 0;
+  font-family: Georgia, 'Times New Roman', serif;
+  font-size: 2rem;
+  font-weight: 600;
+  line-height: 1.2;
+  color: #f3e5f5;
+}
+
+.muse-ch-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  margin-top: 0.5rem;
+}
+
+.muse-ch-tools {
+  display: inline-flex;
+  gap: 0.25rem;
+}
+
+.muse-ch-text {
+  max-width: var(--muse-read-width, 665px);
+  margin: 0 auto;
+  font-size: var(--muse-read-size, 19px);
+}
+
+.muse-ch-text .muse-md {
+  font-size: 1em;
+  line-height: 1.75;
+}
+
+.muse-ch-block + .muse-ch-block {
+  margin-top: 1em;
+}
+
+.muse-ch-break {
+  color: var(--muse-muted);
+  text-align: center;
+  letter-spacing: 0.5em;
+}
+
+/* Where a link from "Mentioned in" or a line opened it */
+.muse-ch-here {
+  border-radius: 6px;
+  background: var(--muse-accent-soft);
+  box-shadow: 0 0 0 0.4rem var(--muse-accent-soft);
+  transition: background 0.6s ease;
+}
+
+.muse-ch-nav {
+  display: flex;
+  justify-content: space-between;
+  gap: 1rem;
+  max-width: var(--muse-read-width, 665px);
+  margin: 2rem auto 1.5rem;
+}
+
+.muse-ch-step {
+  display: flex;
+  flex-direction: column;
+  max-width: 48%;
+  padding: 0.6rem 0.8rem;
+  border: 1px solid var(--muse-line);
+  border-radius: 10px;
+  color: inherit;
+  text-decoration: none;
+}
+
+.muse-ch-step:hover,
+.muse-ch-step:focus-visible {
+  border-color: var(--muse-accent);
+}
+
+.muse-ch-next {
+  margin-left: auto;
+  text-align: right;
+}
+
+.muse-ch-step-label {
+  color: var(--muse-muted);
+  font-size: 0.8rem;
+}
+
+.muse-ch-step-title {
+  font-family: Georgia, 'Times New Roman', serif;
+}
+
+.muse-ch-box {
+  min-height: 24rem;
+  font-family: Georgia, 'Times New Roman', serif;
+  font-size: 1.05rem;
+  line-height: 1.6;
+}
+
+#muse-ch-notes-card,
+#muse-ch-versions,
+#muse-ch-danger,
+#muse-ch-form {
+  max-width: calc(var(--muse-read-width, 665px) + 3rem);
+  margin-left: auto;
+  margin-right: auto;
+}
+
+@media (max-width: 600px) {
+  .muse-ch-title {
+    font-size: 1.6rem;
+  }
+
+  .muse-ch-step {
+    max-width: 100%;
+  }
+
+  .muse-ms-chapter-link {
+    min-width: 0;
+  }
+}
