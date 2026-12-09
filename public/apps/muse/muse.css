@@ -2737,7 +2737,7 @@ html.muse-sc-locked body {
   flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
-  gap: 0.5rem;
+  gap: 0.5rem 0.25rem;
   max-width: var(--muse-read-width, 665px);
   margin: -0.5rem auto 1rem;
   padding: 0.35rem 0;
@@ -3148,4 +3148,80 @@ body.muse-writing {
   .muse-ms-chapter-link {
     min-width: 0;
   }
+}
+
+/* ── Words a day, bookmarks and where you left off (M-503) ── */
+
+.muse-ms-row-continue {
+  display: inline-block;
+  margin: 0 0 0.5rem;
+  color: var(--muse-accent-strong);
+}
+
+.muse-bars {
+  display: flex;
+  align-items: flex-end;
+  gap: 2px;
+  height: 5rem;
+  margin: 0.5rem 0;
+  padding-bottom: 1px;
+  border-bottom: 1px solid var(--muse-line);
+}
+
+.muse-bar-col {
+  flex: 1 1 0;
+  min-width: 0;
+  display: flex;
+  align-items: flex-end;
+  height: 100%;
+}
+
+.muse-bar-fill {
+  display: block;
+  width: 100%;
+  min-height: 0;
+  background: var(--muse-accent);
+  opacity: 0.65;
+  border-radius: 2px 2px 0 0;
+}
+
+.muse-bar-today .muse-bar-fill {
+  opacity: 1;
+}
+
+.muse-bm-list {
+  display: grid;
+  gap: 0.5rem;
+}
+
+.muse-bm-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0.25rem 0.75rem;
+}
+
+.muse-bm-link {
+  color: var(--muse-accent-strong);
+}
+
+.muse-bm-where {
+  margin: 0;
+}
+
+.muse-bm-tools {
+  display: inline-flex;
+  gap: 0.35rem;
+  margin-left: auto;
+}
+
+.muse-bm-rename {
+  display: flex;
+  flex: 1 1 100%;
+  gap: 0.5rem;
+  align-items: center;
+}
+
+.muse-bm-rename .muse-input {
+  flex: 1 1 auto;
 }

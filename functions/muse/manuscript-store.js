@@ -2,6 +2,8 @@
 
 const manuscripts = require('./manuscripts');
 const links = require('./links');
+const days = require('./days');
+const bookmarks = require('./bookmarks');
 
 /**
  * Manuscripts, acts and chapters as the server reads and writes them
@@ -12,6 +14,11 @@ const links = require('./links');
  * manuscript's contents are always written together. Every change to a
  * manuscript or a chapter keeps a version of it first, in the same batch (by
  * `mcp`; VR5, MS5). Making something new keeps none.
+ *
+ * A write that changes the manuscripts' words also writes the day's words in
+ * the same batch (M-503 / #1006, ./days.js), on the project's day in its time
+ * zone: Claude's words count on the writer's day. Bookmarks (./bookmarks.js)
+ * are listed and set here too.
  *
  * Made by ./store.js, which hands it what it shares: reading a caller's
  * project, committing a plan, keeping versions.
@@ -176,10 +183,38 @@ function createManuscriptStore({ projectRef, project, commit, versionStore, Muse
   // ── Writing ─────────────────────────────────────
 
   // Keeps a version of a manuscript or a chapter, then does `writes`, in one batch.
-  async function withVersion(projectId, collectionName, id, writes) {
+  async function withVersion(projectId, collectionName, id, writes, proj) {
     const version = await versionStore.prepare(projectId, collectionName, id, { by: 'mcp' });
-    await commit((version ? version.writes : []).concat(writes));
+    const day = await dayWrites(projectId, proj, writes);
+    await commit((version ? version.writes : []).concat(writes, day));
     return version ? { id: version.id, dropped: version.dropped } : null;
+  }
+
+  // The manuscripts' words, all of them.
+  function totalWords(all) {
+    return all.reduce(
+      (sum, m) =>
+        sum +
+        Object.keys(m.contents || {}).reduce(
+          (n, key) => n + ((m.contents[key] && m.contents[key].words) || 0),
+          0
+        ),
+      0
+    );
+  }
+
+  // The day's write for `writes`, if they change the manuscripts' words: the
+  // project's day, in its time zone, with the words before and after.
+  async function dayWrites(projectId, proj, writes, all) {
+    if (!writes.some((w) => /\/manuscripts\/[^/]+$/.test(w.path))) return [];
+    const before = all || (await allManuscripts(projectId));
+    const delta = days.wordsChange(before, writes);
+    if (!delta) return [];
+    const key = days.dayKey(Date.now(), proj && proj.timeZone);
+    const snap = await collection(projectId, 'days').doc(key).get();
+    const existing = snap.exists ? days.read(key, snap.data()) : null;
+    const from = totalWords(before);
+    return days.planDay(projectId, key, existing, from, Math.max(0, from + delta));
   }
 
   function planned(plan) {
@@ -220,6 +255,7 @@ function createManuscriptStore({ projectRef, project, commit, versionStore, Muse
   }
 
   async function updateManuscript(uid, projectId, ref, input = {}) {
+    // (its changes never touch the words, so it writes no day)
     const keys = ['title', 'peek', 'acts', 'position'];
     if (!keys.some((key) => input[key] !== undefined)) {
       throw invalid(`Say what to change: ${keys.join(', ')}.`);
@@ -268,7 +304,7 @@ function createManuscriptStore({ projectRef, project, commit, versionStore, Muse
   }
 
   async function addChapter(uid, projectId, manuscriptRef, input = {}) {
-    await project(uid, projectId);
+    const proj = await project(uid, projectId);
     const m = await manuscriptIn(projectId, manuscriptRef);
     const id = collection(projectId, 'chapters').doc().id;
     const act = actRef(m, input.act);
@@ -281,7 +317,7 @@ function createManuscriptStore({ projectRef, project, commit, versionStore, Muse
         act: act === undefined ? (m.acts.length ? m.acts[m.acts.length - 1].id : null) : act,
       })
     );
-    await commit(writes);
+    await commit(writes.concat(await dayWrites(projectId, proj, writes)));
     if (input.position !== undefined) {
       const after = await manuscriptIn(projectId, m.id);
       await commit(
@@ -295,12 +331,12 @@ function createManuscriptStore({ projectRef, project, commit, versionStore, Muse
   // A change to a chapter, as `plan(m, chapter)` makes it, with a version of
   // the chapter first in the same batch.
   async function changeChapter(uid, projectId, manuscriptRef, chapterRef, plan, options = {}) {
-    await project(uid, projectId);
+    const proj = await project(uid, projectId);
     const m = await manuscriptIn(projectId, manuscriptRef);
     const chapter = await chapterIn(projectId, m, chapterRef, options);
     const made = await plan(m, chapter);
     const writes = planned(made);
-    const version = await withVersion(projectId, 'chapters', chapter.id, writes);
+    const version = await withVersion(projectId, 'chapters', chapter.id, writes, proj);
     const now = await manuscriptIn(projectId, m.id);
     return {
       chapter: chapterHead(now, await chapterDoc(projectId, chapter.id)),
@@ -385,6 +421,136 @@ function createManuscriptStore({ projectRef, project, commit, versionStore, Muse
     });
   }
 
+  // ── Words and bookmarks (M-503) ─────────────────
+
+  // How many words, in all and by manuscript, and the days: today's words
+  // (the words now less the day's start, never below 0), and the last `span`
+  // days oldest first. A manuscript may be named to narrow the manuscripts.
+  async function wordCounts(uid, projectId, { manuscript, span } = {}) {
+    const proj = await project(uid, projectId);
+    const all = await allManuscripts(projectId);
+    const shown = manuscript === undefined ? all : [await manuscriptIn(projectId, manuscript)];
+    const today = days.dayKey(Date.now(), proj.timeZone);
+    const count = Math.max(1, Math.min(366, Number.isInteger(span) ? span : days.LIMITS.bars));
+    const snap = await collection(projectId, 'days').get();
+    const stored = snap.docs.map((doc) => days.read(doc.id, doc.data()));
+    const todays = stored.find((d) => d.key === today);
+    return {
+      words: totalWords(all),
+      manuscripts: shown.map((m) => {
+        const row = manuscriptRow(m);
+        return {
+          id: row.id,
+          title: row.title,
+          acts: row.acts,
+          chapters: row.chapters,
+          words: row.words,
+        };
+      }),
+      timeZone: days.zoneOk(proj.timeZone) ? proj.timeZone : 'UTC',
+      today: {
+        date: today,
+        words: days.wordsOf(todays),
+        start: todays ? todays.start : totalWords(all),
+      },
+      days: days.recent(stored, today, count),
+    };
+  }
+
+  // A project's bookmarks, as the page lists them: each in a live chapter,
+  // at the line its words are on now.
+  async function listBookmarks(uid, projectId, manuscriptRef) {
+    await project(uid, projectId);
+    const m = manuscriptRef === undefined ? null : await manuscriptIn(projectId, manuscriptRef);
+    const snap = await collection(projectId, 'bookmarks').get();
+    const marks = snap.docs
+      .map((doc) => bookmarks.read(doc.id, doc.data()))
+      .filter((b) => !m || b.manuscript === m.id);
+    const all = await allManuscripts(projectId);
+    const byId = Object.fromEntries(all.map((x) => [x.id, x]));
+    const chapters = {};
+    await Promise.all(
+      [...new Set(marks.map((b) => b.chapter))].map(async (id) => {
+        chapters[id] = await chapterDoc(projectId, id);
+      })
+    );
+    const out = [];
+    marks.forEach((b) => {
+      const chapter = chapters[b.chapter];
+      const owner = byId[b.manuscript];
+      if (!chapter || chapter.retired || !owner) return;
+      const at = manuscripts.neighbours(owner, chapter.id);
+      const where = bookmarks.locate(chapter.text, b);
+      out.push({
+        id: b.id,
+        name: b.name,
+        manuscript: { id: owner.id, title: owner.title },
+        chapter: { id: chapter.id, title: chapter.title, ...(at ? { number: at.number } : {}) },
+        line: where.line,
+        text: b.text,
+        ...(where.moved ? { moved: true } : {}),
+        ...(where.found ? {} : { lost: true }),
+      });
+    });
+    return out.sort(
+      (a, b) =>
+        a.manuscript.title.localeCompare(b.manuscript.title) ||
+        (a.chapter.number || 0) - (b.chapter.number || 0) ||
+        a.line - b.line
+    );
+  }
+
+  // A new bookmark at a chapter's line, or `id`'s moved there (and renamed,
+  // when a name is given).
+  async function setBookmark(uid, projectId, manuscriptRef, chapterRef, input = {}) {
+    await project(uid, projectId);
+    const m = await manuscriptIn(projectId, manuscriptRef);
+    const chapter = await chapterIn(projectId, m, chapterRef);
+    const lines = manuscripts.linesOf(chapter.text);
+    const line = input.line === undefined ? 1 : input.line;
+    if (!Number.isInteger(line) || line < 1 || line > lines.length) {
+      throw invalid(`The chapter has ${lines.length} lines: give one from 1 to ${lines.length}.`);
+    }
+    const snap = await collection(projectId, 'bookmarks').get();
+    let id = input.id;
+    let name = input.name;
+    if (id !== undefined) {
+      const was = snap.docs.find((doc) => doc.id === id);
+      if (!was) throw new MuseError('not-found', 'Bookmark not found.');
+      if (name === undefined) name = was.get('name');
+    } else {
+      id = collection(projectId, 'bookmarks').doc().id;
+      if (name === undefined) name = `${chapter.title} · line ${line}`;
+    }
+    const writes = planned(
+      bookmarks.planSet(
+        projectId,
+        id,
+        m.id,
+        chapter.id,
+        line,
+        lines[line - 1],
+        name,
+        snap.docs.some((doc) => doc.id === id) ? snap.size - 1 : snap.size
+      )
+    );
+    await commit(writes);
+    const made = (await listBookmarks(uid, projectId)).find((b) => b.id === id);
+    return { bookmark: made };
+  }
+
+  async function removeBookmark(uid, projectId, id) {
+    await project(uid, projectId);
+    if (typeof id !== 'string' || !bookmarks.ID.test(id)) {
+      throw new MuseError('not-found', 'Bookmark not found.');
+    }
+    const ref = collection(projectId, 'bookmarks').doc(id);
+    const snap = await ref.get();
+    if (!snap.exists) throw new MuseError('not-found', 'Bookmark not found.');
+    await commit(planned(bookmarks.planRemove(projectId, id)));
+    return { removed: id, name: snap.get('name') || '' };
+  }
+
   // ── For the rest of the store ───────────────────
 
   // The live chapters whose text links to `id`, by manuscript and number.
@@ -467,6 +633,10 @@ function createManuscriptStore({ projectRef, project, commit, versionStore, Muse
     readChapter,
     writeChapter,
     editChapter,
+    wordCounts,
+    listBookmarks,
+    setBookmark,
+    removeBookmark,
     // For ./store.js:
     chaptersMentioning,
     liveChapters,

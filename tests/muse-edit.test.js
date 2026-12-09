@@ -329,6 +329,8 @@ const READING = [
   /^muse-(e|c|tl|sc)-print$/,
   /^muse-p-print-/,
   /^muse-p-export-/,
+  // A bookmark is the reader's own marker, kept like the text's size (M-503; MS3).
+  /^muse-ch-bookmark$/,
 ];
 const reading = (name) => READING.some((re) => re.test(name));
 

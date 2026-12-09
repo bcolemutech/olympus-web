@@ -26,6 +26,7 @@
       fields: data.fields && typeof data.fields === 'object' ? data.fields : {},
       calendar: data.calendar && typeof data.calendar === 'object' ? data.calendar : null,
       lanes: Array.isArray(data.lanes) ? data.lanes : [],
+      timeZone: typeof data.timeZone === 'string' ? data.timeZone : '',
       createdAt: data.createdAt || null,
       updatedAt: data.updatedAt || null,
     };

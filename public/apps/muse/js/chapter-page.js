@@ -170,6 +170,128 @@
   function draw() {
     drawHead();
     drawText();
+    drawBookmarks();
+  }
+
+  // ── Bookmarks, where you left off, and today's words (M-503) ──
+  // A bookmark names a line (MS3); where this device left off is kept here,
+  // per manuscript, as the chapter and line last read or written.
+
+  var dayBase = null; // today's words as they stood: { start, others }
+  var placeTimer = null;
+  var markNote = null;
+
+  function drawBookmarks() {
+    var cid = chapter.id;
+    var mid = manuscript.id;
+    return store
+      .bookmarks(mid)
+      .then(function (items) {
+        return Muse.bookmarkList.located(
+          items.filter(function (b) {
+            return b.chapter === cid;
+          })
+        );
+      })
+      .then(function (items) {
+        if (!chapter || chapter.id !== cid) return;
+        Muse.show(Muse.$('muse-ch-bms-card'), items.length > 0);
+        Muse.bookmarkList.draw(Muse.$('muse-ch-bms'), items, {
+          change: drawBookmarks,
+          error: function (err) {
+            Muse.say(Muse.$('muse-ch-bm-error'), 'It couldn’t be changed: ' + err.message);
+          },
+        });
+      })
+      .catch(function () {
+        Muse.show(Muse.$('muse-ch-bms-card'), false);
+      });
+  }
+
+  // The line the cursor is on in the plain box.
+  function plainLine() {
+    var box = Muse.$('muse-ch-text-input');
+    return box.value.slice(0, box.selectionStart || 0).split('\n').length;
+  }
+
+  function lineNow() {
+    if (writer) return writer.line();
+    if (plain) return plainLine();
+    return writing ? 1 : readingLine();
+  }
+
+  function addBookmark() {
+    var line = lineNow();
+    Muse.say(Muse.$('muse-ch-bm-error'), '');
+    var button = Muse.$('muse-ch-bookmark');
+    button.disabled = true;
+    store
+      .setBookmark(manuscript, chapter, line, textNow())
+      .then(function () {
+        var note = Muse.$('muse-ch-bm-status');
+        note.textContent = 'Bookmarked line ' + line + '.';
+        Muse.show(note, true);
+        if (markNote) window.clearTimeout(markNote);
+        markNote = window.setTimeout(function () {
+          Muse.show(note, false);
+        }, 3000);
+        return drawBookmarks();
+      })
+      .catch(function (err) {
+        Muse.say(Muse.$('muse-ch-bm-error'), 'It couldn’t be bookmarked: ' + err.message);
+      })
+      .then(function () {
+        button.disabled = false;
+      });
+  }
+
+  function keepPlace(line) {
+    if (chapter && manuscript) store.keepPlace(manuscript.id, chapter.id, line);
+  }
+
+  // While reading, the line at the top is kept once scrolling pauses.
+  function watchPlace() {
+    window.addEventListener(
+      'scroll',
+      function () {
+        if (!chapter || writing || Muse.$('muse-chapter').classList.contains('hidden')) return;
+        if (placeTimer) window.clearTimeout(placeTimer);
+        placeTimer = window.setTimeout(function () {
+          if (!writing && !Muse.$('muse-chapter').classList.contains('hidden')) {
+            keepPlace(readingLine());
+          }
+        }, 300);
+      },
+      { passive: true }
+    );
+  }
+
+  // Today's words as this chapter's being written adds to them: the day's
+  // start, and the words in the other chapters.
+  function loadDay() {
+    dayBase = null;
+    sayToday();
+    var cid = chapter.id;
+    store
+      .today()
+      .then(function (day) {
+        if (!chapter || chapter.id !== cid) return;
+        dayBase = { start: day.start, others: day.total - (chapter.retired ? 0 : chapter.words) };
+        sayToday();
+      })
+      .catch(function () {
+        // Not read now: no count of the day.
+      });
+  }
+
+  function sayToday() {
+    var node = Muse.$('muse-ch-today');
+    if (!dayBase || !chapter || chapter.retired) {
+      node.textContent = '';
+      return;
+    }
+    var live = dayBase.others + Muse.words.count(textNow());
+    node.textContent = Muse.words.text(Math.max(0, live - dayBase.start)) + ' today';
   }
 
   // The block a line is in, or the first linking `id`; null when none.
@@ -269,12 +391,14 @@
 
   function countNow() {
     Muse.$('muse-ch-count').textContent = Muse.words.text(Muse.words.count(textNow()));
+    sayToday();
   }
 
   // Something was typed: a save once typing pauses.
   function changed() {
     countNow();
     if (!writing) return;
+    if (writer) keepPlace(writer.line());
     if (timer) window.clearTimeout(timer);
     timer = window.setTimeout(flush, PAUSE);
   }
@@ -377,6 +501,7 @@
     Muse.$('muse-ch-text-input').value = chapter.text;
     sayState('');
     countNow();
+    loadDay();
     showImages(false);
     var cid = chapter.id;
     if (unwatch) unwatch();
@@ -416,6 +541,7 @@
   function closeWriting() {
     var line = writer ? writer.line() : null;
     var cid = chapter.id;
+    if (line) keepPlace(line);
     closedText = textNow();
     writing = false;
     full(false);
@@ -711,6 +837,8 @@
         status.appendChild(opt);
       });
       wireWriting();
+      Muse.$('muse-ch-bookmark').addEventListener('click', addBookmark);
+      watchPlace();
       Muse.$('muse-ch-retire').addEventListener('click', function () {
         retire(false);
       });
@@ -760,6 +888,10 @@
               draw();
               edit(false);
               applyReading();
+              // Another chapter than the one left off at: this is where it is now.
+              var kept = store.leftOff(manuscript.id);
+              if (!chapter.retired && (!kept || kept.chapter !== chapter.id)) keepPlace(1);
+              Muse.say(Muse.$('muse-ch-bm-error'), '');
               return true;
             }
           );
@@ -772,6 +904,7 @@
       if (!at || !chapter || writing) return;
       var block = blockAt(at);
       if (!block) return;
+      keepPlace(Number(block.dataset.line) || 1);
       block.classList.add('muse-ch-here');
       if (block.scrollIntoView) block.scrollIntoView({ block: 'center' });
       window.setTimeout(function () {

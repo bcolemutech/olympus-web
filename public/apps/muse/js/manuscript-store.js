@@ -11,6 +11,8 @@
   var Muse = window.Muse;
   var state = Muse.state;
   var M = Muse.manuscripts;
+  var D = Muse.days;
+  var B = Muse.bookmarks;
 
   var MENTIONS_READ = 100;
 
@@ -26,11 +28,99 @@
     return project().collection('chapters');
   }
 
+  function days() {
+    return project().collection('days');
+  }
+
+  function bookmarks() {
+    return project().collection('bookmarks');
+  }
+
+  // The project's time zone: its own, or, until it has one, this device's
+  // (M-503; ST1). The page writes it once, with the first words it counts.
+  function deviceZone() {
+    try {
+      var zone = new Intl.DateTimeFormat().resolvedOptions().timeZone;
+      return D.zoneOk(zone) ? zone : null;
+    } catch {
+      return null;
+    }
+  }
+
+  function zone() {
+    return D.zoneOk(state.project.timeZone) ? state.project.timeZone : deviceZone();
+  }
+
+  function totalWords(list) {
+    return list.reduce(function (sum, m) {
+      return (
+        sum +
+        Object.keys(m.contents || {}).reduce(function (n, key) {
+          return n + ((m.contents[key] && m.contents[key].words) || 0);
+        }, 0)
+      );
+    }, 0);
+  }
+
+  // The day, as stored: { key, start, words } or null.
+  function dayDoc(key) {
+    return days()
+      .doc(key)
+      .get()
+      .then(function (doc) {
+        return doc.exists ? D.read(doc.id, doc.data()) : null;
+      });
+  }
+
+  // The writes that put a plan's change of words on its day (M-503): the
+  // day's words, and the project's time zone the first time. None when the
+  // plan changes no words, or the day can't be read (offline): the words
+  // are still saved.
+  function dayWrites(writes) {
+    if (
+      !writes.some(function (w) {
+        return /\/manuscripts\/[^/]+$/.test(w.path);
+      })
+    ) {
+      return Promise.resolve([]);
+    }
+    return all()
+      .then(function (list) {
+        var delta = D.wordsChange(list, writes);
+        if (!delta) return [];
+        var own = D.zoneOk(state.project.timeZone);
+        var key = D.dayKey(Date.now(), zone());
+        return dayDoc(key).then(function (existing) {
+          var from = totalWords(list);
+          var out = D.planDay(state.project.id, key, existing, from, Math.max(0, from + delta));
+          if (!own && zone()) {
+            out.push({
+              op: 'update',
+              path: 'muse_projects/' + state.project.id,
+              data: { timeZone: zone(), updatedAt: { __muse: 'now' } },
+            });
+          }
+          return out;
+        });
+      })
+      .catch(function () {
+        return [];
+      });
+  }
+
   function run(plan) {
     if (plan.error) return Promise.reject(new Error(plan.error));
-    return Muse.elements.commit(plan.value).then(function () {
-      return plan;
-    });
+    return dayWrites(plan.value)
+      .then(function (more) {
+        return Muse.elements.commit(plan.value.concat(more)).then(function () {
+          more.forEach(function (w) {
+            if (w.data && w.data.timeZone) state.project.timeZone = w.data.timeZone;
+          });
+        });
+      })
+      .then(function () {
+        return plan;
+      });
   }
 
   function all() {
@@ -172,17 +262,167 @@
         .collection('versions')
         .where('of', '==', of)
         .get()
+        .then(function (versions) {
+          return bookmarks()
+            .where('chapter', '==', ch.id)
+            .get()
+            .then(function (marks) {
+              var plan = M.planDeleteChapter(
+                state.project.id,
+                ch,
+                versions.docs.map(function (doc) {
+                  return doc.id;
+                })
+              );
+              if (!plan.error) {
+                marks.docs.forEach(function (doc) {
+                  plan.value.push(B.planRemove(state.project.id, doc.id).value[0]);
+                });
+              }
+              return run(plan);
+            });
+        });
+    },
+
+    // ── Words a day (M-503) ───────────────────────
+
+    // Today's words and the manuscripts' total: { key, start, words, total },
+    // `start` the day's, or the total now when nothing was written today.
+    today: function () {
+      return all().then(function (list) {
+        var key = D.dayKey(Date.now(), zone());
+        var total = totalWords(list);
+        return dayDoc(key).then(function (day) {
+          var start = day ? day.start : total;
+          return { key: key, start: start, words: Math.max(0, total - start), total: total };
+        });
+      });
+    },
+
+    // The last `n` days (30), oldest first: [{ key, words }], today last.
+    days: function (n) {
+      return days()
+        .get()
         .then(function (snap) {
-          return run(
-            M.planDeleteChapter(
-              state.project.id,
-              ch,
-              snap.docs.map(function (doc) {
-                return doc.id;
-              })
-            )
+          var list = snap.docs.map(function (doc) {
+            return D.read(doc.id, doc.data());
+          });
+          return D.recent(list, D.dayKey(Date.now(), zone()), n);
+        });
+    },
+
+    totalWords: totalWords,
+
+    // ── Bookmarks (M-503) ─────────────────────────
+
+    // A manuscript's bookmarks (or all of a project's), by chapter number and
+    // line, each with the chapter's title and number; only those in live
+    // chapters of manuscripts still there.
+    bookmarks: function (manuscriptId) {
+      return Promise.all([
+        manuscriptId
+          ? bookmarks().where('manuscript', '==', manuscriptId).get()
+          : bookmarks().get(),
+        all(),
+      ]).then(function (got) {
+        var byId = {};
+        got[1].forEach(function (m) {
+          byId[m.id] = m;
+        });
+        var out = [];
+        got[0].docs.forEach(function (doc) {
+          var b = B.read(doc.id, doc.data());
+          var m = byId[b.manuscript];
+          var at = m ? M.neighbours(m, b.chapter) : null;
+          if (!at) return;
+          out.push({
+            id: b.id,
+            manuscript: b.manuscript,
+            manuscriptTitle: m.title,
+            chapter: b.chapter,
+            chapterTitle: (m.contents[b.chapter] && m.contents[b.chapter].title) || '',
+            number: at.number,
+            line: b.line,
+            name: b.name,
+            text: b.text,
+          });
+        });
+        return out.sort(function (a, b) {
+          return (
+            a.manuscriptTitle.localeCompare(b.manuscriptTitle) ||
+            a.number - b.number ||
+            a.line - b.line
           );
         });
+      });
+    },
+
+    // A bookmark at `line` of a chapter whose text is `text`; gives its id.
+    // A line of a chapter that has one already is moved, not doubled.
+    setBookmark: function (current, ch, line, text, name) {
+      return bookmarks()
+        .get()
+        .then(function (snap) {
+          var id = bookmarks().doc().id;
+          var lines = M.linesOf(text);
+          var at = Math.min(Math.max(1, line), lines.length);
+          return run(
+            B.planSet(
+              state.project.id,
+              id,
+              current.id,
+              ch.id,
+              at,
+              lines[at - 1],
+              name || ch.title + ' · line ' + at,
+              snap.size
+            )
+          ).then(function () {
+            return id;
+          });
+        });
+    },
+
+    renameBookmark: function (id, name) {
+      return run(B.planRename(state.project.id, id, name));
+    },
+
+    removeBookmark: function (id) {
+      return run(B.planRemove(state.project.id, id));
+    },
+
+    // Where a bookmark is in its chapter's text now (./bookmarks.js locate).
+    locate: function (bookmark) {
+      return chapter(bookmark.chapter).then(function (ch) {
+        return ch ? B.locate(ch.text, bookmark) : { line: bookmark.line, found: false };
+      });
+    },
+
+    // ── Where you left off (M-503; MS3): on this device, per manuscript ──
+    leftOff: function (manuscriptId) {
+      try {
+        var kept = JSON.parse(
+          window.localStorage.getItem('muse.left.' + state.project.id + '.' + manuscriptId) ||
+            'null'
+        );
+        if (kept && typeof kept.chapter === 'string' && kept.line >= 1) {
+          return { chapter: kept.chapter, line: Math.floor(kept.line) };
+        }
+      } catch {
+        // No storage: nowhere kept.
+      }
+      return null;
+    },
+
+    keepPlace: function (manuscriptId, chapterId, line) {
+      try {
+        window.localStorage.setItem(
+          'muse.left.' + state.project.id + '.' + manuscriptId,
+          JSON.stringify({ chapter: chapterId, line: Math.max(1, Math.floor(line) || 1) })
+        );
+      } catch {
+        // Not kept: the page works without it.
+      }
     },
 
     // The live chapters whose text links to `id` (ME1): [{ id, type:

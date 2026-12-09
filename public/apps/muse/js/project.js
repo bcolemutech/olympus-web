@@ -206,7 +206,45 @@
   }
 
   function drawStats() {
-    statsInto(Muse.$('muse-p-stats'));
+    var list = Muse.$('muse-p-stats');
+    statsInto(list);
+    drawWordStats(list);
+  }
+
+  // The manuscripts' words, and today's, once read (M-503): only for a
+  // project that has manuscripts, before "Last changed".
+  function drawWordStats(list) {
+    var id = project().id;
+    Muse.manuscriptStore
+      .all()
+      .then(function (found) {
+        if (!found.length || project().id !== id) return null;
+        return Muse.manuscriptStore.today().then(function (day) {
+          return { total: day.total, today: day.words };
+        });
+      })
+      .then(function (got) {
+        if (!got || project().id !== id) return;
+        Array.prototype.slice
+          .call(list.querySelectorAll('[data-stat="words"], [data-stat="today"]'))
+          .forEach(function (node) {
+            node.remove();
+          });
+        var before = list.querySelector('[data-stat="changed"]');
+        [
+          ['words', 'Words in manuscripts', Muse.words.text(got.total)],
+          ['today', 'Words today', Muse.words.text(got.today)],
+        ].forEach(function (row) {
+          var box = Muse.el('div', 'muse-stat');
+          box.dataset.stat = row[0];
+          box.appendChild(Muse.el('dt', 'muse-stat-label', row[1]));
+          box.appendChild(Muse.el('dd', 'muse-stat-value', row[2]));
+          list.insertBefore(box, before);
+        });
+      })
+      .catch(function () {
+        // Not read now: the stats stand without them.
+      });
   }
 
   function draw() {

@@ -114,7 +114,7 @@ function stub({ apps, docs }) {
           )
           .slice(0, max)
           .map(snap);
-        return Promise.resolve({ empty: !docs.length, docs });
+        return Promise.resolve({ empty: !docs.length, docs, size: docs.length });
       },
     };
   }

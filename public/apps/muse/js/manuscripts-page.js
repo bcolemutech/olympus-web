@@ -44,6 +44,20 @@
     return chaptersText(out.count) + ' · ' + Muse.words.text(out.words);
   }
 
+  // Where this device left off in a manuscript (M-503; MS3): its chapter and
+  // line, "Continue: Ch. 3, line 120", with the address; null with nothing
+  // kept, or a chapter that isn't in it any more.
+  function continueFor(m) {
+    var kept = store.leftOff(m.id);
+    if (!kept) return null;
+    var at = M.neighbours(m, kept.chapter);
+    if (!at) return null;
+    return {
+      text: 'Continue: Ch. ' + at.number + ', line ' + kept.line,
+      hash: store.hash(m.id, kept.chapter, String(kept.line)),
+    };
+  }
+
   // ── The list ────────────────────────────────────
 
   function drawList() {
@@ -64,6 +78,12 @@
       head.appendChild(tools);
       row.appendChild(head);
       row.appendChild(Muse.el('p', 'muse-hint muse-ms-row-meta', metaText(m)));
+      var back = continueFor(m);
+      if (back) {
+        var more = Muse.el('a', 'muse-ms-row-continue', back.text);
+        more.href = back.hash;
+        row.appendChild(more);
+      }
       if (m.peek.trim()) {
         row.appendChild(Muse.markdown.into(Muse.el('div', 'muse-reading muse-ms-peek'), m.peek));
       }
@@ -400,10 +420,94 @@
     Muse.show(Muse.$('muse-ms-retired'), retired.length > 0);
   }
 
+  // "Continue", the words and the bookmarks (M-503); the words and the
+  // bookmarks are read, so they come in after the page.
+  function drawContinue() {
+    var back = continueFor(open);
+    Muse.show(Muse.$('muse-ms-continue-wrap'), !!back);
+    if (!back) return;
+    Muse.$('muse-ms-continue').textContent = back.text;
+    Muse.$('muse-ms-continue').href = back.hash;
+  }
+
+  function dayName(key) {
+    var at = /^(\d{4})-(\d{2})-(\d{2})$/.exec(key);
+    if (!at) return key;
+    var date = new Date(Date.UTC(Number(at[1]), Number(at[2]) - 1, Number(at[3])));
+    return date.toLocaleDateString(undefined, { month: 'short', day: 'numeric', timeZone: 'UTC' });
+  }
+
+  function drawBars(bars) {
+    var box = Muse.$('muse-ms-bars');
+    box.textContent = '';
+    var most = bars.reduce(function (n, b) {
+      return Math.max(n, b.words);
+    }, 0);
+    bars.forEach(function (b, i) {
+      var col = Muse.el('span', 'muse-bar-col');
+      col.dataset.day = b.key;
+      var fill = Muse.el('span', 'muse-bar-fill');
+      fill.style.height =
+        (most ? Math.max(b.words ? 4 : 0, Math.round((b.words / most) * 100)) : 0) + '%';
+      col.title = dayName(b.key) + ': ' + Muse.words.text(b.words);
+      if (i === bars.length - 1) col.classList.add('muse-bar-today');
+      col.appendChild(fill);
+      box.appendChild(col);
+    });
+    var week = bars.slice(-7).reduce(function (n, b) {
+      return n + b.words;
+    }, 0);
+    box.setAttribute(
+      'aria-label',
+      'Words a day, the last ' + bars.length + ' days: ' + Muse.words.text(week) + ' in the last 7'
+    );
+  }
+
+  function drawWords() {
+    var id = open.id;
+    return Promise.all([store.today(), store.days(30)])
+      .then(function (got) {
+        if (!open || open.id !== id) return;
+        Muse.$('muse-ms-words').textContent =
+          Muse.words.text(M.outline(open).words) +
+          ' in this manuscript · ' +
+          Muse.words.text(got[0].words) +
+          ' written today';
+        drawBars(got[1]);
+      })
+      .catch(function () {
+        Muse.$('muse-ms-words').textContent = Muse.words.text(M.outline(open).words);
+        Muse.$('muse-ms-bars').textContent = '';
+      });
+  }
+
+  function drawBookmarks() {
+    var id = open.id;
+    return store
+      .bookmarks(id)
+      .then(Muse.bookmarkList.located)
+      .then(function (items) {
+        if (!open || open.id !== id) return;
+        Muse.show(Muse.$('muse-ms-bms-card'), items.length > 0);
+        Muse.bookmarkList.draw(Muse.$('muse-ms-bms'), items, {
+          change: drawBookmarks,
+          error: function (err) {
+            Muse.say(Muse.$('muse-ms-bms-error'), 'It couldn’t be changed: ' + err.message);
+          },
+        });
+      })
+      .catch(function () {
+        Muse.show(Muse.$('muse-ms-bms-card'), false);
+      });
+  }
+
   function draw() {
     drawHead();
+    drawContinue();
     drawContents();
     drawRetired();
+    drawWords();
+    drawBookmarks();
   }
 
   // Reads the open manuscript and its retired chapters again, and redraws.
