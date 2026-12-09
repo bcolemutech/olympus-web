@@ -36,6 +36,16 @@ function stub({ apps, docs }) {
     });
     return out;
   };
+  // Listeners on documents (onSnapshot), told of every write to theirs; a
+  // write "from elsewhere" (another device, Claude) is window.__write.
+  const listeners = new Map();
+  const tell = (path) => {
+    (listeners.get(path) || []).forEach((fn) => setTimeout(() => fn(snap(path)), 0));
+  };
+  window.__write = (path, data) => {
+    store.set(path, { ...(store.get(path) || {}), ...data });
+    tell(path);
+  };
   const snap = (path) => ({
     id: path.split('/').pop(),
     exists: store.has(path),
@@ -46,19 +56,36 @@ function stub({ apps, docs }) {
     return {
       id: path.split('/').pop(),
       get: () => Promise.resolve(snap(path)),
-      set: (data, options) =>
-        Promise.resolve(
-          store.set(
-            path,
-            options && options.merge ? merge(store.get(path), stamp(data)) : stamp(data)
-          )
-        ),
+      set: (data, options) => {
+        store.set(
+          path,
+          options && options.merge ? merge(store.get(path), stamp(data)) : stamp(data)
+        );
+        tell(path);
+        return Promise.resolve();
+      },
       update: (data) => {
         if (!store.has(path)) return Promise.reject(new Error('No document to update'));
         store.set(path, { ...store.get(path), ...stamp(data) });
+        tell(path);
         return Promise.resolve();
       },
-      delete: () => Promise.resolve(store.delete(path)),
+      delete: () => {
+        store.delete(path);
+        tell(path);
+        return Promise.resolve();
+      },
+      onSnapshot: (next) => {
+        const list = listeners.get(path) || [];
+        list.push(next);
+        listeners.set(path, list);
+        return () => {
+          listeners.set(
+            path,
+            (listeners.get(path) || []).filter((fn) => fn !== next)
+          );
+        };
+      },
       collection: (name) => collection(path + '/' + name),
     };
   }
@@ -173,6 +200,33 @@ function stub({ apps, docs }) {
                 }
               : { terms: [data.query], total: 0, results: [] },
         });
+      }
+      // An image by link (M-502): into the studio, as the real callable does
+      // for a `muse` user; a link ending "missing" answers 404.
+      if (name === 'museImportImage') {
+        if (!apps.includes('muse')) {
+          return Promise.reject(new Error('You do not have access to the Muse.'));
+        }
+        if (/missing$/.test(data.url)) {
+          return Promise.reject(new Error('The link answered 404.'));
+        }
+        uploaded += 1;
+        const id = 'img_link' + uploaded;
+        const record = {
+          id,
+          title: data.title,
+          kind: data.kind,
+          labels: data.labels,
+          link:
+            'data:image/svg+xml,' +
+            encodeURIComponent(
+              '<svg xmlns="http://www.w3.org/2000/svg" width="40" height="30"><rect width="40" height="30" fill="teal"/></svg>'
+            ),
+          source: { url: data.url },
+          createdAt: 100 + uploaded,
+        };
+        store.set('studio_images/' + id, record);
+        return Promise.resolve({ data: { image: record, existing: false } });
       }
       if (name !== 'studioUpload') return Promise.reject(new Error('No such callable'));
       if (!apps.includes('cartographer') && !apps.includes('muse')) {

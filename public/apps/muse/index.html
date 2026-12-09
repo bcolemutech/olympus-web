@@ -13,6 +13,27 @@
     <script defer src="/__/firebase/12.9.0/firebase-storage-compat.js"></script>
     <script defer src="/__/firebase/init.js?useEmulator=true"></script>
 
+    <!-- The chapter editor's CodeMirror 6 (M-502; MS1), at pinned versions, one
+         copy of each package: only ./js/editor.js imports them, and only when a
+         chapter's Edit is opened -->
+    <script type="importmap">
+      {
+        "imports": {
+          "@codemirror/state": "https://unpkg.com/@codemirror/state@6.7.6/dist/index.js",
+          "@codemirror/view": "https://unpkg.com/@codemirror/view@6.43.15/dist/index.js",
+          "@codemirror/commands": "https://unpkg.com/@codemirror/commands@6.11.1/dist/index.js",
+          "@codemirror/language": "https://unpkg.com/@codemirror/language@6.13.1/dist/index.js",
+          "@codemirror/streamparser": "https://unpkg.com/@codemirror/streamparser@6.0.0/dist/index.js",
+          "@lezer/common": "https://unpkg.com/@lezer/common@1.5.5/dist/index.js",
+          "@lezer/highlight": "https://unpkg.com/@lezer/highlight@1.2.5/dist/index.js",
+          "style-mod": "https://unpkg.com/style-mod@4.1.5/src/style-mod.js",
+          "w3c-keyname": "https://unpkg.com/w3c-keyname@2.2.8/index.js",
+          "crelt": "https://unpkg.com/crelt@1.0.7/index.js",
+          "@marijn/find-cluster-break": "https://unpkg.com/@marijn/find-cluster-break@1.0.4/src/index.js"
+        }
+      }
+    </script>
+
     <!-- Shared Olympus styles -->
     <link rel="stylesheet" href="/styles/app.css" />
 
@@ -1033,83 +1054,182 @@
           <p class="muse-e-type" id="muse-ch-where"></p>
           <h1 class="muse-ch-title" id="muse-ch-title"></h1>
           <p class="muse-hint" id="muse-ch-meta"></p>
-          <div class="muse-ch-bar">
-            <!-- One Edit for the page (M-601; QM9–QM13) -->
-            <button
-              type="button"
-              class="muse-btn muse-btn-quiet muse-edit-toggle"
-              id="muse-ch-edit"
-              aria-pressed="false"
-            >
-              Edit
-            </button>
-            <!-- The text's size and width, kept on this device (MS2) -->
-            <div class="muse-ch-tools muse-read-only" role="group" aria-label="Reading">
-              <button
-                type="button"
-                class="muse-btn muse-btn-quiet muse-btn-small"
-                id="muse-ch-smaller"
-                aria-label="Smaller text"
-              >
-                A−
-              </button>
-              <button
-                type="button"
-                class="muse-btn muse-btn-quiet muse-btn-small"
-                id="muse-ch-larger"
-                aria-label="Larger text"
-              >
-                A+
-              </button>
-              <button
-                type="button"
-                class="muse-btn muse-btn-quiet muse-btn-small"
-                id="muse-ch-narrower"
-                aria-label="Narrower lines"
-              >
-                ⇥⇤
-              </button>
-              <button
-                type="button"
-                class="muse-btn muse-btn-quiet muse-btn-small"
-                id="muse-ch-wider"
-                aria-label="Wider lines"
-              >
-                ⇤⇥
-              </button>
-            </div>
-          </div>
           <p class="muse-hint muse-ch-retired hidden" id="muse-ch-retired">
             This chapter is retired: it isn't in the contents.
           </p>
         </header>
+        <!-- Kept in sight while reading, so Edit opens where the reader is (ED1) -->
+        <div class="muse-ch-bar" id="muse-ch-readbar">
+          <!-- One Edit for the page (M-601; QM9–QM13) -->
+          <button
+            type="button"
+            class="muse-btn muse-btn-quiet muse-edit-toggle"
+            id="muse-ch-edit"
+            aria-pressed="false"
+          >
+            Edit
+          </button>
+          <!-- The text's size and width, kept on this device (MS2) -->
+          <div class="muse-ch-tools muse-read-only" role="group" aria-label="Reading">
+            <button
+              type="button"
+              class="muse-btn muse-btn-quiet muse-btn-small"
+              id="muse-ch-smaller"
+              aria-label="Smaller text"
+            >
+              A−
+            </button>
+            <button
+              type="button"
+              class="muse-btn muse-btn-quiet muse-btn-small"
+              id="muse-ch-larger"
+              aria-label="Larger text"
+            >
+              A+
+            </button>
+            <button
+              type="button"
+              class="muse-btn muse-btn-quiet muse-btn-small"
+              id="muse-ch-narrower"
+              aria-label="Narrower lines"
+            >
+              ⇥⇤
+            </button>
+            <button
+              type="button"
+              class="muse-btn muse-btn-quiet muse-btn-small"
+              id="muse-ch-wider"
+              aria-label="Wider lines"
+            >
+              ⇤⇥
+            </button>
+          </div>
+        </div>
 
-        <form class="muse-card muse-form muse-edit-only hidden" id="muse-ch-form" novalidate>
-          <label class="muse-label" for="muse-ch-title-input">Title</label>
-          <input class="muse-input" id="muse-ch-title-input" maxlength="200" autocomplete="off" />
-          <label class="muse-label" for="muse-ch-status">Status</label>
-          <select class="muse-input muse-select" id="muse-ch-status"></select>
-          <label class="muse-label" for="muse-ch-text-input">Text</label>
+        <!-- Writing (M-502; ED1–ED6): saved by itself, so the form is quiet to
+             the page's Edit (it never asks before Done) -->
+        <form
+          class="muse-card muse-form muse-edit-only hidden"
+          id="muse-ch-form"
+          novalidate
+          data-muse-quiet
+        >
+          <div class="muse-ch-fields">
+            <div class="muse-ch-field">
+              <label class="muse-label" for="muse-ch-title-input">Title</label>
+              <input
+                class="muse-input"
+                id="muse-ch-title-input"
+                maxlength="200"
+                autocomplete="off"
+              />
+            </div>
+            <div class="muse-ch-field">
+              <label class="muse-label" for="muse-ch-status">Status</label>
+              <select class="muse-input muse-select" id="muse-ch-status"></select>
+            </div>
+          </div>
+
+          <div class="muse-ed-bar" id="muse-ch-bar" role="toolbar" aria-label="Writing">
+            <button type="button" class="muse-ed-btn" id="muse-ch-bold" aria-label="Bold">
+              <strong>B</strong>
+            </button>
+            <button type="button" class="muse-ed-btn" id="muse-ch-italic" aria-label="Italic">
+              <em>I</em>
+            </button>
+            <button type="button" class="muse-ed-btn" id="muse-ch-heading" aria-label="Heading">
+              H
+            </button>
+            <button type="button" class="muse-ed-btn" id="muse-ch-break" aria-label="Scene break">
+              ⁂
+            </button>
+            <button
+              type="button"
+              class="muse-ed-btn"
+              id="muse-ch-link"
+              aria-label="Link an element"
+            >
+              @
+            </button>
+            <button
+              type="button"
+              class="muse-ed-btn"
+              id="muse-ch-image"
+              aria-label="Image"
+              aria-expanded="false"
+              aria-controls="muse-ch-images"
+            >
+              Image
+            </button>
+            <button type="button" class="muse-ed-btn" id="muse-ch-undo" aria-label="Undo">↶</button>
+            <button type="button" class="muse-ed-btn" id="muse-ch-redo" aria-label="Redo">↷</button>
+            <span class="muse-ed-gap"></span>
+            <span class="muse-ed-saved" id="muse-ch-saved" role="status" aria-live="polite"></span>
+            <button
+              type="button"
+              class="muse-ed-btn"
+              id="muse-ch-full"
+              aria-label="Full screen"
+              aria-pressed="false"
+            >
+              ⤢
+            </button>
+            <button
+              type="button"
+              class="muse-ed-btn muse-ch-close-full"
+              id="muse-ch-close-full"
+              aria-label="Close full screen"
+            >
+              Close
+            </button>
+          </div>
+
+          <!-- An image into the text (MN4, ED5): uploaded, from the studio, or by link -->
+          <div class="muse-ch-images hidden" id="muse-ch-images" data-muse-quiet>
+            <div id="muse-ch-images-add"></div>
+            <div class="muse-ch-image-url">
+              <label class="muse-label" for="muse-ch-im-url">Or by link</label>
+              <div class="muse-ch-image-row">
+                <input
+                  class="muse-input"
+                  id="muse-ch-im-url"
+                  type="url"
+                  inputmode="url"
+                  autocomplete="off"
+                  placeholder="https://…"
+                />
+                <button type="button" class="muse-btn muse-btn-quiet" id="muse-ch-im-fetch">
+                  Bring it in
+                </button>
+              </div>
+              <p class="muse-hint">
+                It is brought into the studio, so it stays when the page it came from changes.
+              </p>
+            </div>
+            <p class="muse-done hidden" id="muse-ch-url-status" role="status"></p>
+            <p class="muse-error hidden" id="muse-ch-url-error" role="alert"></p>
+          </div>
+
+          <div class="muse-ed" id="muse-ch-editor"></div>
+          <!-- Without the editor (it couldn't load): the text in a plain box -->
           <textarea
-            class="muse-input muse-textarea muse-ch-box"
+            class="muse-input muse-textarea muse-ch-box hidden"
             id="muse-ch-text-input"
             rows="24"
+            aria-label="Text"
             placeholder="Markdown. Type @ to link an element; a line of *** is a scene break."
           ></textarea>
           <p class="muse-hint" id="muse-ch-count" aria-live="polite"></p>
-          <label class="muse-label" for="muse-ch-notes-input">Notes</label>
-          <textarea
-            class="muse-input muse-textarea"
-            id="muse-ch-notes-input"
-            rows="6"
-            placeholder="Your own: not part of the text or its count."
-          ></textarea>
           <p class="muse-error hidden" id="muse-ch-form-error" role="alert"></p>
-          <div class="muse-actions">
-            <button type="submit" class="muse-btn" id="muse-ch-save">Save</button>
-            <button type="button" class="muse-btn muse-btn-quiet" id="muse-ch-cancel">
-              Undo changes
-            </button>
+
+          <div class="muse-ch-notes-field">
+            <label class="muse-label" for="muse-ch-notes-input">Notes</label>
+            <textarea
+              class="muse-input muse-textarea"
+              id="muse-ch-notes-input"
+              rows="6"
+              placeholder="Your own: not part of the text or its count."
+            ></textarea>
           </div>
         </form>
 
@@ -1478,6 +1598,7 @@
     <script src="/apps/muse/js/version-store.js"></script>
     <script src="/apps/muse/js/version-form.js"></script>
     <script src="/apps/muse/js/suggest.js"></script>
+    <script src="/apps/muse/js/editor-marks.js"></script>
     <script src="/apps/muse/js/search.js"></script>
     <script src="/apps/muse/js/text-search.js"></script>
     <script src="/apps/muse/js/trail.js"></script>

@@ -124,6 +124,20 @@ exports.studioUpload = onCall({ memory: '1GiB' }, async (request) => {
   return studioService().upload(uid, request.data || {});
 });
 
+// An image by its link, brought into the library for the Muse's editor
+// (M-502, ED5): the `muse` claim, by the code studio_import uses
+// (functions/studio/import.js).
+exports.museImportImage = onCall({ memory: '1GiB' }, async (request) => {
+  if (!request.auth || !request.auth.uid) {
+    throw new HttpsError('unauthenticated', 'You must be signed in.');
+  }
+  const apps = (request.auth.token && request.auth.token.apps) || [];
+  if (!Array.isArray(apps) || !apps.includes('muse')) {
+    throw new HttpsError('permission-denied', 'You do not have access to the Muse.');
+  }
+  return studioService().importUrl(request.auth.uid, request.data || {});
+});
+
 // The month's spending, for the studio page's header, panel and banner (L-706).
 exports.studioCosts = onCall(async (request) => {
   const uid = cartographer.requireStudio(request);

@@ -7,6 +7,9 @@
   // here are made, so no markup or script in a text reaches the page. Links
   // keep http(s), mailto and the Muse's own `muse:el/<id>` (an element) and
   // `muse:cl/<id>` (a class, M-201); anything else is shown as plain text.
+  // An image is a studio image, `![caption](muse:im/<id>)` (M-502, ED5): shown
+  // with its caption, its picture filled in by `into` from the studio (the
+  // screen-sized copy); an image with any other target is shown as its text.
   //
   //   Muse.markdown.render(text, options) → an HTML string
   //   Muse.markdown.into(node, text, options) → fills a node, marked for styling
@@ -34,6 +37,7 @@
   }
 
   var ELEMENT_LINK = /^muse:(el|cl)\/([A-Za-z0-9_-]{1,128})$/;
+  var STUDIO_IMAGE = /^muse:im\/([A-Za-z0-9_-]{1,200})$/;
   var SAFE_URL = /^(https?:\/\/|mailto:)[^\s<>"']+$/i;
 
   // A link's tag, or null when its target isn't one we allow.
@@ -57,6 +61,21 @@
       );
     }
     return null;
+  }
+
+  // A studio image's figure, its picture filled in by `into`.
+  function figure(caption, rawUrl) {
+    var im = STUDIO_IMAGE.exec(unescape(rawUrl));
+    if (!im) return null;
+    return (
+      '<span class="muse-figure" data-im="' +
+      escape(im[1]) +
+      '"><img class="muse-figure-img" alt="' +
+      caption +
+      '" decoding="async"><span class="muse-figcaption">' +
+      caption +
+      '</span></span>'
+    );
   }
 
   // The matcher that finds names to link (./links.js buildMatcher), from
@@ -86,6 +105,10 @@
     var out = escaped
       .replace(/`([^`]+)`/g, function (_, code) {
         return hold('<code>' + code + '</code>');
+      })
+      .replace(/!\[([^\]]*)\]\(([^)\s]+)\)/g, function (whole, caption, url) {
+        // Any other image is kept as its text, never a link or a picture.
+        return hold(figure(caption.trim(), url) || whole);
       })
       .replace(/\[([^\]]+)\]\(([^)\s]+)\)/g, function (whole, label, url) {
         var tag = link(label, url);
@@ -215,9 +238,32 @@
     return html.join('\n');
   }
 
+  // Fills in the studio images in a node: the screen-sized copy, or a note
+  // that the studio no longer has it.
+  function pictures(node) {
+    var photos = Muse.photos;
+    Array.prototype.forEach.call(node.querySelectorAll('[data-im]'), function (box) {
+      var img = box.querySelector('img');
+      if (!photos || !img) return;
+      photos.info(box.getAttribute('data-im')).then(function (found) {
+        if (found) {
+          photos.thumb(img, found);
+        } else {
+          box.classList.add('muse-figure-missing');
+          img.remove();
+          box.insertBefore(
+            Muse.el('span', 'muse-photo-missing', 'Not in the studio'),
+            box.firstChild
+          );
+        }
+      });
+    });
+  }
+
   function into(node, text, options) {
     node.classList.add('muse-md');
     node.innerHTML = render(text, options);
+    pictures(node);
     return node;
   }
 
