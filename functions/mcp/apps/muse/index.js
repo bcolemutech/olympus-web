@@ -13,6 +13,7 @@ const links = require('../../../muse/links');
 const calendar = require('../../../muse/calendar');
 const timeline = require('../../../muse/timeline');
 const manuscripts = require('../../../muse/manuscripts');
+const bookmarks = require('../../../muse/bookmarks');
 
 // The Muse's MCP connector (planning/the-muse.md §3 MC1, MC2, EL5, MS5, §5
 // M-100; M-106 / #894). Mounted at /mcp/muse and gated by the `muse` claim
@@ -178,6 +179,7 @@ const ACT = z
   .describe('An act: its id, its number (from 1) or its title; null for no act.');
 const STATUS = z.enum(manuscripts.STATUSES);
 const LINE = z.number().int().min(1);
+const BOOKMARK = z.string().regex(ID).describe('A bookmark’s id (list_bookmarks).');
 const readOnly = { readOnlyHint: true, openWorldHint: false };
 const writes = { readOnlyHint: false, destructiveHint: false, openWorldHint: false };
 
@@ -1352,6 +1354,95 @@ function museApp({ store, studio, exporter }) {
         annotations: { ...writes, idempotentHint: false },
         handler: run(async (ctx, { projectId: pid, manuscript, chapter, ...edit }) =>
           chapterResult(pid, await store.editChapter(ctx.uid, pid, manuscript, chapter, edit))
+        ),
+      },
+
+      // ── Words and bookmarks (M-503) ──
+      {
+        name: 'word_counts',
+        title: 'Words written',
+        description:
+          'How many words the project’s manuscripts hold (each manuscript, or the one named), ' +
+          'and the words written each day: today’s (the words now less the day’s start, never ' +
+          'below 0, on the project’s day in its time zone) and the last `days` days, oldest ' +
+          'first (30 unless asked, at most 366). Words written through this connector count ' +
+          'on the day they are written, as the page’s do.',
+        inputSchema: {
+          projectId,
+          manuscript: MANUSCRIPT.optional(),
+          days: z.number().int().min(1).max(366).optional().describe('How many days (30).'),
+        },
+        annotations: readOnly,
+        handler: run(async (ctx, args) => {
+          const done = await store.wordCounts(ctx.uid, args.projectId, {
+            manuscript: args.manuscript,
+            span: args.days,
+          });
+          return {
+            ...done,
+            manuscripts: done.manuscripts.map((m) => ({
+              ...m,
+              page: manuscriptPage(args.projectId, m.id),
+            })),
+          };
+        }),
+      },
+      {
+        name: 'list_bookmarks',
+        title: 'List bookmarks',
+        description:
+          'The project’s bookmarks (or those of one manuscript): each with its name, chapter and ' +
+          'the line it is at now (found again by the line’s first words if the text has ' +
+          'moved: `moved`; `lost` when those words are gone and it keeps its old line), and a ' +
+          'page link that opens there.',
+        inputSchema: { projectId, manuscript: MANUSCRIPT.optional() },
+        annotations: readOnly,
+        handler: run(async (ctx, args) => ({
+          bookmarks: (await store.listBookmarks(ctx.uid, args.projectId, args.manuscript)).map(
+            (b) => ({
+              ...b,
+              page: manuscriptPage(args.projectId, b.manuscript.id, b.chapter.id, b.line),
+            })
+          ),
+        })),
+      },
+      {
+        name: 'set_bookmark',
+        title: 'Set a bookmark',
+        description:
+          'Bookmark a line of a chapter, with a name (the chapter’s title and the line if left ' +
+          'out). Give `bookmarkId` to move or rename one instead (a move can go to another ' +
+          'chapter). A project has at most ' +
+          bookmarks.LIMITS.count +
+          ' bookmarks.',
+        inputSchema: {
+          projectId,
+          manuscript: MANUSCRIPT,
+          chapter: CHAPTER,
+          line: LINE.optional().describe('The line, as read_chapter numbers them (1).'),
+          name: z.string().min(1).max(bookmarks.LIMITS.name).optional(),
+          bookmarkId: BOOKMARK.optional().describe('A bookmark to move or rename.'),
+        },
+        annotations: { ...writes, idempotentHint: false },
+        handler: run(async (ctx, { projectId: pid, manuscript, chapter, bookmarkId, ...input }) => {
+          const done = await store.setBookmark(ctx.uid, pid, manuscript, chapter, {
+            ...input,
+            id: bookmarkId,
+          });
+          const b = done.bookmark;
+          return {
+            bookmark: { ...b, page: manuscriptPage(pid, b.manuscript.id, b.chapter.id, b.line) },
+          };
+        }),
+      },
+      {
+        name: 'remove_bookmark',
+        title: 'Remove a bookmark',
+        description: 'Remove a bookmark. The chapter is untouched.',
+        inputSchema: { projectId, bookmarkId: BOOKMARK },
+        annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: true },
+        handler: run(async (ctx, args) =>
+          store.removeBookmark(ctx.uid, args.projectId, args.bookmarkId)
         ),
       },
 

@@ -2131,6 +2131,10 @@ function createMuseStore({ db, FieldValue, images = { get: async () => null } })
     readChapter: ms.readChapter,
     writeChapter: ms.writeChapter,
     editChapter: ms.editChapter,
+    wordCounts: ms.wordCounts,
+    listBookmarks: ms.listBookmarks,
+    setBookmark: ms.setBookmark,
+    removeBookmark: ms.removeBookmark,
   };
 }
 

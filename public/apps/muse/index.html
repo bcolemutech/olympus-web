@@ -924,6 +924,10 @@
           <p class="muse-e-type">Manuscript</p>
           <h1 class="muse-p-title" id="muse-ms-title"></h1>
           <p class="muse-hint" id="muse-ms-meta"></p>
+          <!-- Where you left off, on this device (M-503; MS3) -->
+          <p class="hidden" id="muse-ms-continue-wrap">
+            <a class="muse-btn" id="muse-ms-continue" href="#/"></a>
+          </p>
           <!-- One Edit for the page (M-601; QM9–QM13) -->
           <button
             type="button"
@@ -956,6 +960,22 @@
 
         <section class="muse-card muse-lead" id="muse-ms-peek-card">
           <div class="muse-reading" id="muse-ms-peek"></div>
+        </section>
+
+        <!-- Words written: the manuscripts' total, today's, and the last 30 days (M-503; MS4) -->
+        <section class="muse-card" id="muse-ms-words-card" aria-labelledby="muse-ms-words-h">
+          <h2 class="muse-heading" id="muse-ms-words-h">Words</h2>
+          <p id="muse-ms-words"></p>
+          <div class="muse-bars" id="muse-ms-bars" role="img" aria-label="Words a day"></div>
+          <p class="muse-hint">
+            Words written each day across the project’s manuscripts, the last 30 days.
+          </p>
+        </section>
+
+        <section class="muse-card hidden" id="muse-ms-bms-card" aria-labelledby="muse-ms-bms-h">
+          <h2 class="muse-heading" id="muse-ms-bms-h">Bookmarks</h2>
+          <div class="muse-bm-list" id="muse-ms-bms"></div>
+          <p class="muse-error hidden" id="muse-ms-bms-error" role="alert"></p>
         </section>
 
         <section class="muse-card" id="muse-ms-contents" aria-labelledby="muse-ms-contents-heading">
@@ -1069,6 +1089,16 @@
           >
             Edit
           </button>
+          <!-- A bookmark at the line being read or written (M-503; MS3) -->
+          <button
+            type="button"
+            class="muse-btn muse-btn-quiet muse-btn-small"
+            id="muse-ch-bookmark"
+            aria-label="Bookmark this line"
+            title="Bookmark this line"
+          >
+            🔖
+          </button>
           <!-- The text's size and width, kept on this device (MS2) -->
           <div class="muse-ch-tools muse-read-only" role="group" aria-label="Reading">
             <button
@@ -1105,6 +1135,9 @@
             </button>
           </div>
         </div>
+
+        <p class="muse-done hidden" id="muse-ch-bm-status" role="status"></p>
+        <p class="muse-error hidden" id="muse-ch-bm-error" role="alert"></p>
 
         <!-- Writing (M-502; ED1–ED6): saved by itself, so the form is quiet to
              the page's Edit (it never asks before Done) -->
@@ -1220,6 +1253,7 @@
             placeholder="Markdown. Type @ to link an element; a line of *** is a scene break."
           ></textarea>
           <p class="muse-hint" id="muse-ch-count" aria-live="polite"></p>
+          <p class="muse-hint" id="muse-ch-today" aria-live="polite"></p>
           <p class="muse-error hidden" id="muse-ch-form-error" role="alert"></p>
 
           <div class="muse-ch-notes-field">
@@ -1240,6 +1274,11 @@
           <a class="muse-ch-step muse-ch-prev hidden" id="muse-ch-prev" href="#/"></a>
           <a class="muse-ch-step muse-ch-next hidden" id="muse-ch-next" href="#/"></a>
         </nav>
+
+        <section class="muse-card hidden" id="muse-ch-bms-card" aria-labelledby="muse-ch-bms-h">
+          <h2 class="muse-heading" id="muse-ch-bms-h">Bookmarks in this chapter</h2>
+          <div class="muse-bm-list" id="muse-ch-bms"></div>
+        </section>
 
         <section class="muse-card hidden" id="muse-ch-notes-card" aria-labelledby="muse-ch-notes-h">
           <h2 class="muse-heading" id="muse-ch-notes-h">Notes</h2>
@@ -1585,6 +1624,8 @@
     <script src="/apps/muse/js/classes.js"></script>
     <script src="/apps/muse/js/schematics.js"></script>
     <script src="/apps/muse/js/words.js"></script>
+    <script src="/apps/muse/js/days.js"></script>
+    <script src="/apps/muse/js/bookmarks.js"></script>
     <script src="/apps/muse/js/manuscripts.js"></script>
     <script src="/apps/muse/js/model.js"></script>
     <script src="/apps/muse/js/versions.js"></script>
@@ -1595,6 +1636,7 @@
     <script src="/apps/muse/js/class-store.js"></script>
     <script src="/apps/muse/js/schematic-store.js"></script>
     <script src="/apps/muse/js/manuscript-store.js"></script>
+    <script src="/apps/muse/js/bookmark-list.js"></script>
     <script src="/apps/muse/js/version-store.js"></script>
     <script src="/apps/muse/js/version-form.js"></script>
     <script src="/apps/muse/js/suggest.js"></script>

@@ -44,6 +44,8 @@
     'schematics',
     'manuscripts',
     'chapters',
+    'days',
+    'bookmarks',
   ];
 
   // ── Helpers ─────────────────────────────────────
