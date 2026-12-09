@@ -220,6 +220,7 @@ describe('a project’s home (QM1, QM2, QM4)', () => {
 
   each('has a tile for each group with its count, and the Timeline', '#/p/p_all', async (page) => {
     await page.waitForSelector('.muse-section-tile');
+    await page.waitForSelector('.muse-section-tile[data-type="manuscripts"] .muse-section-count');
     expect(flat(await page.locator('.muse-section-tile').allInnerTexts())).toEqual([
       'Characters 2',
       'Factions 0',
@@ -229,6 +230,7 @@ describe('a project’s home (QM1, QM2, QM4)', () => {
       'Events 2',
       'Epochs 0',
       'Timeline',
+      'Manuscripts 0',
     ]);
   });
 

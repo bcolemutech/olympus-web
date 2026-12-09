@@ -70,8 +70,8 @@
       : found.total > shown
         ? 'The first ' + shown + ' of ' + found.total + '.'
         : shown === 1
-          ? 'One element.'
-          : shown + ' elements.';
+          ? 'One found.'
+          : shown + ' found.';
   }
 
   function run(query) {
