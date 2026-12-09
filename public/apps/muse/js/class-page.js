@@ -137,19 +137,7 @@
       .then(function (found) {
         if (openId !== id) return;
         found.elements.forEach(function (e) {
-          var a = Muse.el('a', 'muse-el-row');
-          a.href =
-            e.type === 'class' ? classHash(e.id) : projectHash() + '/e/' + encodeURIComponent(e.id);
-          a.dataset.id = e.id;
-          a.appendChild(Muse.el('span', 'muse-el-row-name', e.name));
-          a.appendChild(
-            Muse.el(
-              'span',
-              'muse-el-row-aliases',
-              e.type === 'class' ? 'Class' : Muse.TYPE[e.type].one
-            )
-          );
-          list.appendChild(a);
+          list.appendChild(Muse.mentioned.row(e, id));
         });
         Muse.show(section, found.elements.length > 0);
       })

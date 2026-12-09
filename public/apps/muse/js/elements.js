@@ -18,7 +18,10 @@
   // (./versions.js isNow), as plans from ./versions.js carry their own.
   function toFirestore(value) {
     if (Muse.versions.isNow(value)) return firebase.firestore.FieldValue.serverTimestamp();
-    if (value === model.DELETE) return firebase.firestore.FieldValue.delete();
+    // DELETE is told by its shape too, as ./manuscripts.js carries its own.
+    if (value === model.DELETE || (value && value.__muse === 'delete')) {
+      return firebase.firestore.FieldValue.delete();
+    }
     if (Array.isArray(value)) return value.map(toFirestore);
     if (value && typeof value === 'object' && value.constructor === Object) {
       var out = {};
@@ -179,7 +182,13 @@
         .limit(MENTIONS_READ)
         .get();
     };
-    return Promise.all([read('elements'), read('classes')]).then(function (got) {
+    // And the live chapters (M-501, ME1), after them, by manuscript and number.
+    var written = Muse.manuscriptStore
+      ? Muse.manuscriptStore.mentioning(id).catch(function () {
+          return { chapters: [], more: false };
+        })
+      : Promise.resolve({ chapters: [], more: false });
+    return Promise.all([read('elements'), read('classes'), written]).then(function (got) {
       var found = got[0].docs
         .map(fromDoc)
         .filter(function (e) {
@@ -198,8 +207,9 @@
           return a.name.localeCompare(b.name, undefined, { sensitivity: 'base' });
         });
       return {
-        elements: found,
-        more: got[0].docs.length >= MENTIONS_READ || got[1].docs.length >= MENTIONS_READ,
+        elements: found.concat(got[2].chapters),
+        more:
+          got[0].docs.length >= MENTIONS_READ || got[1].docs.length >= MENTIONS_READ || got[2].more,
       };
     });
   }

@@ -72,5 +72,9 @@
   "loom-iso-order.test.js": 3,
   "muse-model.test.js": 1,
   "muse-shared.test.js": 1,
-  "loom-actions.test.js": 1
+  "loom-actions.test.js": 1,
+  "muse-manuscripts-page.test.js": 12,
+  "muse-manuscripts-mcp.test.js": 9,
+  "muse-manuscripts-rules.test.js": 6,
+  "muse-manuscripts.test.js": 1
 }

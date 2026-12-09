@@ -22,6 +22,8 @@ const FILES = [
   'schematics.js',
   'calendar.js',
   'timeline.js',
+  'words.js',
+  'manuscripts.js',
 ];
 
 describe("the page's and the server's copies", () => {

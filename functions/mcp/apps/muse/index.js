@@ -12,6 +12,7 @@ const model = require('../../../muse/model');
 const links = require('../../../muse/links');
 const calendar = require('../../../muse/calendar');
 const timeline = require('../../../muse/timeline');
+const manuscripts = require('../../../muse/manuscripts');
 
 // The Muse's MCP connector (planning/the-muse.md §3 MC1, MC2, EL5, MS5, §5
 // M-100; M-106 / #894). Mounted at /mcp/muse and gated by the `muse` claim
@@ -164,12 +165,26 @@ const CAL_ERA = z.object({
     .optional()
     .describe('Counts backward like BC: its last year (the one before the next era) is its 1.'),
 });
+const MANUSCRIPT = z
+  .string()
+  .min(1)
+  .max(manuscripts.LIMITS.title)
+  .describe('A manuscript: its id (list_manuscripts) or its title.');
+const CHAPTER = z
+  .union([z.string().min(1).max(manuscripts.LIMITS.title), z.number().int().min(1)])
+  .describe('A chapter: its id, its number in the manuscript (from 1) or its title.');
+const ACT = z
+  .union([z.string().max(manuscripts.LIMITS.title), z.number().int().min(1), z.null()])
+  .describe('An act: its id, its number (from 1) or its title; null for no act.');
+const STATUS = z.enum(manuscripts.STATUSES);
+const LINE = z.number().int().min(1);
 const readOnly = { readOnlyHint: true, openWorldHint: false };
 const writes = { readOnlyHint: false, destructiveHint: false, openWorldHint: false };
 
 // The thing a version tool names: a schematic, a class, an element or, with
 // none, the project (the store's versionThing).
 function versionRef(args) {
+  if (args.manuscriptId) return { manuscriptId: args.manuscriptId, chapter: args.chapter };
   if (args.schematicId) return { schematicId: args.schematicId, element: args.elementId };
   if (args.classId) return { classId: args.classId };
   return args.elementId || null;
@@ -206,6 +221,11 @@ const pageOf = (pid, eid, kind = 'e') =>
 const schematicPage = (pid, eid, sid, point) =>
   `${pageOf(pid, eid)}/m/${encodeURIComponent(sid)}` +
   (point ? `/${encodeURIComponent(point)}` : '');
+
+// A manuscript's page, and a chapter's (open at a line).
+const manuscriptPage = (pid, mid, cid, line) =>
+  `${pageOf(pid)}/ms/${encodeURIComponent(mid)}` +
+  (cid ? `/${encodeURIComponent(cid)}` + (line ? `/${line}` : '') : '');
 
 // What a photo tool acts on: an element, or a class (`classId`), not both.
 function photoTarget(args) {
@@ -287,6 +307,11 @@ function museApp({ store, studio, exporter }) {
         }
       : {}),
   });
+  const withChapterPage = (pid, chapter) => ({
+    ...chapter,
+    page: manuscriptPage(pid, chapter.manuscript.id, chapter.id),
+  });
+  const chapterResult = (pid, done) => ({ ...done, chapter: withChapterPage(pid, done.chapter) });
   // A photo tool's result: the element or the class it changed.
   const photoResult = (pid, done) =>
     done.class
@@ -1069,6 +1094,267 @@ function museApp({ store, studio, exporter }) {
         }),
       },
 
+      // ── Manuscripts (M-501) ──
+      {
+        name: 'list_manuscripts',
+        title: 'List manuscripts',
+        description:
+          'A project’s manuscripts, in order: each one’s id, title, sneak peek, how many acts ' +
+          'and live chapters it has and its words. get_manuscript shows one’s contents.',
+        inputSchema: { projectId },
+        annotations: readOnly,
+        handler: run(async (ctx, args) => ({
+          manuscripts: (await store.listManuscripts(ctx.uid, args.projectId)).map((m) => ({
+            ...m,
+            page: manuscriptPage(args.projectId, m.id),
+          })),
+        })),
+      },
+      {
+        name: 'get_manuscript',
+        title: 'A manuscript’s contents',
+        description:
+          'A manuscript with its contents by act: each chapter’s number (counted through the ' +
+          'whole manuscript), id, title, status (idea, draft, revised or done) and words, each ' +
+          'act’s words, and its retired chapters. Read a chapter with read_chapter.',
+        inputSchema: { projectId, manuscript: MANUSCRIPT },
+        annotations: readOnly,
+        handler: run(async (ctx, args) => {
+          const m = await store.getManuscript(ctx.uid, args.projectId, args.manuscript);
+          return { ...m, page: manuscriptPage(args.projectId, m.id) };
+        }),
+      },
+      {
+        name: 'create_manuscript',
+        title: 'Start a manuscript',
+        description:
+          'Start a manuscript (a novel, a novella, a story) in a project, after any it has: a ' +
+          'title, an optional sneak peek (Markdown: the blurb a reader sees first) and, if it ' +
+          'is to have them, its acts’ titles in order. Acts are optional; chapters go into ' +
+          'them, or straight into the manuscript. Add chapters with add_chapter.',
+        inputSchema: {
+          projectId,
+          title: z.string().min(1).max(manuscripts.LIMITS.title),
+          peek: z.string().max(manuscripts.LIMITS.peek).optional().describe('The sneak peek.'),
+          acts: z
+            .array(z.string().min(1).max(manuscripts.LIMITS.title))
+            .max(manuscripts.LIMITS.acts)
+            .optional()
+            .describe('Its acts’ titles, in order.'),
+        },
+        annotations: { ...writes, idempotentHint: false },
+        handler: run(async (ctx, { projectId: pid, ...input }) => {
+          const done = await store.createManuscript(ctx.uid, pid, input);
+          return {
+            manuscript: { ...done.manuscript, page: manuscriptPage(pid, done.manuscript.id) },
+          };
+        }),
+      },
+      {
+        name: 'update_manuscript',
+        title: 'Change a manuscript',
+        description:
+          'Rename a manuscript, change its sneak peek, set its acts or move it among the ' +
+          'project’s manuscripts (position, from 1). `acts` is the whole list in order: each ' +
+          'an existing act (by id, or a title it has now) or a new one ({ title }); an act left ' +
+          'out is deleted, which is refused while it holds chapters (move them first with ' +
+          'update_chapter). A version is kept first.',
+        inputSchema: {
+          projectId,
+          manuscript: MANUSCRIPT,
+          title: z.string().min(1).max(manuscripts.LIMITS.title).optional(),
+          peek: z.string().max(manuscripts.LIMITS.peek).optional(),
+          acts: z
+            .array(
+              z.union([
+                z.string().min(1).max(manuscripts.LIMITS.title),
+                z.object({
+                  id: z.string().regex(ID).optional().describe('An act it has.'),
+                  title: z.string().min(1).max(manuscripts.LIMITS.title),
+                }),
+              ])
+            )
+            .max(manuscripts.LIMITS.acts)
+            .optional()
+            .describe('Every act, in order.'),
+          position: z.number().int().min(1).max(100).optional().describe('Its place, from 1.'),
+        },
+        annotations: { ...writes, idempotentHint: true },
+        handler: run(async (ctx, { projectId: pid, manuscript, ...input }) => {
+          const done = await store.updateManuscript(ctx.uid, pid, manuscript, input);
+          return {
+            manuscript: { ...done.manuscript, page: manuscriptPage(pid, done.manuscript.id) },
+            ...(done.version ? { version: done.version } : {}),
+          };
+        }),
+      },
+      {
+        name: 'delete_manuscript',
+        title: 'Delete a manuscript',
+        description:
+          'Delete a manuscript that has no chapters, live or retired. One that has them is ' +
+          'refused: retire its chapters, or keep it.',
+        inputSchema: { projectId, manuscript: MANUSCRIPT },
+        annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: false },
+        handler: run(async (ctx, args) =>
+          store.deleteManuscript(ctx.uid, args.projectId, args.manuscript)
+        ),
+      },
+      {
+        name: 'add_chapter',
+        title: 'Add a chapter',
+        description:
+          'Add a chapter to a manuscript: a title, a status (idea, draft, revised or done; ' +
+          'draft unless given), its text and notes (Markdown; @-links are ' +
+          '[name](muse:el/<elementId>), and make it show in that element’s "Mentioned in"). ' +
+          'It goes at the end of an act (act: id, number or title; null for none; the last act ' +
+          'unless given), or at a place in the manuscript (position, from 1).',
+        inputSchema: {
+          projectId,
+          manuscript: MANUSCRIPT,
+          title: z.string().min(1).max(manuscripts.LIMITS.title),
+          status: STATUS.optional(),
+          text: z.string().max(manuscripts.LIMITS.text).optional(),
+          notes: z.string().max(manuscripts.LIMITS.notes).optional(),
+          act: ACT.optional(),
+          position: LINE.optional().describe('Its number in the manuscript, from 1.'),
+        },
+        annotations: { ...writes, idempotentHint: false },
+        handler: run(async (ctx, { projectId: pid, manuscript, ...input }) => {
+          const done = await store.addChapter(ctx.uid, pid, manuscript, input);
+          return { chapter: withChapterPage(pid, done.chapter) };
+        }),
+      },
+      {
+        name: 'update_chapter',
+        title: 'Change a chapter',
+        description:
+          'Change a chapter’s title, status, notes, its act (act: id, number or title; null ' +
+          'for none; it goes to that act’s end) or its place (position: its number in the ' +
+          'manuscript, from 1, or within its act if act is given too). Its text is ' +
+          'write_chapter’s and edit_chapter’s. A version is kept first.',
+        inputSchema: {
+          projectId,
+          manuscript: MANUSCRIPT,
+          chapter: CHAPTER,
+          title: z.string().min(1).max(manuscripts.LIMITS.title).optional(),
+          status: STATUS.optional(),
+          notes: z.string().max(manuscripts.LIMITS.notes).optional(),
+          act: ACT.optional(),
+          position: LINE.optional(),
+        },
+        annotations: { ...writes, idempotentHint: true },
+        handler: run(async (ctx, { projectId: pid, manuscript, chapter, ...input }) =>
+          chapterResult(pid, await store.updateChapter(ctx.uid, pid, manuscript, chapter, input))
+        ),
+      },
+      {
+        name: 'retire_chapter',
+        title: 'Retire a chapter',
+        description:
+          'Take a chapter out of its manuscript’s contents and counts; it is kept, listed with ' +
+          'the retired, and can be brought back (restore: true; it goes at the end). A version ' +
+          'is kept first.',
+        inputSchema: {
+          projectId,
+          manuscript: MANUSCRIPT,
+          chapter: CHAPTER,
+          restore: z.boolean().optional().describe('Bring a retired chapter back.'),
+        },
+        annotations: { ...writes, idempotentHint: true },
+        handler: run(async (ctx, args) =>
+          chapterResult(
+            args.projectId,
+            await store.retireChapter(ctx.uid, args.projectId, args.manuscript, args.chapter, {
+              restore: args.restore,
+            })
+          )
+        ),
+      },
+      {
+        name: 'read_chapter',
+        title: 'Read a chapter',
+        description:
+          'A chapter’s text by lines, numbered from 1 (a line is a paragraph, a heading or a ' +
+          'blank between them), from `from` to `to` (at most ' +
+          manuscripts.LIMITS.lines +
+          ' at once), with the total, where it is (its manuscript, act and number), its words ' +
+          'and its notes. Edit what you read with edit_chapter.',
+        inputSchema: {
+          projectId,
+          manuscript: MANUSCRIPT,
+          chapter: CHAPTER,
+          from: LINE.optional().describe('The first line (1).'),
+          to: LINE.optional().describe('The last line.'),
+        },
+        annotations: readOnly,
+        handler: run(async (ctx, args) => {
+          const done = await store.readChapter(
+            ctx.uid,
+            args.projectId,
+            args.manuscript,
+            args.chapter,
+            { from: args.from, to: args.to }
+          );
+          return { ...done, chapter: withChapterPage(args.projectId, done.chapter) };
+        }),
+      },
+      {
+        name: 'write_chapter',
+        title: 'Write a chapter’s whole text',
+        description:
+          'Replace a chapter’s whole text (Markdown). For a change to part of it, use ' +
+          'edit_chapter. Its words, @-links and images are counted again. A version is kept ' +
+          'first.',
+        inputSchema: {
+          projectId,
+          manuscript: MANUSCRIPT,
+          chapter: CHAPTER,
+          text: z.string().max(manuscripts.LIMITS.text),
+        },
+        annotations: { ...writes, idempotentHint: true },
+        handler: run(async (ctx, args) =>
+          chapterResult(
+            args.projectId,
+            await store.writeChapter(
+              ctx.uid,
+              args.projectId,
+              args.manuscript,
+              args.chapter,
+              args.text
+            )
+          )
+        ),
+      },
+      {
+        name: 'edit_chapter',
+        title: 'Edit part of a chapter',
+        description:
+          'Change part of a chapter’s text, one of three ways. Lines: `from`, `to` and ' +
+          '`expected` (the text of those lines now, as read_chapter gave them, joined by line ' +
+          'breaks) and `text`, what goes there (empty to delete them). After: `after` (a line ' +
+          'number, 0 for the start) and `text`, to insert. Passage: `find` (an exact passage, ' +
+          'found once) and `replace`. If the chapter is not as the edit expects (lines changed, ' +
+          'the passage not there or there twice) nothing is changed: read it again. Gives the ' +
+          'lines changed with one either side. A version is kept first.',
+        inputSchema: {
+          projectId,
+          manuscript: MANUSCRIPT,
+          chapter: CHAPTER,
+          from: LINE.optional(),
+          to: LINE.optional(),
+          expected: z.string().max(manuscripts.LIMITS.text).optional(),
+          after: z.number().int().min(0).optional(),
+          text: z.string().max(manuscripts.LIMITS.text).optional(),
+          find: z.string().min(1).max(manuscripts.LIMITS.text).optional(),
+          replace: z.string().max(manuscripts.LIMITS.text).optional(),
+        },
+        annotations: { ...writes, idempotentHint: false },
+        handler: run(async (ctx, { projectId: pid, manuscript, chapter, ...edit }) =>
+          chapterResult(pid, await store.editChapter(ctx.uid, pid, manuscript, chapter, edit))
+        ),
+      },
+
       // ── Relationships ──
       {
         name: 'list_relationships',
@@ -1172,8 +1458,8 @@ function museApp({ store, studio, exporter }) {
         title: 'A project’s outline',
         description:
           'A project at a glance: its title and summary’s first line, and its elements by ' +
-          'type, each with its aliases and the first line of its bio. Read one in full with ' +
-          'get_element.',
+          'type, each with its aliases and the first line of its bio, and its manuscripts ' +
+          '(chapters and words). Read one in full with get_element.',
         inputSchema: { projectId, type: TYPE.optional().describe('Only this type.') },
         annotations: readOnly,
         handler: run(async (ctx, args) => store.outline(ctx.uid, args.projectId, args)),
@@ -1183,8 +1469,9 @@ function museApp({ store, studio, exporter }) {
         title: 'Search a project’s text',
         description:
           'Search the names, aliases, bios, appearances and text fields of a project’s ' +
-          'elements, and its classes’ names and descriptions (type "class", unless types is ' +
-          'given). Every word must be found in an element; "words in quotes" are a phrase; ' +
+          'elements, its classes’ names and descriptions (type "class") and its chapters’ ' +
+          'titles, text and notes (type "chapter"; these two unless types is given). Every ' +
+          'word must be found in one thing; "words in quotes" are a phrase; ' +
           'case and accents don’t matter. Each result says where it was found, with a snippet ' +
           '(marks are the matches, by character).',
         inputSchema: {
@@ -1216,8 +1503,9 @@ function museApp({ store, studio, exporter }) {
         name: 'save_version',
         title: 'Keep a version',
         description:
-          'Keep a named version of an element, a class (classId), a schematic (schematicId) ' +
-          'or, with none of them, the project, as it is ' +
+          'Keep a named version of an element, a class (classId), a schematic (schematicId), ' +
+          'a manuscript (manuscriptId) or one of its chapters (and chapter) or, with none of ' +
+          'them, the project, as it is ' +
           'now. Changes made here keep one by themselves; this is for a point worth naming ' +
           '("before the rewrite"). The last 50 of each are kept.',
         inputSchema: {
@@ -1225,20 +1513,15 @@ function museApp({ store, studio, exporter }) {
           elementId: elementId.optional(),
           classId: CLASS.optional().describe('A class instead of an element.'),
           schematicId: schematicId.optional().describe('A schematic instead of an element.'),
+          manuscriptId: MANUSCRIPT.optional().describe(
+            'A manuscript (its id or title) instead of an element; with `chapter`, its chapter.'
+          ),
+          chapter: CHAPTER.optional(),
           name: z.string().max(100).optional().describe('What to call it.'),
         },
         annotations: { ...writes, idempotentHint: false },
         handler: run(async (ctx, args) => ({
-          version: await store.saveVersion(
-            ctx.uid,
-            args.projectId,
-            args.schematicId
-              ? { schematicId: args.schematicId, element: args.elementId }
-              : args.classId
-                ? { classId: args.classId }
-                : args.elementId,
-            args.name
-          ),
+          version: await store.saveVersion(ctx.uid, args.projectId, versionRef(args), args.name),
         })),
       },
 
@@ -1246,8 +1529,9 @@ function museApp({ store, studio, exporter }) {
         name: 'list_versions',
         title: 'List versions',
         description:
-          'The versions kept of an element, a class (classId), a schematic (schematicId) or, ' +
-          'with none of them, the project, newest first: each one’s id, name, who kept it ' +
+          'The versions kept of an element, a class (classId), a schematic (schematicId), a ' +
+          'manuscript (manuscriptId) or one of its chapters (and chapter) or, with none of ' +
+          'them, the project, newest first: each one’s id, name, who kept it ' +
           '(the page, or Claude before a change over the connector) and when. The last 50 of ' +
           'each are kept. Open one with get_version; bring one back with revert.',
         inputSchema: {
@@ -1255,6 +1539,10 @@ function museApp({ store, studio, exporter }) {
           elementId: elementId.optional(),
           classId: CLASS.optional().describe('A class instead of an element.'),
           schematicId: schematicId.optional().describe('A schematic instead of an element.'),
+          manuscriptId: MANUSCRIPT.optional().describe(
+            'A manuscript (its id or title) instead of an element; with `chapter`, its chapter.'
+          ),
+          chapter: CHAPTER.optional(),
         },
         annotations: readOnly,
         handler: run(async (ctx, args) =>
@@ -1267,6 +1555,7 @@ function museApp({ store, studio, exporter }) {
         description:
           'One version, compared with now: only the parts that changed since it was kept. ' +
           'A text (a bio, a description, a summary, a schematic’s points) comes as `words`, ' +
+          'a chapter’s text by paragraph, then by words in the paragraphs that changed; ' +
           'runs of same, del (in the version, not now) and add (now, not in the version), ' +
           'long unchanged runs shortened; any other part as then and now. full: true adds the ' +
           'whole copy as it was kept (`snapshot`).',
@@ -1284,11 +1573,14 @@ function museApp({ store, studio, exporter }) {
         name: 'revert',
         title: 'Revert to a version',
         description:
-          'Bring an element, a class, a schematic or the project back to one of its versions ' +
+          'Bring an element, a class, a schematic, a manuscript, a chapter or the project back ' +
+          'to one of its versions ' +
           '(from list_versions): the whole document as it was kept. What it is now is kept as a ' +
           'version first, so a revert can itself be reverted. Relationships and schematics are ' +
           'their own things and stay as they are, and an element stays retired or live as it is ' +
-          'now. What was deleted since (a class, a lane, an epoch, a photo, a linked element) is ' +
+          'now (a chapter, retired or live, and in its place; a manuscript keeps its chapters, ' +
+          'and an act holding chapters now stays). What was deleted since (a class, a lane, an ' +
+          'epoch, a photo, a linked element) is ' +
           'left out, and `left` says what.',
         inputSchema: {
           projectId,

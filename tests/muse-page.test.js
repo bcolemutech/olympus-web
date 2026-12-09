@@ -925,7 +925,7 @@ describe('links, relationships and search (M-103)', () => {
       'Location · in bio'
     );
     await expect(row.locator('mark').innerText()).resolves.toBe('bells');
-    await expect(page.locator('#muse-s-status').innerText()).resolves.toBe('One element.');
+    await expect(page.locator('#muse-s-status').innerText()).resolves.toBe('One found.');
     await expect(page.locator('#muse-s-trail').innerText()).resolves.toMatch(/The Court/);
 
     // Searching again from its own box; nothing found says so.

@@ -1,6 +1,6 @@
 # The Muse — Design Document v0.1
 
-**Status:** Decided 2026-11-20. Epics M-100 (#888), M-200 (#895), M-300 (#896), M-400 (#897) and M-500 (#898) filed. **M-100 shipped 2026-11-23** (M-101 to M-107, #889–#894 and #906). **M-200 shipped 2026-11-25** (M-201 to M-203, #914–#916). **M-300's details decided 2026-11-25** (§3, "M-300 details"), its sub-issues M-301 to M-304 filed as #922–#925 (§7); M-301 built 2026-11-26, M-302 built 2026-11-28, M-303 built 2026-11-30, M-304 checked by hand 2026-12-03, and **M-300 shipped 2026-12-03**. **M-600, a quieter Muse,** added and decided 2026-12-04 (§3, "M-600 details"), filed as #971 with M-601 to M-604 (#972–#975); M-601 built 2026-12-04, M-602 and M-603 built 2026-12-04, M-604 checked by hand, and **M-600 shipped 2026-12-05**. **M-400's details decided 2026-12-07** (§3, "M-400 details"), its sub-issues M-401 to M-404 filed as #992–#995 (§7); M-401, M-402 and M-403 built 2026-12-07; M-404 checked by hand, with two fixes to the export (#1002), and **M-400 shipped 2026-12-08**. **M-500's details decided 2026-12-08** (§3, "M-500 details"), its sub-issues M-501 to M-505 filed as #1004–#1008 (§7).
+**Status:** Decided 2026-11-20. Epics M-100 (#888), M-200 (#895), M-300 (#896), M-400 (#897) and M-500 (#898) filed. **M-100 shipped 2026-11-23** (M-101 to M-107, #889–#894 and #906). **M-200 shipped 2026-11-25** (M-201 to M-203, #914–#916). **M-300's details decided 2026-11-25** (§3, "M-300 details"), its sub-issues M-301 to M-304 filed as #922–#925 (§7); M-301 built 2026-11-26, M-302 built 2026-11-28, M-303 built 2026-11-30, M-304 checked by hand 2026-12-03, and **M-300 shipped 2026-12-03**. **M-600, a quieter Muse,** added and decided 2026-12-04 (§3, "M-600 details"), filed as #971 with M-601 to M-604 (#972–#975); M-601 built 2026-12-04, M-602 and M-603 built 2026-12-04, M-604 checked by hand, and **M-600 shipped 2026-12-05**. **M-400's details decided 2026-12-07** (§3, "M-400 details"), its sub-issues M-401 to M-404 filed as #992–#995 (§7); M-401, M-402 and M-403 built 2026-12-07; M-404 checked by hand, with two fixes to the export (#1002), and **M-400 shipped 2026-12-08**. **M-500's details decided 2026-12-08** (§3, "M-500 details"), its sub-issues M-501 to M-505 filed as #1004–#1008 (§7); M-501 built 2026-12-09.
 **Project:** Olympus (`olympus-dfa00`)
 **Phase:** The Muse, its own app and phase (milestone #27), prefix **M-**, label `muse`. From idea #873.
 **Depends on:** the Image Studio (L-700, [`the-image-studio.md`](./the-image-studio.md)), the MCP host (MCP Initiative 1, [`initiative-1-mcp-foundation.md`](./initiative-1-mcp-foundation.md)).
@@ -276,8 +276,8 @@ All under `muse_projects/{projectId}`. Owner only: rules check `resource.data.ow
 - **`versions/{id}`:** `of` (the path of the thing), `snapshot`, `name`, `by` (`page` or `mcp`), `at`.
   - The last 50 per thing are kept (VR2); the oldest is deleted when a 51st is saved.
   - Versions cover elements, classes, events, chapters, manuscripts and the project itself.
-- **`manuscripts/{id}`** (M-501): `title`, `peek` (the sneak peek, Markdown), `order`, `acts` (an ordered list of `{ id, title }`), `contents` (a map keyed by chapter id of `{ act, place, title, status, words }`), `words`, `createdAt`, `updatedAt`.
-- **`chapters/{id}`** (M-501): `manuscript`, `act` (an act's id or null), `title`, `status` (idea, draft, revised or done), `text` (Markdown), `notes` (Markdown), `words`, `mentions`, `images` (the studio images in the text, M-502), `retired`, `createdAt`, `updatedAt`.
+- **`manuscripts/{id}`** (M-501): `title`, `peek` (the sneak peek, Markdown), `order`, `acts` (an ordered list of `{ id, title }`), `contents` (a map keyed by chapter id of `{ act, place, title, status, words }`), `createdAt`, `updatedAt`. Its words are its lines' sum, worked out when read (decided while building M-501).
+- **`chapters/{id}`** (M-501): `manuscript`, `title`, `status` (idea, draft, revised or done), `text` (Markdown), `notes` (Markdown), `words`, `mentions`, `images` (the studio images in the text, M-502), `retired`, `createdAt`, `updatedAt`. Its act and place are its line's in the contents only.
 - **`bookmarks/{id}`** (M-503): `manuscript`, `chapter`, `line`, `name`, `text` (the line's first words).
 - **`days/{yyyy-mm-dd}`** (M-503): `start` (the manuscripts' words at the day's first write) and `words` (the latest), in the project's `timeZone`.
 
@@ -574,3 +574,15 @@ M-401, M-402 and M-403 can be built side by side.
 | M-505 | Testing the epic by hand                   | #1008 | M-501–M-504 | Sonnet |
 
 M-503 and M-504 can be built side by side once M-502 is in.
+
+**Decided while building M-501 (2026-12-09):**
+
+- **A manuscript stores no word total.** Its words are the sum of its contents' lines, worked out when read, so two chapters saved at once (last save wins, MN4) can't leave a total wrong.
+- **A chapter's act and place live only in its manuscript's `contents`,** not on the chapter, so a move is one write of the lines that change; each line is written by a merge of its own key, never the whole map.
+- **The rules check a line from the chapter's side:** after the batch, a live chapter's line has its title, status and words, and a retired one has none. They can't walk a map, so a write to a manuscript alone isn't checked line by line; the page and the connector always write both.
+- **A manuscript is deleted only with no chapters,** live or retired. **A retired chapter can be deleted for good,** with its versions, from the manuscript's page; one brought back goes to the end (the last act).
+- **Acts' ids are `a` and a few letters;** an act is renamed and reordered by setting the whole list, kept by id, and one holding chapters is never deleted.
+- **↑ and ↓ cross acts:** at the end of an act a chapter goes over to the next (or back to the previous); "Move to…" puts it at the end of the act picked.
+- **A chapter compares by paragraph, then by words** in the paragraphs that changed (`revert.js` `longDiff`), so a 10,000-word chapter compares at once. **A manuscript's revert** brings back its title, sneak peek and acts; an act holding chapters now is kept, after them, and said in `left`.
+- **The reading width is set in pixels** from the size and a measure in characters, kept per device (`muse.reading`), so the chapter's heading, text, steps and notes line up at any size.
+- **"Mentioned in" lists chapters after the elements and classes,** as "Chapter 2 of …", each opening at the first paragraph whose text (as written, not as auto-linked) links the thing.
