@@ -3,6 +3,7 @@
 const { Timestamp } = require('firebase-admin/firestore');
 const { HttpsError } = require('firebase-functions/v2/https');
 const races = require('./race');
+const breaks = require('./breaks');
 const { addAudit, plain } = require('./audit');
 const { canManage, actorOf } = require('./access');
 const { pairingId } = require('./players');
@@ -16,7 +17,7 @@ const { pairingId } = require('./players');
  * which refits whenever a match is made final, edited or voided.
  *
  *   const matches = createMatchService({ db });
- *   matches.start(caller, { leagueId, playerIds: [a, b], gameType })
+ *   matches.start(caller, { leagueId, playerIds: [a, b], gameType, firstBreak? })
  *   matches.record(caller, { matchId, score: { [a]: n, [b]: m } })
  *   matches.edit(caller, { matchId, score })
  *   matches.void(caller, { matchId, reason? })
@@ -37,6 +38,13 @@ const { pairingId } = require('./players');
  * loser is under theirs; the pairing counts it (`played`, `lastMatchId`,
  * `lastPlayedAt`). Voiding makes it `void`: a final match's pairing gives the
  * count back and points at its last other final match.
+ *
+ * **Who breaks** (§6.1; MA1–MA3, P-301 / #1014): the lag or the coin settled
+ * it at the table and nothing about either is kept. The setup names who
+ * breaks the first rack (`firstBreak`, one of the two, or none from a caller
+ * that doesn't know, as the connector's `record_match` can't), and the match
+ * keeps the league's break format as it was (`breakFormat`), as the race is
+ * kept. Who breaks each rack after that is worked out by breaks.js.
  */
 
 const PLAYERS = 'palaestra_players';
@@ -58,6 +66,13 @@ function cleanId(value, what) {
 
 function cleanGameType(value) {
   if (!GAME_TYPES.includes(value)) throw bad('The game is 8, 9 or 10-ball.');
+  return value;
+}
+
+// Who breaks first: one of the match's two players, or nobody named.
+function cleanFirstBreak(value, ids) {
+  if (value === undefined || value === null) return null;
+  if (!ids.includes(value)) throw bad('Who breaks first is one of the two players.');
   return value;
 }
 
@@ -154,6 +169,7 @@ function createMatchService({ db, now = () => Timestamp.now() }) {
     const [a, b] = data.playerIds.map((id) => cleanId(id, 'A player ID'));
     if (a === b) throw bad('A match is between two different players.');
     const gameType = cleanGameType(data.gameType);
+    const firstBreak = cleanFirstBreak(data.firstBreak, [a, b]);
 
     return db.runTransaction(async (tx) => {
       const leagueRef = leaguesRef.doc(leagueId);
@@ -212,7 +228,8 @@ function createMatchService({ db, now = () => Timestamp.now() }) {
         playerIds: [a, b],
         status: 'live',
         gameType,
-        lag: null,
+        firstBreak,
+        breakFormat: breaks.formatOf(league.settings && league.settings.breakFormat),
         race,
         score: { [a]: 0, [b]: 0 },
         winnerId: null,
@@ -228,15 +245,17 @@ function createMatchService({ db, now = () => Timestamp.now() }) {
         action: 'match.start',
         leagueId,
         target: { type: 'match', id: ref.id },
-        after: { playerIds: [a, b], gameType, race },
+        after: { playerIds: [a, b], gameType, firstBreak, breakFormat: match.breakFormat, race },
       });
       const names = [nameOf(players[0], a), nameOf(players[1], b)];
       const [strong, weak] = result.weaker === 0 ? [1, 0] : [0, 1];
+      const breaker = firstBreak ? names[firstBreak === a ? 0 : 1] : null;
       return {
         success: true,
         message:
           `Started ${names[0]} v ${names[1]}, ${gameType}-ball: ` +
-          `${names[strong]} ${result.targets[strong]} : ${result.targets[weak]} ${names[weak]}.`,
+          `${names[strong]} ${result.targets[strong]} : ${result.targets[weak]} ${names[weak]}.` +
+          (breaker ? ` ${breaker} breaks.` : ''),
         data: { match: { id: ref.id, ...plain(match) }, warning: result.warning },
       };
     });

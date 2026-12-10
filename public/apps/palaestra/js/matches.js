@@ -254,6 +254,36 @@
     preview.id = 'pal-setup-race';
     form.appendChild(preview);
 
+    // A coin to flip at the table, in place of a lag (MA1): nothing is sent or
+    // kept. Heads or tails is said in words as well as drawn.
+    var coin = el('div', 'pal-card pal-coin-card');
+    var coinFace = el('span', 'pal-coin', '?');
+    coinFace.setAttribute('aria-hidden', 'true');
+    var coinSays = el('p', 'pal-coin-says', 'Lag at the table, or flip a coin. Nothing is kept.');
+    coinSays.id = 'pal-setup-coin';
+    coinSays.setAttribute('role', 'status');
+    var flip = button('Flip a coin');
+    flip.id = 'pal-setup-flip';
+    flip.addEventListener('click', function () {
+      var heads = (window.crypto.getRandomValues(new Uint32Array(1))[0] & 1) === 1;
+      coinFace.classList.remove('pal-coin-spin');
+      void coinFace.offsetWidth; // so a second flip spins again
+      coinFace.classList.add('pal-coin-spin');
+      coinFace.textContent = heads ? 'H' : 'T';
+      coinSays.textContent = heads ? 'Heads' : 'Tails';
+    });
+    coin.appendChild(coinFace);
+    coin.appendChild(coinSays);
+    coin.appendChild(flip);
+    form.appendChild(coin);
+
+    // Who breaks the first rack, picked once both players are (MA2); who
+    // breaks each rack after follows the league's break format.
+    var breakBox = el('fieldset', 'pal-checks pal-breaks');
+    breakBox.id = 'pal-setup-breaks';
+    form.appendChild(breakBox);
+    var breaker = '';
+
     var games = el('fieldset', 'pal-checks pal-games');
     games.appendChild(el('legend', 'pal-label', 'Game'));
     GAMES.forEach(function (n) {
@@ -300,13 +330,45 @@
       opponentWrap.appendChild(Palaestra.field('pal-setup-opponent', 'Opponent', opponent));
     }
 
+    function ready() {
+      startButton.disabled = !(current() && opponent.value && breaker);
+    }
+
+    function drawBreakers() {
+      var ids = [current(), opponent.value];
+      breakBox.textContent = '';
+      breakBox.appendChild(el('legend', 'pal-label', 'Breaks first'));
+      if (!(ids[0] && ids[1])) {
+        breaker = '';
+        breakBox.appendChild(el('p', 'pal-hint', 'Choose both players, then who breaks.'));
+        return;
+      }
+      if (ids.indexOf(breaker) < 0) breaker = '';
+      ids.forEach(function (id) {
+        var wrap = el('label', 'pal-check');
+        var radio = el('input');
+        radio.type = 'radio';
+        radio.name = 'pal-setup-break';
+        radio.value = id;
+        radio.checked = id === breaker;
+        radio.addEventListener('change', function () {
+          breaker = id;
+          ready();
+        });
+        wrap.appendChild(radio);
+        wrap.appendChild(el('span', '', nameOf(id)));
+        breakBox.appendChild(wrap);
+      });
+    }
+
     // The race they would play, from their ratings now (race.js, as the
     // server will lock it when they start).
     function drawRace() {
       preview.textContent = '';
       var a = current();
       var b = opponent.value;
-      startButton.disabled = !(a && b);
+      drawBreakers();
+      ready();
       if (!(a && b)) {
         preview.appendChild(
           el('p', 'pal-hint', 'Choose both players to see the race: the games each must win.')
@@ -393,17 +455,27 @@
       var a = current();
       var b = opponent.value;
       if (!(a && b)) return;
+      if (!breaker) {
+        Palaestra.say(error, 'Pick who breaks first.');
+        return;
+      }
       var game = Number(form.querySelector('input[name="pal-setup-game"]:checked').value);
       Palaestra.say(error, '');
       startButton.disabled = cancel.disabled = true;
-      call('palaestraStartMatch', { leagueId: league.id, playerIds: [a, b], gameType: game }).then(
+      call('palaestraStartMatch', {
+        leagueId: league.id,
+        playerIds: [a, b],
+        gameType: game,
+        firstBreak: breaker,
+      }).then(
         function (result) {
           var reply = result.data || {};
           notice = reply.message || 'Started.';
           go(reply.data && reply.data.match ? reply.data.match.id : '');
         },
         function (err) {
-          startButton.disabled = cancel.disabled = false;
+          ready();
+          cancel.disabled = false;
           Palaestra.say(error, err.message || 'That didn’t work.');
         }
       );
@@ -614,6 +686,18 @@
           ', locked when the match started.'
       )
     );
+    if (match.firstBreak) {
+      var breakLine = el(
+        'p',
+        'pal-hint pal-match-breaks',
+        nameOf(match.firstBreak) +
+          ' broke first' +
+          (match.breakFormat === 'winner'
+            ? '; after that, the winner of each rack breaks.'
+            : '; after that, they take turns.')
+      );
+      card.appendChild(breakLine);
+    }
 
     var status = el('p', 'pal-status hidden');
     status.id = 'pal-match-status';

@@ -177,6 +177,10 @@ function matchView(id, m, names) {
     score: scoreLine(m, names),
     winner: m.winnerId ? { id: m.winnerId, name: names[m.winnerId] || m.winnerId } : null,
     oddsWeaker: m.race ? m.race.oddsWeaker : null,
+    firstBreak: m.firstBreak
+      ? { id: m.firstBreak, name: names[m.firstBreak] || m.firstBreak }
+      : null,
+    breakFormat: m.breakFormat || null,
     startedAt: m.startedAt || null,
     finalAt: m.finalAt || null,
     voidReason: m.voidReason || null,
@@ -466,7 +470,8 @@ function palaestraApp({ db, services }) {
 
   const getMatch = {
     name: 'get_match',
-    description: 'A match: its players, locked race and odds, score, winner, state and times.',
+    description:
+      'A match: its players, locked race and odds, who broke first and the break format, score, winner, state and times.',
     inputSchema: { match: MATCH },
     annotations: readOnly,
     handler: async (ctx, args) => {
@@ -720,6 +725,9 @@ function palaestraApp({ db, services }) {
       gamesA: z.number().int().min(0).max(50).describe('Games playerA won.'),
       gamesB: z.number().int().min(0).max(50).describe('Games playerB won.'),
       gameType: GAME,
+      firstBreak: PLAYER.optional().describe(
+        'Who broke the first rack, one of the two players, if known.'
+      ),
     },
     annotations: writes,
     handler: async (ctx, args) => {
@@ -728,6 +736,13 @@ function palaestraApp({ db, services }) {
       const a = await resolve(args.playerA);
       const b = await resolve(args.playerB);
       if (a.id === b.id) throw new ToolError('A match is between two different players.');
+      let firstBreak;
+      if (args.firstBreak) {
+        firstBreak = (await resolve(args.firstBreak)).id;
+        if (firstBreak !== a.id && firstBreak !== b.id) {
+          throw new ToolError('The first break is one of the match’s two players.');
+        }
+      }
       const score = { [a.id]: args.gamesA, [b.id]: args.gamesB };
       const names = { [a.id]: a.data.name, [b.id]: b.data.name };
 
@@ -746,7 +761,12 @@ function palaestraApp({ db, services }) {
       const caller = callerOf(ctx);
       const { matches } = services();
       const started = await run(() =>
-        matches.start(caller, { leagueId, playerIds: [a.id, b.id], gameType: args.gameType })
+        matches.start(caller, {
+          leagueId,
+          playerIds: [a.id, b.id],
+          gameType: args.gameType,
+          firstBreak,
+        })
       );
       const matchId = started.data.match.id;
       try {

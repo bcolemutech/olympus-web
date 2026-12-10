@@ -140,7 +140,8 @@ describe('palaestraStartMatch', () => {
       playerIds: ['ann', 'bob'],
       status: 'live',
       gameType: 8,
-      lag: null,
+      firstBreak: null,
+      breakFormat: 'alternate',
       race: races.forMatch('ann', 'bob', plan),
       score: { ann: 0, bob: 0 },
       winnerId: null,
@@ -159,6 +160,57 @@ describe('palaestraStartMatch', () => {
       target: { type: 'match', id },
       after: { playerIds: ['ann', 'bob'], gameType: 8 },
     });
+  });
+
+  test('keeps who breaks first and the league’s break format, nothing about a lag or a flip (P-301)', async () => {
+    await db
+      .collection('palaestra_leagues')
+      .doc('tue')
+      .update({ 'settings.breakFormat': 'winner' });
+    const result = await start(
+      { leagueId: 'tue', playerIds: ['ann', 'bob'], gameType: 9, firstBreak: 'bob' },
+      ANN
+    );
+    expect(result.message).toBe(
+      'Started Ann Lee v Bob Marsh, 9-ball: Bob Marsh 5 : 3 Ann Lee. Bob Marsh breaks.'
+    );
+    const id = result.data.match.id;
+    const match = await get('palaestra_matches', id);
+    expect(match).toMatchObject({ firstBreak: 'bob', breakFormat: 'winner' });
+    expect(match).not.toHaveProperty('lag');
+    expect(result.data.match).toMatchObject({ firstBreak: 'bob', breakFormat: 'winner' });
+    const [entry] = await audits();
+    expect(entry.after).toMatchObject({ firstBreak: 'bob', breakFormat: 'winner' });
+
+    // The league changes its format afterwards; the match keeps the one it began with.
+    await db
+      .collection('palaestra_leagues')
+      .doc('tue')
+      .update({ 'settings.breakFormat': 'alternate' });
+    expect((await get('palaestra_matches', id)).breakFormat).toBe('winner');
+  });
+
+  test('a league whose settings have no break format locks the default', async () => {
+    await db.collection('palaestra_leagues').doc('tue').update({ settings: {} });
+    const id = (await startAnnBob()).data.match.id;
+    expect((await get('palaestra_matches', id)).breakFormat).toBe('alternate');
+  });
+
+  test('who breaks first is one of the two players, or not named', async () => {
+    for (const firstBreak of ['cy', 'nobody', 7, '']) {
+      await refused(
+        start({ leagueId: 'tue', playerIds: ['ann', 'bob'], gameType: 8, firstBreak }, ANN),
+        'invalid-argument',
+        'Who breaks first is one of the two players.'
+      );
+    }
+    const none = await start(
+      { leagueId: 'tue', playerIds: ['ann', 'bob'], gameType: 8, firstBreak: null },
+      ANN
+    );
+    expect(none.message).not.toMatch(/breaks\.$/);
+    expect((await get('palaestra_matches', none.data.match.id)).firstBreak).toBeNull();
+    expect(await pair('ann_bob')).toMatchObject({ liveMatchId: none.data.match.id });
   });
 
   test('keeps the race locked after the ratings change, and after a recompute', async () => {
@@ -224,7 +276,10 @@ describe('palaestraStartMatch', () => {
       start({ leagueId: 'tue', playerIds: ['ann', 'ann'], gameType: 8 }, APP_ADMIN),
       'invalid-argument'
     );
-    await refused(start({ leagueId: 'tue', playerIds: ['ann'], gameType: 8 }, APP_ADMIN), 'invalid-argument');
+    await refused(
+      start({ leagueId: 'tue', playerIds: ['ann'], gameType: 8 }, APP_ADMIN),
+      'invalid-argument'
+    );
     for (const gameType of [7, '8', null]) {
       await refused(
         start({ leagueId: 'tue', playerIds: ['ann', 'bob'], gameType }, APP_ADMIN),
@@ -307,7 +362,10 @@ describe('palaestraRecordResult', () => {
     );
     const second = (await startAnnBob()).data.match.id;
     await voidMatch({ matchId: second }, APP_ADMIN);
-    await refused(record({ matchId: second, score: { ann: 3, bob: 0 } }, ANN), 'failed-precondition');
+    await refused(
+      record({ matchId: second, score: { ann: 3, bob: 0 } }, ANN),
+      'failed-precondition'
+    );
     await refused(record({ matchId: 'nope', score: { ann: 3, bob: 0 } }, ANN), 'not-found');
     expect(await pair('ann_bob')).toMatchObject({ played: 1 });
   });
@@ -370,9 +428,15 @@ describe('palaestraEditMatch', () => {
       await refused(edit({ matchId: id, score: { ann: 0, bob: 5 } }, who), 'permission-denied');
     }
     const live = (await startAnnBob()).data.match.id;
-    await refused(edit({ matchId: live, score: { ann: 3, bob: 0 } }, APP_ADMIN), 'failed-precondition');
+    await refused(
+      edit({ matchId: live, score: { ann: 3, bob: 0 } }, APP_ADMIN),
+      'failed-precondition'
+    );
     await voidMatch({ matchId: id }, APP_ADMIN);
-    await refused(edit({ matchId: id, score: { ann: 0, bob: 5 } }, APP_ADMIN), 'failed-precondition');
+    await refused(
+      edit({ matchId: id, score: { ann: 0, bob: 5 } }, APP_ADMIN),
+      'failed-precondition'
+    );
     expect((await audits()).filter((e) => e.action === 'match.edit')).toEqual([]);
   });
 
@@ -452,7 +516,11 @@ describe('palaestraVoidMatch', () => {
     const id = (await startAnnBob()).data.match.id;
     await voidMatch({ matchId: id }, APP_ADMIN);
     expect(await get('palaestra_matches', id)).toMatchObject({ status: 'void', voidReason: null });
-    expect(await pair('ann_bob')).toMatchObject({ played: 0, liveMatchId: null, lastMatchId: null });
+    expect(await pair('ann_bob')).toMatchObject({
+      played: 0,
+      liveMatchId: null,
+      lastMatchId: null,
+    });
     // A live match never counted, so nothing is refitted.
     expect(await trigger(id, { status: 'live' })).toBeNull();
     await startAnnBob();
@@ -491,7 +559,10 @@ describe('palaestraVoidMatch', () => {
         'Only an admin of the league, or an app admin, may void a recorded match.'
       );
     }
-    await refused(voidMatch({ matchId: id, reason: 'x'.repeat(201) }, APP_ADMIN), 'invalid-argument');
+    await refused(
+      voidMatch({ matchId: id, reason: 'x'.repeat(201) }, APP_ADMIN),
+      'invalid-argument'
+    );
     await voidMatch({ matchId: id }, APP_ADMIN);
     await refused(
       voidMatch({ matchId: id }, APP_ADMIN),
