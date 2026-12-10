@@ -31,6 +31,8 @@
   function clear() {
     mode(null);
     sheet().textContent = '';
+    var rule = document.getElementById('muse-book-page');
+    if (rule) rule.remove();
   }
 
   // Resolves when every picture in `node` has loaded or failed, or after WAIT.
@@ -286,6 +288,125 @@
     });
   }
 
+  // ── A manuscript as a book (BK1; M-504) ─────────
+  // A5 or 6 × 9 in. The page size and its number in the foot margin are an
+  // @page rule written for the size chosen (page numbers need a browser with
+  // margin boxes: Chrome); the title page has none.
+  var BOOK_SIZES = { a5: '148mm 210mm', '6x9': '6in 9in' };
+
+  function bookPage(size) {
+    var rule = document.getElementById('muse-book-page');
+    if (!rule) {
+      rule = document.createElement('style');
+      rule.id = 'muse-book-page';
+      document.head.appendChild(rule);
+    }
+    rule.textContent =
+      '@page { size: ' +
+      (BOOK_SIZES[size] || BOOK_SIZES.a5) +
+      '; margin: 18mm 16mm 22mm; ' +
+      '@bottom-center { content: counter(page); font: 10pt Georgia, serif; color: #333; } } ' +
+      '@page :first { @bottom-center { content: none; } }';
+  }
+
+  // Waits for the studio images in `node` to have their pictures (or to be
+  // found missing), then for the pictures to load.
+  function figuresReady(node) {
+    var started = Date.now();
+    return new Promise(function (resolve) {
+      (function check() {
+        var waiting = Array.prototype.some.call(node.querySelectorAll('[data-im]'), function (box) {
+          var img = box.querySelector('img');
+          return img && !img.getAttribute('src');
+        });
+        if (!waiting || Date.now() - started > WAIT) resolve();
+        else window.setTimeout(check, 50);
+      })();
+    }).then(function () {
+      return loaded(node);
+    });
+  }
+
+  // One chapter's text as blocks, a scene break a centred mark.
+  function bookText(text) {
+    var box = Muse.el('div', 'muse-bk-text');
+    Muse.chapterPage.blocksOf(text).forEach(function (b) {
+      if (/^\s*(\*\s*){3,}$/.test(b.text)) {
+        var mark = Muse.el('div', 'muse-bk-break', '⁂');
+        mark.setAttribute('role', 'separator');
+        box.appendChild(mark);
+      } else {
+        box.appendChild(Muse.markdown.into(Muse.el('div', 'muse-bk-block'), b.text));
+      }
+    });
+    return box;
+  }
+
+  // What the book would hold, in the page as #muse-print-sheet: a title page,
+  // the contents, then each act (a page of its own, when there are acts) and
+  // each live chapter on a new page. Notes and retired chapters aren't in it.
+  function buildBook(m, size) {
+    var box = sheet();
+    box.textContent = '';
+    box.dataset.kind = 'book';
+    box.dataset.size = BOOK_SIZES[size] ? size : 'a5';
+    bookPage(box.dataset.size);
+    return Muse.manuscriptStore.live(m.id).then(function (live) {
+      var out = Muse.manuscripts.outline(m);
+      var groups = out.groups
+        .map(function (g) {
+          return {
+            act: g.act && m.acts.length ? g.act : null,
+            chapters: g.chapters.filter(function (row) {
+              return live[row.id];
+            }),
+          };
+        })
+        .filter(function (g) {
+          return g.chapters.length;
+        });
+
+      var title = Muse.el('section', 'muse-bk-title');
+      title.appendChild(heading('h1', 'muse-bk-title-text', m.title));
+      title.appendChild(Muse.el('p', 'muse-bk-project', state.project.title));
+      box.appendChild(title);
+
+      var toc = Muse.el('section', 'muse-bk-toc');
+      toc.appendChild(heading('h2', 'muse-bk-toc-title', 'Contents'));
+      groups.forEach(function (g) {
+        if (g.act) toc.appendChild(Muse.el('p', 'muse-bk-toc-act', g.act.title));
+        var list = Muse.el('ol', 'muse-bk-toc-list');
+        g.chapters.forEach(function (row) {
+          var li = Muse.el('li', 'muse-bk-toc-entry', row.title);
+          li.value = row.number;
+          li.dataset.id = row.id;
+          list.appendChild(li);
+        });
+        toc.appendChild(list);
+      });
+      box.appendChild(toc);
+
+      groups.forEach(function (g) {
+        if (g.act) {
+          var act = Muse.el('section', 'muse-bk-act');
+          act.dataset.id = g.act.id;
+          act.appendChild(Muse.el('p', 'muse-bk-act-no', 'Act ' + g.act.number));
+          act.appendChild(heading('h2', 'muse-bk-act-title', g.act.title));
+          box.appendChild(act);
+        }
+        g.chapters.forEach(function (row) {
+          var art = Muse.el('article', 'muse-bk-chapter');
+          art.dataset.id = row.id;
+          art.appendChild(Muse.el('p', 'muse-bk-chapter-no', 'Chapter ' + row.number));
+          art.appendChild(heading('h3', 'muse-bk-chapter-title', row.title));
+          art.appendChild(bookText(live[row.id].text));
+          box.appendChild(art);
+        });
+      });
+      return box;
+    });
+  }
+
   // ── The timeline's list by date (EX4) ───────────
   function buildTimeline() {
     var p = state.project;
@@ -323,6 +444,15 @@
       });
     },
 
+    // A manuscript as a book, at A5 or 6 × 9 in (BK1).
+    book: function (m, size) {
+      return buildBook(m, size).then(function (box) {
+        return figuresReady(box).then(function () {
+          return go('sheet');
+        });
+      });
+    },
+
     // The timeline's list by date, of what its filters keep (EX4).
     timeline: function () {
       return go('sheet', buildTimeline());
@@ -331,6 +461,7 @@
     // What each would hold, without printing: for the page's checks.
     buildProject: buildProject,
     buildTimeline: buildTimeline,
+    buildBook: buildBook,
 
     // The Settings page's "Print the project": a box per group with its count
     // (ticked when the group has elements), the classes and the timeline's list.
@@ -370,6 +501,21 @@
       });
       Muse.$('muse-tl-print').addEventListener('click', function () {
         Muse.print.timeline();
+      });
+      Muse.$('muse-ms-print-btn').addEventListener('click', function () {
+        var m = Muse.manuscriptsPage.current();
+        if (!m) return;
+        Muse.say(Muse.$('muse-ms-print-error'), '');
+        var button = Muse.$('muse-ms-print-btn');
+        button.disabled = true;
+        Muse.print
+          .book(m, Muse.$('muse-ms-print-size').value)
+          .catch(function (err) {
+            Muse.say(Muse.$('muse-ms-print-error'), 'It couldn’t be printed: ' + err.message);
+          })
+          .then(function () {
+            button.disabled = false;
+          });
       });
       Muse.$('muse-p-print-btn').addEventListener('click', function () {
         var groups = [];

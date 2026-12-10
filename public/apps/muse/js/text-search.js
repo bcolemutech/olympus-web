@@ -2,7 +2,8 @@
   'use strict';
 
   // Searching all of a project's text (planning/the-muse.md §3 EL5; M-106 /
-  // #894): names, aliases, bios, appearances and text fields, on the server
+  // #894): names, aliases, bios, appearances and text fields, and chapters
+  // (M-501), on the server
   // by the museSearch callable, which runs the Muse connector's own search
   // (functions/muse/search.js). Reached from the header box's last row,
   // "Search all text", at #/p/<id>/s/<words>; each result shows where the
@@ -37,18 +38,25 @@
     list.textContent = '';
     found.results.forEach(function (result) {
       var a = Muse.el('a', 'muse-el-row muse-s-row');
-      // A class is found by its name and description too (M-201).
+      // A class is found by its name and description too (M-201), and a
+      // chapter by its title, text and notes (M-501).
       var isClass = result.type === 'class';
-      a.href = projectHash() + (isClass ? '/c/' : '/e/') + encodeURIComponent(result.id);
+      var isChapter = result.type === 'chapter' && result.manuscript;
+      a.href = isChapter
+        ? Muse.manuscriptStore.hash(result.manuscript.id, result.id)
+        : projectHash() + (isClass ? '/c/' : '/e/') + encodeURIComponent(result.id);
       a.dataset.id = result.id;
       a.appendChild(Muse.el('span', 'muse-el-row-name', result.name));
       var type = isClass
         ? 'Class'
-        : Muse.TYPE[result.type]
-          ? Muse.TYPE[result.type].one
-          : result.type;
+        : isChapter
+          ? 'Chapter of ' + result.manuscript.title
+          : Muse.TYPE[result.type]
+            ? Muse.TYPE[result.type].one
+            : result.type;
       var where = (result.where || [])
         .map(function (w) {
+          if (isChapter) return w === 'name' ? 'title' : w;
           return isClass && w === 'bio' ? 'description' : WHERE[w] || w;
         })
         .join(', ');
@@ -62,8 +70,8 @@
       : found.total > shown
         ? 'The first ' + shown + ' of ' + found.total + '.'
         : shown === 1
-          ? 'One element.'
-          : shown + ' elements.';
+          ? 'One found.'
+          : shown + ' found.';
   }
 
   function run(query) {

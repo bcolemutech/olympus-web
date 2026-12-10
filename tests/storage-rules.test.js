@@ -221,7 +221,9 @@ describe("the image studio's library (L-701)", () => {
         .put(bytes(30 * 1024 * 1024 + 1), { contentType: 'image/webp' })
     );
     // Their own folder only, and not the Cartographer's uploads.
-    await assertFails(writer().ref(uploadPath('studio.png', 'someone-else')).put(bytes(64), PNG_TYPE));
+    await assertFails(
+      writer().ref(uploadPath('studio.png', 'someone-else')).put(bytes(64), PNG_TYPE)
+    );
     await assertFails(writer().ref(uploadPath('map.json')).put(bytes(64), JSON_TYPE));
     await assertFails(writer().ref(uploadPath('map.png')).put(bytes(64), PNG_TYPE));
     await assertFails(writer().ref(uploadPath('town.png')).put(bytes(64), PNG_TYPE));
@@ -233,7 +235,9 @@ describe("the image studio's library (L-701)", () => {
     await assertFails(
       storageAs(BUILDER, ['symposium']).ref(uploadPath('studio.png')).put(bytes(64), PNG_TYPE)
     );
-    await assertFails(storageAs(BUILDER, []).ref(uploadPath('studio.png')).put(bytes(64), PNG_TYPE));
+    await assertFails(
+      storageAs(BUILDER, []).ref(uploadPath('studio.png')).put(bytes(64), PNG_TYPE)
+    );
   });
 
   test('a Muse writer reads the library’s files too (M-104)', async () => {
@@ -291,5 +295,38 @@ describe("players' own tokens (L-933)", () => {
     await assertFails(player().ref(tokenPath(PLAYER, 'save-0002')).put(bytes(64), WEBP));
     await assertFails(player().ref(tokenPath()).delete());
     await assertFails(storageAs('player-002', ['loom']).ref(tokenPath()).put(bytes(64), WEBP));
+  });
+});
+
+describe("the Muse's Markdown exports (M-403)", () => {
+  const WRITER = 'writer-001';
+  const zipPath = (uid = WRITER, id = 'abc123') => `muse_exports/${uid}/${id}.zip`;
+  const ZIP = { contentType: 'application/zip' };
+  const writer = () => storageAs(WRITER, ['muse']);
+
+  beforeEach(async () => {
+    await testEnv.withSecurityRulesDisabled(async (ctx) => {
+      await ctx.storage().ref(zipPath()).put(bytes(64), ZIP);
+    });
+  });
+
+  test('its owner reads their export', async () => {
+    await assertSucceeds(writer().ref(zipPath()).getMetadata());
+    await assertSucceeds(writer().ref(zipPath()).getDownloadURL());
+  });
+
+  test('nobody else can: another writer, an editor, or the signed-out', async () => {
+    await assertFails(storageAs('writer-002', ['muse']).ref(zipPath()).getMetadata());
+    await assertFails(builder().ref(zipPath()).getMetadata());
+    await assertFails(testEnv.unauthenticatedContext().storage().ref(zipPath()).getMetadata());
+    // Without the muse claim, not even its owner.
+    await assertFails(storageAs(WRITER, ['loom']).ref(zipPath()).getMetadata());
+  });
+
+  test('no client writes or deletes one, its owner included (museExport writes it)', async () => {
+    await assertFails(writer().ref(zipPath()).put(bytes(64), ZIP));
+    await assertFails(writer().ref(zipPath(WRITER, 'other')).put(bytes(64), ZIP));
+    await assertFails(writer().ref(zipPath()).delete());
+    await assertFails(storageAs('writer-002', ['muse']).ref(zipPath()).delete());
   });
 });

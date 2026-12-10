@@ -1,6 +1,6 @@
 # The Muse — Design Document v0.1
 
-**Status:** Decided 2026-11-20. Epics M-100 (#888), M-200 (#895), M-300 (#896), M-400 (#897) and M-500 (#898) filed. **M-100 shipped 2026-11-23** (M-101 to M-107, #889–#894 and #906). **M-200 shipped 2026-11-25** (M-201 to M-203, #914–#916). **M-300's details decided 2026-11-25** (§3, "M-300 details"), its sub-issues M-301 to M-304 filed as #922–#925 (§7); M-301 built 2026-11-26, M-302 built 2026-11-28, M-303 built 2026-11-30, M-304 checked by hand 2026-12-03, and **M-300 shipped 2026-12-03**. **M-600, a quieter Muse,** added and decided 2026-12-04 (§3, "M-600 details"), filed as #971 with M-601 to M-604 (#972–#975); M-601 built 2026-12-04, M-602 and M-603 built 2026-12-04, M-604 checked by hand, and **M-600 shipped 2026-12-05**. **M-400's details decided 2026-12-07** (§3, "M-400 details"), its sub-issues M-401 to M-404 filed as #992–#995 (§7); M-401 and M-402 built 2026-12-07; M-400 is next. M-500's sub-issues are filed when it is next.
+**Status:** Decided 2026-11-20. Epics M-100 (#888), M-200 (#895), M-300 (#896), M-400 (#897) and M-500 (#898) filed. **M-100 shipped 2026-11-23** (M-101 to M-107, #889–#894 and #906). **M-200 shipped 2026-11-25** (M-201 to M-203, #914–#916). **M-300's details decided 2026-11-25** (§3, "M-300 details"), its sub-issues M-301 to M-304 filed as #922–#925 (§7); M-301 built 2026-11-26, M-302 built 2026-11-28, M-303 built 2026-11-30, M-304 checked by hand 2026-12-03, and **M-300 shipped 2026-12-03**. **M-600, a quieter Muse,** added and decided 2026-12-04 (§3, "M-600 details"), filed as #971 with M-601 to M-604 (#972–#975); M-601 built 2026-12-04, M-602 and M-603 built 2026-12-04, M-604 checked by hand, and **M-600 shipped 2026-12-05**. **M-400's details decided 2026-12-07** (§3, "M-400 details"), its sub-issues M-401 to M-404 filed as #992–#995 (§7); M-401, M-402 and M-403 built 2026-12-07; M-404 checked by hand, with two fixes to the export (#1002), and **M-400 shipped 2026-12-08**. **M-500's details decided 2026-12-08** (§3, "M-500 details"), its sub-issues M-501 to M-505 filed as #1004–#1008 (§7); M-501 built 2026-12-09, M-502 built 2026-12-09, M-503 built 2026-12-09, M-504 built 2026-12-10.
 **Project:** Olympus (`olympus-dfa00`)
 **Phase:** The Muse, its own app and phase (milestone #27), prefix **M-**, label `muse`. From idea #873.
 **Depends on:** the Image Studio (L-700, [`the-image-studio.md`](./the-image-studio.md)), the MCP host (MCP Initiative 1, [`initiative-1-mcp-foundation.md`](./initiative-1-mcp-foundation.md)).
@@ -72,7 +72,7 @@ Answered 2026-11-20.
 - **MS1** — CodeMirror 6, loaded from a CDN as ES modules: Markdown styled as you type, fast on long chapters, with exact lines for bookmarks. A reading view shows the text rendered.
 - **MS2** — Text wraps at a comfortable reading width, about 70 characters and adjustable, however wide the window.
 - **MS3** — Where you left off is kept on each device. Named bookmarks are kept with the manuscript, so they follow you. Both are by chapter and line.
-- **MS4** — Word counts per chapter, act and manuscript, plus words written each day and an optional goal.
+- **MS4** — Word counts per chapter, act and manuscript, plus words written each day and an optional goal. _(The goal dropped 2026-12-08, ST2.)_
 - **MS5** — MCP can read chapters (by range of lines) and write them. Every MCP write first keeps a version, marked as made by a client.
 
 **Versions and export**
@@ -185,6 +185,42 @@ What was there: since M-105, a version is a whole copy of one document (the proj
 - **The export:** a page per element, class and schematic with YAML front matter (type, aliases, classes, fields, dates) and the readable page under it; the timeline as one page by date; each element's relationships on its page; every photo's screen copy (at most 2048 px) in an `images` folder. A link to a retired element still works; the retired are in their own folder. File names are the names, made safe, with a number added when two match.
 - **The connector gains** `list_versions`, `get_version` (with what changed) and `revert`, and `export` (the link).
 
+### M-500 details (answered 2026-12-08)
+
+What was there: no manuscript code; MS1–MS5 decided 2026-11-20. Every question was answered as recommended except MN3 (no synopsis), ED3 (last save wins), ST1 (Claude's words count), ST2 (no goal) and VR5 (versions by hand only), and the notes add images by URL (MN4).
+
+- **MN1** — **Several manuscripts to a project,** under one "Manuscripts" tile among the home's group tiles; its list shows each with its title, sneak peek and words.
+- **MN2** — **Manuscript › optional acts › chapters.** The chapter is the unit of text; a scene break is a `***` line in it. A chapter reads with previous and next, across acts.
+- **MN3** — **A chapter has a title, a status** (idea, draft, revised, done) **and notes:** Markdown for the writer, not part of the text, its count or the book. _(A synopsis was recommended; not wanted.)_
+- **MN4** _(the note on MN3)_ — **Images go in the text from the studio, by a lookup, or by a URL.**
+- **ED1** — **A chapter opens for reading** (QM13); Edit opens the editor in place at the line being read, and Done goes back to reading.
+- **ED2** — **Autosave:** about 2 seconds after typing stops, on Done and on leaving, with a quiet "Saved".
+- **ED3** — **Last save wins** when a chapter is changed elsewhere while it is being edited (another device, or Claude). _(Departed from the recommended check that warns and keeps both.)_
+- **ED4** — **@-links show as their names** in the editor, styled as links, their Markdown appearing only while the cursor is in them.
+- **ED5** — **An image by URL is imported into the studio** and put in the text as a studio image is, so it can't vanish and goes into the book and the export.
+- **ED6** — **A small toolbar** (bold, italic, heading, scene break, @-link, image, undo, redo), kept above an iPad's keyboard, and **⤢ full-screen writing.**
+- **ME1** — **Chapters count in "Mentioned in"** by their @-links: an element's page lists the chapters that link it, each opening at the line. Names not linked don't count, as elsewhere.
+- **ST1** — **Words today are net:** the manuscripts' total now less at the day's start, never below 0, **Claude's writes included.** _(Recommended: the writer's own only.)_
+- **ST2** — **No goal.** _(MS4's optional goal dropped; the note: "Forget the goal setting".)_
+- **VR5** — **Chapters are versioned as VR1 says:** by hand, and before each connector write; none automatically. _(Recommended: one at the first save of each day.)_
+- **BK1** — **A book layout:** A5 or 6 × 9 in, a serif face, a title page and contents, each chapter on a new page, page numbers where the browser has them (Chrome). No manuscript-submission format.
+- **MC3** — **Claude edits by lines and by exact text:** `read_chapter` by a range of numbered lines, `write_chapter` whole, and `edit_chapter` replacing a line range or an exact passage, each naming the text it expects, so an out-of-date edit is refused.
+- **PL13** — **Five stories** (§7), each with its connector tools, as M-300's were: M-501 manuscripts, acts and chapters (Opus); M-502 the editor (Opus); M-503 bookmarks and word counts (Sonnet); M-504 the book layout and the export (Sonnet); M-505 testing by hand. The exit criterion as before (§6).
+
+**M-500, decided in design (not asked):**
+
+- **A manuscript's contents are on its document,** a map keyed by chapter id (its act, place, title, status and words), so the manuscript's page is one read and the rules can find a chapter's line; a chapter's save writes its line in the same batch, and the rules check they agree, as an element and its index line.
+- **Words are counted by one shared plan,** `words.js` (the page's and `functions/muse/`'s, the same bytes): the text as it reads, Markdown marks, link targets and images not counted.
+- **A day is the project's:** `days/{yyyy-mm-dd}` keeps the total at the day's first write and the latest, in the project's time zone (`timeZone`, set by the page from the device), which the connector uses too, so Claude's words fall on the writer's day (ST1).
+- **Where you left off** is in the device's storage (MS3); a **named bookmark** keeps its line's first words as well, so one whose line has moved is found again near it.
+- **CodeMirror is loaded only when Edit is opened,** as ES modules from a CDN at pinned versions; reading never loads it. The reading view marks each block with its first line, so reading, editing and bookmarks agree on a line.
+- **An image in the text is `![caption](muse:im/<studio id>)`;** `markdown.js` draws it from the studio's screen link. An import by URL is a callable sharing the connector's `studio_import` code.
+- **Last save wins, softened:** an editor with nothing unsaved takes in a change made elsewhere, keeping its cursor; with unsaved typing, its save wins (ED3).
+- **A chapter is compared by paragraph,** then by words within the changed ones, since a word-by-word table of a long chapter is past `revert.js`'s limit. A manuscript's revert brings back its title, sneak peek and acts, never its contents, which follow the chapters.
+- **A chapter is retired, not deleted,** as an element is: out of the contents, the counts and the book, and listed on the manuscript's page to bring back. **An act is deleted only when empty** (as CL7). Chapters and acts move with ↑ ↓ and "Move to act", not dragging, for the iPad.
+- **Full-text search covers chapters,** their text and notes (EL5), and `lookup` lists the chapters that mention a thing.
+- **In the export,** each manuscript is a folder with a README of its contents, a numbered page per chapter (in a folder per act when it has acts), its notes in the front matter, so the page below is only the text.
+
 ### Decided in design (not asked)
 
 - **D1 — The page writes to Firestore itself,** under owner-only rules that check each document's shape, as the Symposium does.
@@ -239,9 +275,11 @@ All under `muse_projects/{projectId}`. Owner only: rules check `resource.data.ow
 - **`relationships/{id}`:** `a`, `b`, `aToB` ("mother of"), `bToA` ("daughter of"), `description`, `when` (a date or a range, M-302), and `ends`, the two ids, for queries.
 - **`versions/{id}`:** `of` (the path of the thing), `snapshot`, `name`, `by` (`page` or `mcp`), `at`.
   - The last 50 per thing are kept (VR2); the oldest is deleted when a 51st is saved.
-  - Versions cover elements, classes, events, chapters and the project itself.
-- **Later epics add:**
-  - `manuscripts/{id}`, `chapters/{id}`, `bookmarks/{id}` and `days/{yyyy-mm-dd}` (M-500).
+  - Versions cover elements, classes, events, chapters, manuscripts and the project itself.
+- **`manuscripts/{id}`** (M-501): `title`, `peek` (the sneak peek, Markdown), `order`, `acts` (an ordered list of `{ id, title }`), `contents` (a map keyed by chapter id of `{ act, place, title, status, words }`), `createdAt`, `updatedAt`. Its words are its lines' sum, worked out when read (decided while building M-501).
+- **`chapters/{id}`** (M-501): `manuscript`, `title`, `status` (idea, draft, revised or done), `text` (Markdown), `notes` (Markdown), `words`, `mentions`, `images` (the studio images in the text, M-502), `retired`, `createdAt`, `updatedAt`. Its act and place are its line's in the contents only.
+- **`bookmarks/{id}`** (M-503): `manuscript`, `chapter`, `line`, `name`, `text` (the line's first words).
+- **`days/{yyyy-mm-dd}`** (M-503): `start` (the manuscripts' words at the day's first write) and `words` (the latest), in the project's `timeZone`.
 
 **Text in Markdown.** A link to an element is written `[King Peter](muse:el/<id>)`, and to a class `[Longsword](muse:cl/<id>)` (M-201). The page shows it as a link, and its name and aliases found elsewhere in the text are shown as links too, on the page only (EL6).
 
@@ -313,7 +351,7 @@ Built before M-400 (PL11); shipped 2026-12-05.
 
 ### M-400 Versions and export
 
-Next, after M-600; details decided 2026-12-07 (§3, "M-400 details").
+Built after M-600; details decided 2026-12-07 (§3, "M-400 details"); shipped 2026-12-08.
 
 - **Browsing and reverting** (VR3, VR4; M-401): each thing's versions, listed while editing and compared with now by what changed. Reverting first saves the present as a version, and brings back the whole document. The connector gains `list_versions`, `get_version` and `revert`.
 - **PDF** (EX1, EX3, EX4; M-402): print layouts for an element, a class and a schematic; the project's, of the groups ticked; and the timeline's list by date.
@@ -321,11 +359,12 @@ Next, after M-600; details decided 2026-12-07 (§3, "M-400 details").
 
 ### M-500 Manuscripts
 
-- **Manuscripts:** a title and a sneak peek on the project's home, with acts and chapters optional. The view shows the lowest level, with next and previous.
-- **The editor** (MS1): CodeMirror 6 with Markdown styling, a reading width (MS2), @-links, and studio images in the text.
-- **Bookmarks** (MS3), **word counts, words a day and a goal** (MS4).
-- **A book layout for PDF,** and chapters in the Markdown export.
-- **The connector:** read chapters by line range, write them (MS5), and count words.
+Details decided 2026-12-08 (§3, "M-500 details").
+
+- **Manuscripts, acts and chapters** (MN1–MN4, ME1, VR5, MC3; M-501): several manuscripts under one tile, each with a sneak peek, optional acts and chapters with a status and notes; a chapter read with next and previous; chapters in "Mentioned in", versions and search. The connector reads chapters by line range and edits them by range or passage (MS5).
+- **The editor** (MS1, MS2, ED1–ED6; M-502): CodeMirror 6 with Markdown styled as you type, a reading width, autosave, @-links shown as names, images from the studio or a URL, a toolbar and full screen.
+- **Bookmarks and words** (MS3, MS4, ST1, ST2; M-503): where you left off per device, named bookmarks, words per chapter, act and manuscript, and words a day. No goal.
+- **The book and the export** (BK1, EX1, MU3; M-504): a book layout for PDF, and chapters in the Markdown export.
 
 ---
 
@@ -514,6 +553,62 @@ M-401, M-402 and M-403 can be built side by side.
 - **A schematic prints as the stage whole:** the page sizes its canvas in pixels and zooms it with a transform, so on paper both are reset and its pins stay at their places however it was zoomed.
 - **The timeline's list prints what its filters keep;** the project's PDF, with no timeline open, everything on it.
 
-### Later epics (planned; filed when next)
+**Decided while building M-403 (2026-12-07):**
 
-- **M-500:** M-501 manuscripts and chapters, M-502 the editor, M-503 bookmarks and stats, M-504 the book layout and connector.
+- **The zip is written as it goes,** by a small writer of our own (`functions/muse/zip.js`, Node's `zlib`), straight into Storage: one file held at a time, so no package is added and memory stays bounded. The pages are pure functions (`functions/muse/export.js`); `exporter.js` reads and writes.
+- **The link carries a download token, and the zip is deleted an hour on** by a Cloud Tasks queue (`museExportExpire`), as the studio queues its jobs, rather than a signed URL, which needs the functions' account to sign as itself. If the deletion can't be queued, no link is given; each export also clears its owner's older ones.
+- **Classes are `Classes/<classification>/<class>.md`,** with `Classes/<classification>.md` as its tree; schematics are `Schematics/<element> - <schematic>.md`; the README lists everything.
+- **Only the links written in a text become links.** Names the page links as it draws them stay words, so the export says what the writer wrote. A field linking to an element links to its page.
+- **A photo whose files are gone is left out,** as the page leaves it out, so no page links to an image the zip hasn't.
+- **Front matter's values are as they read:** dates in the project's form, a linked element by its name, classes as paths; each field a property of its own, by its label, after the element's own (one named like those gets ` (field)`), since Obsidian and Craft show a nested map as one lump (changed in M-404, from a look at a real export).
+- **A schematic's picture has its pins drawn on** (a JPEG beside the photos, by the connector's `schematic-view.js` without its grid), with a link to the plain picture, so its numbered list reads against the picture (added in M-404; the plain picture when the pins can't be drawn).
+
+### M-500 (filed 2026-12-08)
+
+| ID    | Story                                      | Issue | Depends on  | Model  |
+| ----- | ------------------------------------------ | ----- | ----------- | ------ |
+| M-501 | Manuscripts, acts and chapters             | #1004 | M-400       | Opus   |
+| M-502 | The editor                                 | #1005 | M-501       | Opus   |
+| M-503 | Bookmarks and word counts                  | #1006 | M-501–M-502 | Sonnet |
+| M-504 | The book layout and chapters in the export | #1007 | M-501–M-502 | Sonnet |
+| M-505 | Testing the epic by hand                   | #1008 | M-501–M-504 | Sonnet |
+
+M-503 and M-504 can be built side by side once M-502 is in.
+
+**Decided while building M-501 (2026-12-09):**
+
+- **A manuscript stores no word total.** Its words are the sum of its contents' lines, worked out when read, so two chapters saved at once (last save wins, MN4) can't leave a total wrong.
+- **A chapter's act and place live only in its manuscript's `contents`,** not on the chapter, so a move is one write of the lines that change; each line is written by a merge of its own key, never the whole map.
+- **The rules check a line from the chapter's side:** after the batch, a live chapter's line has its title, status and words, and a retired one has none. They can't walk a map, so a write to a manuscript alone isn't checked line by line; the page and the connector always write both.
+- **A manuscript is deleted only with no chapters,** live or retired. **A retired chapter can be deleted for good,** with its versions, from the manuscript's page; one brought back goes to the end (the last act).
+- **Acts' ids are `a` and a few letters;** an act is renamed and reordered by setting the whole list, kept by id, and one holding chapters is never deleted.
+- **↑ and ↓ cross acts:** at the end of an act a chapter goes over to the next (or back to the previous); "Move to…" puts it at the end of the act picked.
+- **A chapter compares by paragraph, then by words** in the paragraphs that changed (`revert.js` `longDiff`), so a 10,000-word chapter compares at once. **A manuscript's revert** brings back its title, sneak peek and acts; an act holding chapters now is kept, after them, and said in `left`.
+- **The reading width is set in pixels** from the size and a measure in characters, kept per device (`muse.reading`), so the chapter's heading, text, steps and notes line up at any size.
+- **"Mentioned in" lists chapters after the elements and classes,** as "Chapter 2 of …", each opening at the first paragraph whose text (as written, not as auto-linked) links the thing.
+
+**Decided while building M-502 (2026-12-09):**
+
+- **CodeMirror comes from unpkg through an import map** in the page's head, each package's own ES module at a pinned version, so there is one copy of `@codemirror/state`; no Markdown language package (it would bring HTML, CSS and JavaScript with it). What is styled is found by a small scanner of our own (`editor-marks.js`), plain data with its own tests. The page tests serve the same versions from `tests/node_modules` and refuse any other.
+- **Edit is kept in sight while reading:** the chapter's bar (Edit, size and width) stays under the header as the page scrolls, so Edit can open at the line being read rather than after a scroll back to the top. The editor's toolbar sits under it.
+- **An image is `![caption](muse:im/<id>)`, its caption the studio image's title** when put in; any other image target reads as its text, so nothing is drawn from outside the studio.
+- **Title, status and notes save themselves too,** with the text, in one save; there is no Save button. Done asks first only when a save has failed and something is still unsaved.
+- **A change taken in from elsewhere is not undoable,** so Undo never brings back another device's or Claude's version over a newer one.
+- **The URL import callable is `museImportImage`, for the `muse` claim only**, sharing `functions/studio/import.js` with `studio_import`; the Cartographer's editors import through their connector.
+- **Should the editor not load** (offline, the CDN away), the text is in a plain box that saves the same way.
+
+**Decided while building M-503 (2026-12-09):**
+
+- **A day is the whole project's, not a manuscript's:** `days/{yyyy-mm-dd}` holds the words of all its manuscripts (`start` at the day's first write, `words` after the latest), so the manuscript page's 30 bars and the home's "words today" are one count. A day is written in the same batch as any write that changes the manuscripts' words, by the page and the connector alike.
+- **The project has a `timeZone`,** an IANA name, written by the page from the device the first time it counts words (the connector reads it; UTC until it has one). A write just after midnight there is on the new day, and Claude's writes count on the writer's day.
+- **Today's words are `max(0, words − start)`;** the editor works it live from the other chapters' words plus the text as typed, so typing raises it at once and cutting takes it off, never below 0. No goal.
+- **A bookmark has only the §4 fields** (no timestamps); a moved one is found by its first words, nearest to its line, else kept at its line and said lost. A chapter deleted for good deletes its bookmarks; those of a retired chapter are kept but not listed.
+- **The 🔖 button sits in the chapter's bar** (kept in sight, in reading and writing) and is allowed in reading like the text size; a bookmark is the reader's own marker. Renaming and removing are on the manuscript's and chapter's lists while editing.
+- **Where you left off is `localStorage`, per manuscript** (`muse.left.<project>.<manuscript>`), kept as the reader scrolls (after a pause) and as the writer types; a manuscript's row and page offer it as "Continue: Ch. 3, line 120".
+- **Connector:** `word_counts`, `list_bookmarks`, `set_bookmark`, `remove_bookmark`.
+
+**Decided while building M-504 (2026-12-10):**
+
+- **The book is printed from the manuscript's page** (a card with A5 or 6 × 9 in and a Print button), like the project's PDF: the live chapters' text is read, laid out in `#muse-print-sheet` with `data-kind="book"`, and printed. The page size is an `@page` rule injected for the print and taken off at `afterprint`, since `@page { size }` can't be set from a class; page numbers are `@bottom-center` margin boxes (Chrome), none on the title page.
+- **Title page, contents, then acts and chapters,** each act and chapter starting a new page. Chapters are numbered across the manuscript, as in the export. Notes and retired chapters are not in the book. A line of `***` is a centred ⁂; images are fitted to the page with their captions.
+- **In the export, a manuscript is a folder** `Manuscripts/<title>/` with a `README.md` (its sneak peek and contents with acts and words) and a page per live chapter, `NN <title>.md`, numbered across the whole manuscript, in an `Act N - <title>/` folder when it has acts. A chapter's front matter holds the manuscript, act, chapter, status, words and notes, so the text under it is only the text. Retired chapters are left out; the project's README lists the manuscripts. The connector's `export` carries all of this.

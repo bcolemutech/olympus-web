@@ -22,7 +22,7 @@
   // Done, or leaving the page, then asks first. Editing belongs to its page
   // (QM10): any other page opens read-only. A page is its route, less what
   // only moves about in it (an element's schematic and point, the
-  // timeline's narrowing).
+  // timeline's narrowing, the line a chapter is open at).
 
   var Muse = window.Muse;
   var on = false;
@@ -46,6 +46,9 @@
     if (el) return el[1];
     var tl = /^(#\/p\/[^/]+\/timeline)/.exec(h);
     if (tl) return tl[1];
+    // A chapter whatever line it is open at (M-501).
+    var ch = /^(#\/p\/[^/]+\/ms\/[^/]+\/[^/]+)(?:\/[^/]+)?$/.exec(h);
+    if (ch) return ch[1];
     return h === '#' ? '#/' : h;
   }
 

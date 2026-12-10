@@ -12,6 +12,9 @@
   //   #/p/<id>/s/<words>  every element whose text holds the words (M-106)
   //   #/p/<id>/calendar   the project's calendar (M-301)
   //   #/p/<id>/timeline[/<element|->[/<pick>]]  its timeline (M-303)
+  //   #/p/<id>/manuscripts  its manuscripts (M-501)
+  //   #/p/<id>/ms/<m>       a manuscript's contents (M-501)
+  //   #/p/<id>/ms/<m>/<c>[/<line|element>]  a chapter, open at a line (M-501)
   // and, inside a project, the search box in the header (M-103). Every page
   // opens read-only, with one Edit in its header (./editing.js, M-601).
 
@@ -27,6 +30,9 @@
     'text',
     'calendar',
     'timeline',
+    'manuscripts',
+    'manuscript',
+    'chapter',
     'missing',
   ];
 
@@ -70,6 +76,29 @@
           Muse.search.sync(!!ok);
           if (ok) Muse.timelinePage.opened(pick);
         });
+    }
+    var ml = /^#\/p\/([^/]+)\/manuscripts\/?$/.exec(hash);
+    if (ml) {
+      return Muse.manuscriptsPage.showList(decodeURIComponent(ml[1])).then(function (ok) {
+        view(ok ? 'manuscripts' : 'missing', hash);
+        Muse.search.sync(!!ok);
+      });
+    }
+    var ms = /^#\/p\/([^/]+)\/ms\/([^/]+)(?:\/([^/]+)(?:\/([^/]+))?)?\/?$/.exec(hash);
+    if (ms) {
+      var pid = decodeURIComponent(ms[1]);
+      var mid = decodeURIComponent(ms[2]);
+      if (!ms[3]) {
+        return Muse.manuscriptsPage.show(pid, mid).then(function (ok) {
+          view(ok ? 'manuscript' : 'missing', hash);
+          Muse.search.sync(!!ok);
+        });
+      }
+      return Muse.chapterPage.show(pid, mid, decodeURIComponent(ms[3])).then(function (ok) {
+        view(ok ? 'chapter' : 'missing', hash);
+        Muse.search.sync(!!ok);
+        if (ok) Muse.chapterPage.opened(ms[4] && decodeURIComponent(ms[4]));
+      });
     }
     var set = /^#\/p\/([^/]+)\/settings\/?$/.exec(hash);
     if (set) {
@@ -147,6 +176,8 @@
         Muse.element.init();
         Muse.classifications.init();
         Muse.classPage.init();
+        Muse.manuscriptsPage.init();
+        Muse.chapterPage.init();
         Muse.relationships.init();
         Muse.search.init();
         Muse.textSearch.init();

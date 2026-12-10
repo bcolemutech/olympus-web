@@ -461,7 +461,7 @@ service cloud.firestore {
       function validProject() {
         let data = request.resource.data;
         let required = ['owner', 'title', 'short', 'summary', 'createdAt', 'updatedAt'];
-        let allowed = required.concat(['cover', 'fields', 'lanes', 'calendar']);
+        let allowed = required.concat(['cover', 'fields', 'lanes', 'calendar', 'timeZone']);
         return data.keys().hasAll(required)
             && data.keys().hasOnly(allowed)
             && data.title is string && data.title.size() > 0 && data.title.size() <= 200
@@ -471,7 +471,10 @@ service cloud.firestore {
                 || (data.cover is string && data.cover.size() > 0 && data.cover.size() <= 200))
             && (!('fields' in data) || validFieldDefs(data.fields))
             && (!('lanes' in data) || (data.lanes is list && data.lanes.size() <= 50))
-            && (!('calendar' in data) || data.calendar == null || validCalendar(data.calendar));
+            && (!('calendar' in data) || data.calendar == null || validCalendar(data.calendar))
+            && (!('timeZone' in data)
+                || (data.timeZone is string && data.timeZone.size() > 0
+                    && data.timeZone.size() <= 64));
       }
 
       allow read, delete: if museOwns(resource.data);
@@ -833,8 +836,140 @@ service cloud.firestore {
                       && request.resource.data.updatedAt == request.time;
       }
 
+      // Manuscripts (M-501; MN1, MN2): a title, a sneak peek, its place among
+      // the project's, its acts, and `contents`, every live chapter's line
+      // ({ act, place, title, status, words }) so the manuscript's page is one
+      // read. The rules can't walk the map, so a line is checked from its
+      // chapter's side (below): a chapter is never written without its line
+      // agreeing. Deleting one with chapters is refused by the page and the
+      // connector. See public/apps/muse/js/manuscripts.js.
+      function museManuscriptDoc(id) {
+        return /databases/$(database)/documents/muse_projects/$(projectId)/manuscripts/$(id);
+      }
+
+      match /manuscripts/{manuscriptId} {
+        function validManuscript() {
+          let data = request.resource.data;
+          let required = ['title', 'peek', 'order', 'acts', 'contents', 'createdAt', 'updatedAt'];
+          return data.keys().hasAll(required)
+              && data.keys().hasOnly(required)
+              && data.title is string && data.title.size() > 0 && data.title.size() <= 200
+              && museText(data.peek, 5000)
+              && data.order is int && data.order >= 0 && data.order <= 1000
+              && data.acts is list && data.acts.size() <= 50
+              && data.contents is map && data.contents.size() <= 500;
+        }
+
+        allow read, delete: if museProjectOwner();
+        allow create: if museProjectOwner()
+                      && validManuscript()
+                      && request.resource.data.createdAt == request.time
+                      && request.resource.data.updatedAt == request.time;
+        allow update: if museProjectOwner()
+                      && validManuscript()
+                      && request.resource.data.createdAt == resource.data.createdAt
+                      && request.resource.data.updatedAt == request.time;
+      }
+
+      // Chapters (M-501; MN2, MN3, ME1): one manuscript's (fixed), with a
+      // title, a status, the text and the writer's notes (Markdown), its words,
+      // the ids its text links to and the studio images in it. A live chapter's
+      // line in its manuscript agrees with it after the batch (its title,
+      // status and words); a retired one has none.
+      match /chapters/{chapterId} {
+        function validChapter() {
+          let data = request.resource.data;
+          let required = ['manuscript', 'title', 'status', 'text', 'notes', 'words', 'mentions',
+                          'images', 'retired', 'createdAt', 'updatedAt'];
+          return data.keys().hasAll(required)
+              && data.keys().hasOnly(required)
+              && data.manuscript is string && data.manuscript.size() > 0
+              && data.manuscript.size() <= 128
+              && data.title is string && data.title.size() > 0 && data.title.size() <= 200
+              && data.status in ['idea', 'draft', 'revised', 'done']
+              && museText(data.text, 400000)
+              && museText(data.notes, 50000)
+              && data.words is int && data.words >= 0
+              && data.mentions is list && data.mentions.size() <= 1000
+              && data.images is list && data.images.size() <= 200
+              && data.retired is bool;
+        }
+
+        function lineAgrees(contents, ch) {
+          return ch.retired == true
+              ? !(chapterId in contents)
+              : (chapterId in contents
+                 && contents[chapterId].title == ch.title
+                 && contents[chapterId].status == ch.status
+                 && contents[chapterId].words == ch.words);
+        }
+
+        function inStep(ch) {
+          return existsAfter(museManuscriptDoc(ch.manuscript))
+              && lineAgrees(getAfter(museManuscriptDoc(ch.manuscript)).data.contents, ch);
+        }
+
+        allow read, delete: if museProjectOwner();
+        allow create: if museProjectOwner()
+                      && validChapter()
+                      && request.resource.data.retired == false
+                      && request.resource.data.createdAt == request.time
+                      && request.resource.data.updatedAt == request.time
+                      && inStep(request.resource.data);
+        allow update: if museProjectOwner()
+                      && validChapter()
+                      && request.resource.data.manuscript == resource.data.manuscript
+                      && request.resource.data.createdAt == resource.data.createdAt
+                      && request.resource.data.updatedAt == request.time
+                      && inStep(request.resource.data);
+      }
+
+      // Words a day (M-503; MS4, ST1): `start`, the manuscripts' words at the
+      // day's first write, and `words`, their latest. The day is named by its
+      // date in the project's time zone, which the page and the connector work
+      // out (public/apps/muse/js/days.js); the start is kept once written.
+      match /days/{dayId} {
+        function validDay() {
+          let data = request.resource.data;
+          return dayId.matches('[0-9]{4}-[0-9]{2}-[0-9]{2}')
+              && data.keys().hasAll(['start', 'words'])
+              && data.keys().hasOnly(['start', 'words'])
+              && data.start is int && data.start >= 0 && data.start <= 100000000
+              && data.words is int && data.words >= 0 && data.words <= 100000000;
+        }
+
+        allow read, delete: if museProjectOwner();
+        allow create: if museProjectOwner() && validDay();
+        allow update: if museProjectOwner()
+                      && validDay()
+                      && request.resource.data.start == resource.data.start;
+      }
+
+      // Named bookmarks (M-503; MS3): a chapter's line, with its name and the
+      // line's first words, so a bookmark whose line has moved is found again
+      // (public/apps/muse/js/bookmarks.js). At most 500 a project, which the
+      // page and the connector keep to.
+      match /bookmarks/{bookmarkId} {
+        function validBookmark() {
+          let data = request.resource.data;
+          let required = ['manuscript', 'chapter', 'line', 'name', 'text'];
+          return data.keys().hasAll(required)
+              && data.keys().hasOnly(required)
+              && data.manuscript is string && data.manuscript.size() > 0
+              && data.manuscript.size() <= 128
+              && data.chapter is string && data.chapter.size() > 0 && data.chapter.size() <= 128
+              && data.line is int && data.line >= 1 && data.line <= 400001
+              && data.name is string && data.name.size() > 0 && data.name.size() <= 100
+              && data.text is string && data.text.size() <= 100;
+        }
+
+        allow read, delete: if museProjectOwner();
+        allow create, update: if museProjectOwner() && validBookmark();
+      }
+
       // Versions (M-105; VR1, VR2): a copy of the project or of one of its
-      // elements, classes (M-201, D9) or schematics (M-202, D9) as it was,
+      // elements, classes (M-201, D9), schematics (M-202, D9), manuscripts or
+      // chapters (M-501, VR5) as it was,
       // kept when the owner saves one by hand (`page`). Those kept before an
       // MCP write (`mcp`) come through the Admin SDK, so
       // the page may not claim to be one. Once kept a version is never
@@ -852,7 +987,9 @@ service cloud.firestore {
               && parts[0] == 'muse_projects'
               && parts[1] == projectId
               && (parts.size() == 2
-                  || (parts.size() == 4 && parts[2] in ['elements', 'classes', 'schematics']
+                  || (parts.size() == 4
+                      && parts[2] in ['elements', 'classes', 'schematics', 'manuscripts',
+                                      'chapters']
                       && parts[3].size() > 0))
               && data.snapshot is map
               && (data.name == null

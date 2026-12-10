@@ -2533,3 +2533,695 @@ html.muse-sc-locked body {
 .muse-sc-print-row {
   margin-bottom: 0.5rem;
 }
+
+/* ── Manuscripts (M-501; MN1–MN3, MS2) ── */
+
+.muse-ms-list {
+  display: grid;
+  gap: 0.75rem;
+}
+
+.muse-ms-row {
+  margin: 0;
+}
+
+.muse-ms-row-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 0.75rem;
+}
+
+.muse-ms-row-title {
+  font-family: Georgia, 'Times New Roman', serif;
+  font-size: 1.3rem;
+  color: var(--muse-accent-strong);
+  text-decoration: none;
+}
+
+.muse-ms-row-title:hover,
+.muse-ms-row-title:focus-visible {
+  text-decoration: underline;
+}
+
+.muse-ms-row-meta {
+  margin: 0.2rem 0 0.5rem;
+}
+
+.muse-ms-row-tools,
+.muse-ms-tools {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.35rem;
+}
+
+.muse-ms-peek {
+  margin: 0;
+}
+
+.muse-ms-group + .muse-ms-group {
+  margin-top: 1.25rem;
+}
+
+.muse-ms-act {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 0.5rem;
+  padding-bottom: 0.35rem;
+  border-bottom: 1px solid var(--muse-line);
+}
+
+.muse-ms-act-title {
+  margin: 0;
+  font-family: Georgia, 'Times New Roman', serif;
+  font-size: 1.1rem;
+  font-weight: 600;
+  color: #f3e5f5;
+}
+
+.muse-ms-act-edit {
+  display: flex;
+  flex: 1;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.35rem;
+}
+
+.muse-ms-act-edit .muse-input {
+  flex: 1;
+  min-width: 10rem;
+  margin: 0;
+}
+
+.muse-ms-chapters {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.muse-ms-chapter {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.35rem 0.75rem;
+  padding: 0.55rem 0;
+  border-bottom: 1px solid var(--muse-line);
+}
+
+.muse-ms-chapter-link {
+  display: flex;
+  flex: 1;
+  align-items: baseline;
+  gap: 0.6rem;
+  min-width: 12rem;
+  color: inherit;
+  text-decoration: none;
+}
+
+.muse-ms-chapter-link:hover .muse-ms-chapter-title,
+.muse-ms-chapter-link:focus-visible .muse-ms-chapter-title {
+  color: var(--muse-accent-strong);
+  text-decoration: underline;
+}
+
+.muse-ms-chapter-number {
+  min-width: 1.75rem;
+  color: var(--muse-muted);
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+}
+
+.muse-ms-chapter-title {
+  font-family: Georgia, 'Times New Roman', serif;
+  font-size: 1.05rem;
+}
+
+.muse-ms-chapter-meta {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.6rem;
+  color: var(--muse-muted);
+  font-size: 0.85rem;
+  font-variant-numeric: tabular-nums;
+}
+
+/* A chapter's status (MN3) */
+.muse-ms-status {
+  padding: 0.05rem 0.5rem;
+  border: 1px solid var(--muse-line);
+  border-radius: 999px;
+  font-size: 0.75rem;
+}
+
+.muse-ms-status-idea {
+  color: var(--muse-muted);
+}
+
+.muse-ms-status-draft {
+  color: #ffe082;
+  border-color: rgba(255, 224, 130, 0.35);
+}
+
+.muse-ms-status-revised {
+  color: #90caf9;
+  border-color: rgba(144, 202, 249, 0.35);
+}
+
+.muse-ms-status-done {
+  color: #a5d6a7;
+  border-color: rgba(165, 214, 167, 0.35);
+}
+
+.muse-ms-move {
+  width: auto;
+  margin: 0;
+  padding: 0.2rem 0.4rem;
+  font-size: 0.85rem;
+}
+
+.muse-ms-act-empty {
+  margin: 0.5rem 0 0;
+}
+
+.muse-ms-retired-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem 0.75rem;
+}
+
+/* A chapter, read: a serif face at the reading width, its size and width
+   the reader's own (MS2) */
+.muse-ch-head {
+  max-width: var(--muse-read-width, 665px);
+  margin: 0 auto 1rem;
+}
+
+.muse-ch-title {
+  margin: 0.2rem 0;
+  font-family: Georgia, 'Times New Roman', serif;
+  font-size: 2rem;
+  font-weight: 600;
+  line-height: 1.2;
+  color: #f3e5f5;
+}
+
+.muse-ch-bar {
+  position: sticky;
+  top: var(--muse-sticky-top, 0px);
+  z-index: 9;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem 0.25rem;
+  max-width: var(--muse-read-width, 665px);
+  margin: -0.5rem auto 1rem;
+  padding: 0.35rem 0;
+  background: rgba(11, 17, 32, 0.92);
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
+}
+
+.muse-ch-tools {
+  display: inline-flex;
+  gap: 0.25rem;
+}
+
+.muse-ch-text {
+  max-width: var(--muse-read-width, 665px);
+  margin: 0 auto;
+  font-size: var(--muse-read-size, 19px);
+}
+
+.muse-ch-text .muse-md {
+  font-size: 1em;
+  line-height: 1.75;
+}
+
+.muse-ch-block + .muse-ch-block {
+  margin-top: 1em;
+}
+
+.muse-ch-break {
+  color: var(--muse-muted);
+  text-align: center;
+  letter-spacing: 0.5em;
+}
+
+/* Where a link from "Mentioned in" or a line opened it */
+.muse-ch-here {
+  border-radius: 6px;
+  background: var(--muse-accent-soft);
+  box-shadow: 0 0 0 0.4rem var(--muse-accent-soft);
+  transition: background 0.6s ease;
+}
+
+.muse-ch-nav {
+  display: flex;
+  justify-content: space-between;
+  gap: 1rem;
+  max-width: var(--muse-read-width, 665px);
+  margin: 2rem auto 1.5rem;
+}
+
+.muse-ch-step {
+  display: flex;
+  flex-direction: column;
+  max-width: 48%;
+  padding: 0.6rem 0.8rem;
+  border: 1px solid var(--muse-line);
+  border-radius: 10px;
+  color: inherit;
+  text-decoration: none;
+}
+
+.muse-ch-step:hover,
+.muse-ch-step:focus-visible {
+  border-color: var(--muse-accent);
+}
+
+.muse-ch-next {
+  margin-left: auto;
+  text-align: right;
+}
+
+.muse-ch-step-label {
+  color: var(--muse-muted);
+  font-size: 0.8rem;
+}
+
+.muse-ch-step-title {
+  font-family: Georgia, 'Times New Roman', serif;
+}
+
+.muse-ch-box {
+  min-height: 24rem;
+  font-family: Georgia, 'Times New Roman', serif;
+  font-size: 1.05rem;
+  line-height: 1.6;
+}
+
+#muse-ch-notes-card,
+#muse-ch-versions,
+#muse-ch-danger,
+#muse-ch-form {
+  max-width: calc(var(--muse-read-width, 665px) + 3rem);
+  margin-left: auto;
+  margin-right: auto;
+}
+
+/* A studio image in a text (M-502; MN4, ED5): the picture with its caption */
+.muse-figure {
+  display: block;
+  margin: 1em 0;
+  text-align: center;
+}
+
+.muse-figure-img {
+  display: block;
+  max-width: 100%;
+  max-height: 70vh;
+  margin: 0 auto;
+  border-radius: 6px;
+}
+
+.muse-figcaption {
+  display: block;
+  margin-top: 0.4em;
+  color: var(--muse-muted);
+  font-size: 0.85em;
+  font-style: italic;
+}
+
+/* Writing a chapter (M-502; MS2, ED1–ED6): the editor at the reading's
+   face, size and width, the toolbar above it */
+.muse-ch-fields {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 1rem;
+}
+
+.muse-ch-field {
+  flex: 1 1 10rem;
+}
+
+.muse-ch-field:first-child {
+  flex: 3 1 16rem;
+}
+
+.muse-ed-bar {
+  position: sticky;
+  top: calc(var(--muse-sticky-top, 0px) + var(--muse-ch-bar-h, 0px));
+  z-index: 30;
+  display: flex;
+  flex-wrap: nowrap;
+  align-items: center;
+  gap: 0.25rem;
+  margin: 0.75rem 0;
+  padding: 0.3rem;
+  overflow-x: auto;
+  background: #141b2b;
+  border: 1px solid var(--muse-line);
+  border-radius: 10px;
+  scrollbar-width: none;
+}
+
+/* Above an iPad's keyboard, where the visible page ends */
+.muse-ed-bar-kb {
+  position: fixed;
+  left: 0;
+  right: 0;
+  margin: 0;
+  border-radius: 0;
+}
+
+.muse-ed-btn {
+  flex: none;
+  min-width: 44px;
+  min-height: 40px;
+  padding: 0 0.6rem;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  font-size: 1rem;
+  cursor: pointer;
+}
+
+.muse-ed-btn:hover,
+.muse-ed-btn:focus-visible,
+.muse-ed-btn[aria-expanded='true'],
+.muse-ed-btn[aria-pressed='true'] {
+  background: var(--muse-accent-soft);
+}
+
+.muse-ed-gap {
+  flex: 1 0 0.5rem;
+}
+
+.muse-ed-saved {
+  flex: none;
+  padding: 0 0.4rem;
+  color: var(--muse-muted);
+  font-size: 0.85rem;
+  white-space: nowrap;
+}
+
+.muse-ch-close-full {
+  display: none;
+}
+
+.muse-ch-images {
+  margin: 0 0 0.75rem;
+  padding: 0.75rem;
+  border: 1px dashed var(--muse-line);
+  border-radius: 10px;
+}
+
+.muse-ch-image-url {
+  margin-top: 0.75rem;
+}
+
+.muse-ch-image-row {
+  display: flex;
+  gap: 0.5rem;
+}
+
+.muse-ch-image-row .muse-input {
+  flex: 1;
+  min-width: 0;
+}
+
+.muse-ed {
+  max-width: var(--muse-read-width, 665px);
+  margin: 0 auto;
+  font-family: Georgia, 'Times New Roman', serif;
+  font-size: var(--muse-read-size, 19px);
+}
+
+.muse-ed .cm-editor {
+  background: transparent;
+  color: inherit;
+}
+
+.muse-ed .cm-editor.cm-focused {
+  outline: none;
+}
+
+.muse-ed .cm-scroller {
+  font-family: inherit;
+  line-height: 1.75;
+}
+
+.muse-ed .cm-content {
+  min-height: 24rem;
+  padding: 0.5rem 0 3rem;
+  caret-color: var(--muse-accent-strong);
+}
+
+.muse-ed .cm-line {
+  padding: 0;
+}
+
+.muse-ed .cm-cursor {
+  border-left-color: var(--muse-accent-strong);
+}
+
+.muse-ed .cm-selectionBackground,
+.muse-ed .cm-focused .cm-selectionBackground {
+  background: rgba(179, 157, 219, 0.3);
+}
+
+.muse-ed .cm-placeholder {
+  color: var(--muse-muted);
+}
+
+.muse-ed-syntax,
+.muse-ed-list {
+  color: var(--muse-muted);
+}
+
+.muse-ed-h {
+  font-weight: 600;
+  line-height: 1.35;
+}
+
+.muse-ed-h1 {
+  font-size: 1.6em;
+}
+
+.muse-ed-h2 {
+  font-size: 1.35em;
+}
+
+.muse-ed-h3 {
+  font-size: 1.15em;
+}
+
+.muse-ed .muse-ed-quote {
+  padding-left: 1em;
+  border-left: 3px solid var(--muse-accent-soft);
+  color: #cfd8dc;
+  font-style: italic;
+}
+
+.muse-ed-break {
+  color: var(--muse-muted);
+  text-align: center;
+  letter-spacing: 0.5em;
+}
+
+.muse-ed-fence,
+.muse-ed-code {
+  font-family: ui-monospace, 'SF Mono', Menlo, Consolas, monospace;
+  font-size: 0.85em;
+}
+
+.muse-ed-strong {
+  font-weight: 700;
+}
+
+.muse-ed-em {
+  font-style: italic;
+}
+
+.muse-ed-strike {
+  text-decoration: line-through;
+}
+
+.muse-ed-link,
+.muse-ed-weblink {
+  color: var(--muse-accent-strong);
+  text-decoration: underline;
+  text-decoration-color: var(--muse-accent);
+  text-underline-offset: 0.15em;
+}
+
+.muse-ed-link-source {
+  color: var(--muse-accent);
+}
+
+.muse-ed-image-source {
+  color: var(--muse-muted);
+  font-size: 0.85em;
+}
+
+.muse-ed-figure {
+  margin: 0.25rem 0 1rem;
+  text-align: center;
+}
+
+.muse-ed-figure img {
+  display: block;
+  max-width: 100%;
+  max-height: 50vh;
+  margin: 0 auto;
+  border-radius: 6px;
+}
+
+.muse-ed-figure figcaption {
+  margin-top: 0.3em;
+  color: var(--muse-muted);
+  font-size: 0.85em;
+  font-style: italic;
+}
+
+.muse-figure-missing {
+  color: var(--muse-muted);
+}
+
+/* Full-screen writing (ED6): the text and its toolbar over the whole page,
+   the header, trail and everything else hidden under it */
+body.muse-writing {
+  overflow: hidden;
+}
+
+.muse-ch-full #muse-ch-form {
+  position: fixed;
+  inset: 0;
+  z-index: 200;
+  max-width: none;
+  margin: 0;
+  padding: 0 1rem 4rem;
+  overflow-y: auto;
+  border: 0;
+  border-radius: 0;
+  background: #0b1120;
+}
+
+.muse-ch-full .muse-ch-fields,
+.muse-ch-full .muse-ch-notes-field {
+  display: none;
+}
+
+.muse-ch-full .muse-ed-bar,
+.muse-ch-full .muse-ch-images,
+.muse-ch-full #muse-ch-count {
+  max-width: calc(var(--muse-read-width, 665px) + 2rem);
+  margin-left: auto;
+  margin-right: auto;
+}
+
+.muse-ch-full .muse-ed-bar {
+  top: 0;
+}
+
+.muse-ch-full .muse-ch-close-full {
+  display: inline-flex;
+  align-items: center;
+}
+
+@media (max-width: 600px) {
+  .muse-ch-title {
+    font-size: 1.6rem;
+  }
+
+  .muse-ch-step {
+    max-width: 100%;
+  }
+
+  .muse-ms-chapter-link {
+    min-width: 0;
+  }
+}
+
+/* ── Words a day, bookmarks and where you left off (M-503) ── */
+
+.muse-ms-row-continue {
+  display: inline-block;
+  margin: 0 0 0.5rem;
+  color: var(--muse-accent-strong);
+}
+
+.muse-bars {
+  display: flex;
+  align-items: flex-end;
+  gap: 2px;
+  height: 5rem;
+  margin: 0.5rem 0;
+  padding-bottom: 1px;
+  border-bottom: 1px solid var(--muse-line);
+}
+
+.muse-bar-col {
+  flex: 1 1 0;
+  min-width: 0;
+  display: flex;
+  align-items: flex-end;
+  height: 100%;
+}
+
+.muse-bar-fill {
+  display: block;
+  width: 100%;
+  min-height: 0;
+  background: var(--muse-accent);
+  opacity: 0.65;
+  border-radius: 2px 2px 0 0;
+}
+
+.muse-bar-today .muse-bar-fill {
+  opacity: 1;
+}
+
+.muse-bm-list {
+  display: grid;
+  gap: 0.5rem;
+}
+
+.muse-bm-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0.25rem 0.75rem;
+}
+
+.muse-bm-link {
+  color: var(--muse-accent-strong);
+}
+
+.muse-bm-where {
+  margin: 0;
+}
+
+.muse-bm-tools {
+  display: inline-flex;
+  gap: 0.35rem;
+  margin-left: auto;
+}
+
+.muse-bm-rename {
+  display: flex;
+  flex: 1 1 100%;
+  gap: 0.5rem;
+  align-items: center;
+}
+
+.muse-bm-rename .muse-input {
+  flex: 1 1 auto;
+}

@@ -14,11 +14,12 @@ const links = require('./links');
  * aside, and Markdown is read as a reader sees it (a link by its words).
  *
  *   searchText(elements, query, { fields, types, limit })
- *     elements  [{ id, type, name, aliases, bio, appearance, fields, primary }]
+ *     elements  [{ id, type, name, aliases, bio, appearance, fields, primary }], or a
+ *               chapter (M-501): { id, type: 'chapter', name (its title), text, notes }
  *     fields    the project's field definitions by type (text fields are searched)
  *   → { terms, total, results: [{ id, type, name, aliases, primary, where, snippet }] }
  *     where     the texts it was found in: name, aliases, bio, appearance, or a
- *               field's label
+ *               field's label; a chapter's name (its title), text or notes
  *     snippet   { in, text, marks: [[start, end], …] } around the first match in
  *               a longer text, or null when only the name or aliases matched
  */
@@ -100,8 +101,16 @@ function snippetOf(where, text, found) {
   return { in: where, text: lead + text.slice(start, end) + (end < text.length ? '…' : ''), marks };
 }
 
-// An element's texts to search, in the order a match is reported.
+// An element's texts to search, in the order a match is reported. A chapter
+// (M-501) is searched by its title (as `name`), its text and its notes.
 function partsOf(element, defs) {
+  if (element.type === 'chapter') {
+    return [
+      { where: 'name', text: String(element.name || '') },
+      { where: 'text', text: plainText(element.text) },
+      { where: 'notes', text: plainText(element.notes) },
+    ].filter((part) => part.text);
+  }
   const parts = [
     { where: 'name', text: String(element.name || '') },
     { where: 'aliases', text: (element.aliases || []).join(', ') },

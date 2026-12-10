@@ -13,6 +13,27 @@
     <script defer src="/__/firebase/12.9.0/firebase-storage-compat.js"></script>
     <script defer src="/__/firebase/init.js?useEmulator=true"></script>
 
+    <!-- The chapter editor's CodeMirror 6 (M-502; MS1), at pinned versions, one
+         copy of each package: only ./js/editor.js imports them, and only when a
+         chapter's Edit is opened -->
+    <script type="importmap">
+      {
+        "imports": {
+          "@codemirror/state": "https://unpkg.com/@codemirror/state@6.7.6/dist/index.js",
+          "@codemirror/view": "https://unpkg.com/@codemirror/view@6.43.15/dist/index.js",
+          "@codemirror/commands": "https://unpkg.com/@codemirror/commands@6.11.1/dist/index.js",
+          "@codemirror/language": "https://unpkg.com/@codemirror/language@6.13.1/dist/index.js",
+          "@codemirror/streamparser": "https://unpkg.com/@codemirror/streamparser@6.0.0/dist/index.js",
+          "@lezer/common": "https://unpkg.com/@lezer/common@1.5.5/dist/index.js",
+          "@lezer/highlight": "https://unpkg.com/@lezer/highlight@1.2.5/dist/index.js",
+          "style-mod": "https://unpkg.com/style-mod@4.1.5/src/style-mod.js",
+          "w3c-keyname": "https://unpkg.com/w3c-keyname@2.2.8/index.js",
+          "crelt": "https://unpkg.com/crelt@1.0.7/index.js",
+          "@marijn/find-cluster-break": "https://unpkg.com/@marijn/find-cluster-break@1.0.4/src/index.js"
+        }
+      }
+    </script>
+
     <!-- Shared Olympus styles -->
     <link rel="stylesheet" href="/styles/app.css" />
 
@@ -320,6 +341,27 @@
           <p class="muse-error hidden" id="muse-p-print-error" role="alert"></p>
           <div class="muse-actions">
             <button type="button" class="muse-btn" id="muse-p-print-btn">Print…</button>
+          </div>
+        </section>
+
+        <!-- The Markdown export (MU3, MU4; M-403): the project zipped by museExport -->
+        <section class="muse-card muse-export" id="muse-p-export">
+          <h2 class="muse-heading">Export as Markdown</h2>
+          <p class="muse-hint">
+            A zip of Markdown pages: a folder per group with a page per element, the classes,
+            schematics, the timeline by date and the photos, with the links between pages kept.
+            Obsidian, Craft and most notes apps open it.
+          </p>
+          <p class="muse-hint hidden" id="muse-p-export-status" role="status"></p>
+          <p class="muse-p-export-ready hidden" id="muse-p-export-ready">
+            Ready: <a id="muse-p-export-link" href="#" rel="noopener">the zip</a>. The link lasts an
+            hour.
+          </p>
+          <p class="muse-error hidden" id="muse-p-export-error" role="alert"></p>
+          <div class="muse-actions">
+            <button type="button" class="muse-btn" id="muse-p-export-btn">
+              Export as Markdown
+            </button>
           </div>
         </section>
 
@@ -837,6 +879,452 @@
         </section>
       </section>
 
+      <!-- ── A project's manuscripts (M-501; MN1) ── -->
+      <section class="hidden" id="muse-manuscripts">
+        <nav class="muse-trail" id="muse-ml-trail" aria-label="Where you are"></nav>
+        <div class="muse-bar">
+          <h1 class="muse-t-title">Manuscripts</h1>
+          <div class="muse-bar-actions">
+            <button type="button" class="muse-btn muse-edit-only" id="muse-ml-new-open">
+              New manuscript
+            </button>
+            <!-- One Edit for the page (M-601; QM9–QM13) -->
+            <button
+              type="button"
+              class="muse-btn muse-btn-quiet muse-edit-toggle"
+              id="muse-ml-edit"
+              aria-pressed="false"
+            >
+              Edit
+            </button>
+          </div>
+        </div>
+        <form class="muse-card muse-form muse-edit-only hidden" id="muse-ml-new-form" novalidate>
+          <label class="muse-label" for="muse-ml-new-title">Title</label>
+          <input class="muse-input" id="muse-ml-new-title" maxlength="200" autocomplete="off" />
+          <p class="muse-error hidden" id="muse-ml-new-error" role="alert"></p>
+          <div class="muse-actions">
+            <button type="submit" class="muse-btn" id="muse-ml-new-btn">Start it</button>
+            <button type="button" class="muse-btn muse-btn-quiet" id="muse-ml-new-cancel">
+              Cancel
+            </button>
+          </div>
+        </form>
+        <p class="muse-error hidden" id="muse-ml-error" role="alert"></p>
+        <p class="muse-empty hidden" id="muse-ml-empty">No manuscripts yet.</p>
+        <div class="muse-ms-list" id="muse-ml-list"></div>
+      </section>
+
+      <!-- ── A manuscript: its sneak peek and contents by act (M-501; MN1–MN3) ── -->
+      <section class="hidden" id="muse-manuscript">
+        <nav class="muse-trail" id="muse-ms-trail" aria-label="Where you are"></nav>
+        <p class="muse-error hidden" id="muse-ms-error" role="alert"></p>
+
+        <header class="muse-e-head">
+          <p class="muse-e-type">Manuscript</p>
+          <h1 class="muse-p-title" id="muse-ms-title"></h1>
+          <p class="muse-hint" id="muse-ms-meta"></p>
+          <!-- Where you left off, on this device (M-503; MS3) -->
+          <p class="hidden" id="muse-ms-continue-wrap">
+            <a class="muse-btn" id="muse-ms-continue" href="#/"></a>
+          </p>
+          <!-- One Edit for the page (M-601; QM9–QM13) -->
+          <button
+            type="button"
+            class="muse-btn muse-btn-quiet muse-edit-toggle"
+            id="muse-ms-edit"
+            aria-pressed="false"
+          >
+            Edit
+          </button>
+        </header>
+
+        <form class="muse-card muse-form muse-edit-only hidden" id="muse-ms-form" novalidate>
+          <label class="muse-label" for="muse-ms-title-input">Title</label>
+          <input class="muse-input" id="muse-ms-title-input" maxlength="200" autocomplete="off" />
+          <label class="muse-label" for="muse-ms-peek-input">Sneak peek</label>
+          <textarea
+            class="muse-input muse-textarea"
+            id="muse-ms-peek-input"
+            rows="6"
+            placeholder="What a reader sees first. Markdown."
+          ></textarea>
+          <p class="muse-error hidden" id="muse-ms-form-error" role="alert"></p>
+          <div class="muse-actions">
+            <button type="submit" class="muse-btn" id="muse-ms-save">Save</button>
+            <button type="button" class="muse-btn muse-btn-quiet" id="muse-ms-cancel">
+              Undo changes
+            </button>
+          </div>
+        </form>
+
+        <section class="muse-card muse-lead" id="muse-ms-peek-card">
+          <div class="muse-reading" id="muse-ms-peek"></div>
+        </section>
+
+        <!-- Words written: the manuscripts' total, today's, and the last 30 days (M-503; MS4) -->
+        <section class="muse-card" id="muse-ms-words-card" aria-labelledby="muse-ms-words-h">
+          <h2 class="muse-heading" id="muse-ms-words-h">Words</h2>
+          <p id="muse-ms-words"></p>
+          <div class="muse-bars" id="muse-ms-bars" role="img" aria-label="Words a day"></div>
+          <p class="muse-hint">
+            Words written each day across the project’s manuscripts, the last 30 days.
+          </p>
+        </section>
+
+        <section class="muse-card hidden" id="muse-ms-bms-card" aria-labelledby="muse-ms-bms-h">
+          <h2 class="muse-heading" id="muse-ms-bms-h">Bookmarks</h2>
+          <div class="muse-bm-list" id="muse-ms-bms"></div>
+          <p class="muse-error hidden" id="muse-ms-bms-error" role="alert"></p>
+        </section>
+
+        <section class="muse-card" id="muse-ms-contents" aria-labelledby="muse-ms-contents-heading">
+          <h2 class="muse-heading" id="muse-ms-contents-heading">Contents</h2>
+          <div class="muse-ms-groups" id="muse-ms-groups"></div>
+          <p class="muse-empty hidden" id="muse-ms-empty">No chapters yet.</p>
+          <p class="muse-error hidden" id="muse-ms-contents-error" role="alert"></p>
+          <div class="muse-actions muse-edit-only">
+            <button type="button" class="muse-btn" id="muse-ms-chapter-open">New chapter</button>
+            <button type="button" class="muse-btn muse-btn-quiet" id="muse-ms-act-open">
+              New act
+            </button>
+          </div>
+          <form class="muse-form muse-edit-only hidden" id="muse-ms-chapter-form" novalidate>
+            <label class="muse-label" for="muse-ms-chapter-title">Chapter title</label>
+            <input
+              class="muse-input"
+              id="muse-ms-chapter-title"
+              maxlength="200"
+              autocomplete="off"
+            />
+            <div class="hidden" id="muse-ms-chapter-act-wrap">
+              <label class="muse-label" for="muse-ms-chapter-act">In</label>
+              <select class="muse-input muse-select" id="muse-ms-chapter-act"></select>
+            </div>
+            <p class="muse-error hidden" id="muse-ms-chapter-error" role="alert"></p>
+            <div class="muse-actions">
+              <button type="submit" class="muse-btn" id="muse-ms-chapter-btn">Add it</button>
+              <button type="button" class="muse-btn muse-btn-quiet" id="muse-ms-chapter-cancel">
+                Cancel
+              </button>
+            </div>
+          </form>
+          <form class="muse-form muse-edit-only hidden" id="muse-ms-act-form" novalidate>
+            <label class="muse-label" for="muse-ms-act-title">Act title</label>
+            <input class="muse-input" id="muse-ms-act-title" maxlength="200" autocomplete="off" />
+            <p class="muse-error hidden" id="muse-ms-act-error" role="alert"></p>
+            <div class="muse-actions">
+              <button type="submit" class="muse-btn" id="muse-ms-act-btn">Add it</button>
+              <button type="button" class="muse-btn muse-btn-quiet" id="muse-ms-act-cancel">
+                Cancel
+              </button>
+            </div>
+          </form>
+        </section>
+
+        <section
+          class="muse-card muse-edit-only hidden"
+          id="muse-ms-retired"
+          aria-labelledby="muse-ms-retired-heading"
+        >
+          <h2 class="muse-heading" id="muse-ms-retired-heading">Retired chapters</h2>
+          <p class="muse-hint">Out of the contents and the counts, kept to bring back.</p>
+          <div class="muse-el-list" id="muse-ms-retired-list"></div>
+          <p class="muse-error hidden" id="muse-ms-retired-error" role="alert"></p>
+        </section>
+
+        <!-- The book layout (BK1; M-504): saved as a PDF from the print dialog -->
+        <section class="muse-card muse-print-settings" id="muse-ms-print">
+          <h2 class="muse-heading">Print as a book</h2>
+          <p class="muse-hint">
+            A title page, contents, then each act and chapter on a page of its own, in a serif face.
+            Notes and retired chapters are left out. Save it as a PDF from the print dialog; page
+            numbers need Chrome.
+          </p>
+          <label class="muse-label" for="muse-ms-print-size">Page size</label>
+          <select class="muse-input muse-select" id="muse-ms-print-size">
+            <option value="a5">A5 (148 × 210 mm)</option>
+            <option value="6x9">6 × 9 in</option>
+          </select>
+          <p class="muse-error hidden" id="muse-ms-print-error" role="alert"></p>
+          <div class="muse-actions">
+            <button type="button" class="muse-btn" id="muse-ms-print-btn">Print…</button>
+          </div>
+        </section>
+
+        <section
+          class="muse-card muse-versions muse-edit-only"
+          id="muse-ms-versions"
+          data-muse-quiet
+        >
+          <h2 class="muse-heading">Versions</h2>
+          <p class="muse-hint">A version keeps the title, sneak peek and acts, not the chapters.</p>
+          <div id="muse-ms-versions-box"></div>
+        </section>
+
+        <section class="muse-card muse-danger-card muse-edit-only" id="muse-ms-danger">
+          <button type="button" class="muse-btn muse-btn-danger" id="muse-ms-delete">
+            Delete manuscript
+          </button>
+          <div class="muse-confirm hidden" id="muse-ms-delete-confirm" role="alertdialog">
+            <p>
+              Delete <strong id="muse-ms-delete-name"></strong>? Only a manuscript with no chapters,
+              live or retired, can be deleted.
+            </p>
+            <div class="muse-actions">
+              <button type="button" class="muse-btn muse-btn-danger" id="muse-ms-delete-yes">
+                Delete it
+              </button>
+              <button type="button" class="muse-btn muse-btn-quiet" id="muse-ms-delete-no">
+                Keep it
+              </button>
+            </div>
+            <p class="muse-error hidden" id="muse-ms-delete-error" role="alert"></p>
+          </div>
+        </section>
+      </section>
+
+      <!-- ── A chapter: read first, at the reading width (M-501; MS2, ED1) ── -->
+      <section class="hidden" id="muse-chapter">
+        <nav class="muse-trail" id="muse-ch-trail" aria-label="Where you are"></nav>
+        <p class="muse-error hidden" id="muse-ch-error" role="alert"></p>
+
+        <header class="muse-ch-head">
+          <p class="muse-e-type" id="muse-ch-where"></p>
+          <h1 class="muse-ch-title" id="muse-ch-title"></h1>
+          <p class="muse-hint" id="muse-ch-meta"></p>
+          <p class="muse-hint muse-ch-retired hidden" id="muse-ch-retired">
+            This chapter is retired: it isn't in the contents.
+          </p>
+        </header>
+        <!-- Kept in sight while reading, so Edit opens where the reader is (ED1) -->
+        <div class="muse-ch-bar" id="muse-ch-readbar">
+          <!-- One Edit for the page (M-601; QM9–QM13) -->
+          <button
+            type="button"
+            class="muse-btn muse-btn-quiet muse-edit-toggle"
+            id="muse-ch-edit"
+            aria-pressed="false"
+          >
+            Edit
+          </button>
+          <!-- A bookmark at the line being read or written (M-503; MS3) -->
+          <button
+            type="button"
+            class="muse-btn muse-btn-quiet muse-btn-small"
+            id="muse-ch-bookmark"
+            aria-label="Bookmark this line"
+            title="Bookmark this line"
+          >
+            🔖
+          </button>
+          <!-- The text's size and width, kept on this device (MS2) -->
+          <div class="muse-ch-tools muse-read-only" role="group" aria-label="Reading">
+            <button
+              type="button"
+              class="muse-btn muse-btn-quiet muse-btn-small"
+              id="muse-ch-smaller"
+              aria-label="Smaller text"
+            >
+              A−
+            </button>
+            <button
+              type="button"
+              class="muse-btn muse-btn-quiet muse-btn-small"
+              id="muse-ch-larger"
+              aria-label="Larger text"
+            >
+              A+
+            </button>
+            <button
+              type="button"
+              class="muse-btn muse-btn-quiet muse-btn-small"
+              id="muse-ch-narrower"
+              aria-label="Narrower lines"
+            >
+              ⇥⇤
+            </button>
+            <button
+              type="button"
+              class="muse-btn muse-btn-quiet muse-btn-small"
+              id="muse-ch-wider"
+              aria-label="Wider lines"
+            >
+              ⇤⇥
+            </button>
+          </div>
+        </div>
+
+        <p class="muse-done hidden" id="muse-ch-bm-status" role="status"></p>
+        <p class="muse-error hidden" id="muse-ch-bm-error" role="alert"></p>
+
+        <!-- Writing (M-502; ED1–ED6): saved by itself, so the form is quiet to
+             the page's Edit (it never asks before Done) -->
+        <form
+          class="muse-card muse-form muse-edit-only hidden"
+          id="muse-ch-form"
+          novalidate
+          data-muse-quiet
+        >
+          <div class="muse-ch-fields">
+            <div class="muse-ch-field">
+              <label class="muse-label" for="muse-ch-title-input">Title</label>
+              <input
+                class="muse-input"
+                id="muse-ch-title-input"
+                maxlength="200"
+                autocomplete="off"
+              />
+            </div>
+            <div class="muse-ch-field">
+              <label class="muse-label" for="muse-ch-status">Status</label>
+              <select class="muse-input muse-select" id="muse-ch-status"></select>
+            </div>
+          </div>
+
+          <div class="muse-ed-bar" id="muse-ch-bar" role="toolbar" aria-label="Writing">
+            <button type="button" class="muse-ed-btn" id="muse-ch-bold" aria-label="Bold">
+              <strong>B</strong>
+            </button>
+            <button type="button" class="muse-ed-btn" id="muse-ch-italic" aria-label="Italic">
+              <em>I</em>
+            </button>
+            <button type="button" class="muse-ed-btn" id="muse-ch-heading" aria-label="Heading">
+              H
+            </button>
+            <button type="button" class="muse-ed-btn" id="muse-ch-break" aria-label="Scene break">
+              ⁂
+            </button>
+            <button
+              type="button"
+              class="muse-ed-btn"
+              id="muse-ch-link"
+              aria-label="Link an element"
+            >
+              @
+            </button>
+            <button
+              type="button"
+              class="muse-ed-btn"
+              id="muse-ch-image"
+              aria-label="Image"
+              aria-expanded="false"
+              aria-controls="muse-ch-images"
+            >
+              Image
+            </button>
+            <button type="button" class="muse-ed-btn" id="muse-ch-undo" aria-label="Undo">↶</button>
+            <button type="button" class="muse-ed-btn" id="muse-ch-redo" aria-label="Redo">↷</button>
+            <span class="muse-ed-gap"></span>
+            <span class="muse-ed-saved" id="muse-ch-saved" role="status" aria-live="polite"></span>
+            <button
+              type="button"
+              class="muse-ed-btn"
+              id="muse-ch-full"
+              aria-label="Full screen"
+              aria-pressed="false"
+            >
+              ⤢
+            </button>
+            <button
+              type="button"
+              class="muse-ed-btn muse-ch-close-full"
+              id="muse-ch-close-full"
+              aria-label="Close full screen"
+            >
+              Close
+            </button>
+          </div>
+
+          <!-- An image into the text (MN4, ED5): uploaded, from the studio, or by link -->
+          <div class="muse-ch-images hidden" id="muse-ch-images" data-muse-quiet>
+            <div id="muse-ch-images-add"></div>
+            <div class="muse-ch-image-url">
+              <label class="muse-label" for="muse-ch-im-url">Or by link</label>
+              <div class="muse-ch-image-row">
+                <input
+                  class="muse-input"
+                  id="muse-ch-im-url"
+                  type="url"
+                  inputmode="url"
+                  autocomplete="off"
+                  placeholder="https://…"
+                />
+                <button type="button" class="muse-btn muse-btn-quiet" id="muse-ch-im-fetch">
+                  Bring it in
+                </button>
+              </div>
+              <p class="muse-hint">
+                It is brought into the studio, so it stays when the page it came from changes.
+              </p>
+            </div>
+            <p class="muse-done hidden" id="muse-ch-url-status" role="status"></p>
+            <p class="muse-error hidden" id="muse-ch-url-error" role="alert"></p>
+          </div>
+
+          <div class="muse-ed" id="muse-ch-editor"></div>
+          <!-- Without the editor (it couldn't load): the text in a plain box -->
+          <textarea
+            class="muse-input muse-textarea muse-ch-box hidden"
+            id="muse-ch-text-input"
+            rows="24"
+            aria-label="Text"
+            placeholder="Markdown. Type @ to link an element; a line of *** is a scene break."
+          ></textarea>
+          <p class="muse-hint" id="muse-ch-count" aria-live="polite"></p>
+          <p class="muse-hint" id="muse-ch-today" aria-live="polite"></p>
+          <p class="muse-error hidden" id="muse-ch-form-error" role="alert"></p>
+
+          <div class="muse-ch-notes-field">
+            <label class="muse-label" for="muse-ch-notes-input">Notes</label>
+            <textarea
+              class="muse-input muse-textarea"
+              id="muse-ch-notes-input"
+              rows="6"
+              placeholder="Your own: not part of the text or its count."
+            ></textarea>
+          </div>
+        </form>
+
+        <article class="muse-ch-text" id="muse-ch-text" aria-labelledby="muse-ch-title"></article>
+        <p class="muse-empty hidden" id="muse-ch-empty">Nothing written yet.</p>
+
+        <nav class="muse-ch-nav" id="muse-ch-nav" aria-label="Chapters">
+          <a class="muse-ch-step muse-ch-prev hidden" id="muse-ch-prev" href="#/"></a>
+          <a class="muse-ch-step muse-ch-next hidden" id="muse-ch-next" href="#/"></a>
+        </nav>
+
+        <section class="muse-card hidden" id="muse-ch-bms-card" aria-labelledby="muse-ch-bms-h">
+          <h2 class="muse-heading" id="muse-ch-bms-h">Bookmarks in this chapter</h2>
+          <div class="muse-bm-list" id="muse-ch-bms"></div>
+        </section>
+
+        <section class="muse-card hidden" id="muse-ch-notes-card" aria-labelledby="muse-ch-notes-h">
+          <h2 class="muse-heading" id="muse-ch-notes-h">Notes</h2>
+          <div class="muse-reading" id="muse-ch-notes"></div>
+        </section>
+
+        <section
+          class="muse-card muse-versions muse-edit-only"
+          id="muse-ch-versions"
+          data-muse-quiet
+        >
+          <h2 class="muse-heading">Versions</h2>
+          <div id="muse-ch-versions-box"></div>
+        </section>
+
+        <section class="muse-card muse-danger-card muse-edit-only" id="muse-ch-danger">
+          <button type="button" class="muse-btn muse-btn-danger" id="muse-ch-retire">
+            Retire chapter
+          </button>
+          <button type="button" class="muse-btn hidden" id="muse-ch-restore">Bring it back</button>
+          <p class="muse-hint" id="muse-ch-retire-hint">
+            A retired chapter leaves the contents and the counts, and can be brought back.
+          </p>
+          <p class="muse-error hidden" id="muse-ch-retire-error" role="alert"></p>
+        </section>
+      </section>
+
       <!-- ── Every element whose text holds some words (M-106) ── -->
       <section class="hidden" id="muse-text">
         <nav class="muse-trail" id="muse-s-trail" aria-label="Where you are"></nav>
@@ -849,7 +1337,7 @@
             type="search"
             maxlength="200"
             autocomplete="off"
-            placeholder="Words in bios, appearances and fields"
+            placeholder="Words in bios, fields and chapters"
           />
           <button type="submit" class="muse-btn">Search</button>
         </form>
@@ -1154,6 +1642,10 @@
     <script src="/apps/muse/js/links.js"></script>
     <script src="/apps/muse/js/classes.js"></script>
     <script src="/apps/muse/js/schematics.js"></script>
+    <script src="/apps/muse/js/words.js"></script>
+    <script src="/apps/muse/js/days.js"></script>
+    <script src="/apps/muse/js/bookmarks.js"></script>
+    <script src="/apps/muse/js/manuscripts.js"></script>
     <script src="/apps/muse/js/model.js"></script>
     <script src="/apps/muse/js/versions.js"></script>
     <script src="/apps/muse/js/revert.js"></script>
@@ -1162,9 +1654,12 @@
     <script src="/apps/muse/js/elements.js"></script>
     <script src="/apps/muse/js/class-store.js"></script>
     <script src="/apps/muse/js/schematic-store.js"></script>
+    <script src="/apps/muse/js/manuscript-store.js"></script>
+    <script src="/apps/muse/js/bookmark-list.js"></script>
     <script src="/apps/muse/js/version-store.js"></script>
     <script src="/apps/muse/js/version-form.js"></script>
     <script src="/apps/muse/js/suggest.js"></script>
+    <script src="/apps/muse/js/editor-marks.js"></script>
     <script src="/apps/muse/js/search.js"></script>
     <script src="/apps/muse/js/text-search.js"></script>
     <script src="/apps/muse/js/trail.js"></script>
@@ -1189,6 +1684,8 @@
     <script src="/apps/muse/js/print.js"></script>
     <script src="/apps/muse/js/classifications.js"></script>
     <script src="/apps/muse/js/class-page.js"></script>
+    <script src="/apps/muse/js/manuscripts-page.js"></script>
+    <script src="/apps/muse/js/chapter-page.js"></script>
     <script src="/apps/muse/js/app.js"></script>
 
     <script>

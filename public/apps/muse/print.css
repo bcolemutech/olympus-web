@@ -42,6 +42,11 @@ body {
 .muse-tl-card,
 .muse-sc-zoom,
 .muse-sc-tabs,
+.muse-ch-tools,
+.muse-ch-bar,
+.muse-ch-nav,
+.muse-ms-tools,
+.muse-ms-row-tools,
 .muse-photo-strip,
 .muse-versions,
 .muse-print-only-off,
@@ -326,4 +331,158 @@ html[data-muse-print='sheet'] #muse-print-sheet {
   flex-wrap: wrap;
   gap: 0 1rem;
   padding: 0.15rem 0;
+}
+
+/* A manuscript as a book (BK1; M-504 / #1007): #muse-print-sheet[data-kind='book'].
+ * The page size, margins and the page number in the foot are an @page rule
+ * ./js/print.js writes for the size chosen (A5, or 6 × 9 in); here is the
+ * type. A serif face, a title page and contents, each act and chapter on a
+ * page of its own, paragraphs indented, a scene break a centred mark, pictures
+ * fitted to the page with their captions. */
+.muse-print-sheet[data-kind='book'] {
+  font-family: Georgia, 'Times New Roman', serif;
+  font-size: 11pt;
+  line-height: 1.5;
+}
+
+.muse-bk-title {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  min-height: 140mm;
+  text-align: center;
+  break-after: page;
+  page-break-after: always;
+}
+
+.muse-bk-title-text {
+  margin: 0 0 0.6em;
+  font-size: 26pt;
+  line-height: 1.2;
+}
+
+.muse-bk-project {
+  margin: 0;
+  font-size: 12pt;
+  font-style: italic;
+  color: #555 !important;
+}
+
+.muse-bk-toc {
+  break-after: page;
+  page-break-after: always;
+}
+
+.muse-bk-toc-title {
+  margin: 0 0 1em;
+  font-size: 16pt;
+  text-align: center;
+}
+
+.muse-bk-toc-act {
+  margin: 1em 0 0.2em;
+  font-weight: bold;
+}
+
+.muse-bk-toc-list {
+  margin: 0;
+  padding: 0 0 0 1.6em;
+}
+
+.muse-bk-act {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  min-height: 120mm;
+  text-align: center;
+  break-before: page;
+  page-break-before: always;
+}
+
+.muse-bk-act-no {
+  margin: 0 0 0.3em;
+  font-size: 11pt;
+  letter-spacing: 0.15em;
+  text-transform: uppercase;
+  color: #555 !important;
+}
+
+.muse-bk-act-title {
+  margin: 0;
+  font-size: 22pt;
+}
+
+.muse-bk-chapter {
+  break-before: page;
+  page-break-before: always;
+}
+
+.muse-bk-chapter-no {
+  margin: 12mm 0 0.2em;
+  font-size: 10pt;
+  letter-spacing: 0.15em;
+  text-align: center;
+  text-transform: uppercase;
+  color: #555 !important;
+}
+
+.muse-bk-chapter-title {
+  margin: 0 0 1.4em;
+  font-size: 17pt;
+  text-align: center;
+}
+
+.muse-bk-text {
+  text-align: justify;
+  hyphens: auto;
+  -webkit-hyphens: auto;
+}
+
+.muse-bk-block {
+  margin: 0;
+}
+
+.muse-bk-block p,
+.muse-bk-block ul,
+.muse-bk-block ol,
+.muse-bk-block blockquote {
+  margin: 0;
+}
+
+.muse-bk-block + .muse-bk-block {
+  text-indent: 1.4em;
+}
+
+/* No indent after a break, a heading or a picture, or at the start. */
+.muse-bk-break + .muse-bk-block {
+  text-indent: 0;
+}
+
+.muse-bk-break {
+  margin: 1em 0;
+  text-align: center;
+  letter-spacing: 0.5em;
+  break-inside: avoid;
+}
+
+.muse-bk-text .muse-figure,
+.muse-bk-text figure {
+  display: block;
+  margin: 1em auto;
+  text-align: center;
+  text-indent: 0;
+  break-inside: avoid;
+  page-break-inside: avoid;
+}
+
+.muse-bk-text img {
+  max-width: 100% !important;
+  max-height: 110mm !important;
+}
+
+.muse-bk-text .muse-figcaption {
+  display: block;
+  font-size: 9pt;
+  font-style: italic;
+  color: #555 !important;
 }

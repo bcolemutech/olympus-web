@@ -7,7 +7,16 @@
     "test": "jest --forceExit"
   },
   "devDependencies": {
+    "@codemirror/commands": "6.11.1",
+    "@codemirror/language": "6.13.1",
+    "@codemirror/state": "6.7.6",
+    "@codemirror/streamparser": "6.0.0",
+    "@codemirror/view": "6.43.15",
     "@firebase/rules-unit-testing": "^3.0.0",
+    "@lezer/common": "1.5.5",
+    "@lezer/highlight": "1.2.5",
+    "@marijn/find-cluster-break": "1.0.4",
+    "crelt": "1.0.7",
     "firebase": "^10.0.0",
     "firebase-admin": "^13.0.0",
     "firebase-functions": "^6.0.0",
@@ -18,7 +27,9 @@
     "pixi.js": "8.21.0",
     "playwright": "1.63.0",
     "pngjs": "7.0.0",
-    "preact": "10.29.8"
+    "preact": "10.29.8",
+    "style-mod": "4.1.5",
+    "w3c-keyname": "2.2.8"
   },
   "jest": {
     "testEnvironment": "node",
