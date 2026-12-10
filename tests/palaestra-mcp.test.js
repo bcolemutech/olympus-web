@@ -520,6 +520,72 @@ describe('a league of eight', () => {
     expect((await db.collection('palaestra_matches').get()).size).toBe(before);
   });
 
+  test('get_match shows a match scored rack by rack, each rack’s breaker and flags (P-302)', async () => {
+    const { leagueId } = await leagueOfEight();
+    const list = await call(boss, 'list_players', { league: leagueId });
+    const id = (name) => list.players.find((p) => p.name === name).id;
+    const [eli, hal] = [id('Eli Fox'), id('Hal Ito')];
+    const caller = { uid: 'boss', appAdmin: true };
+    const started = await built.matches.start(caller, {
+      leagueId,
+      playerIds: [eli, hal],
+      gameType: 9,
+      firstBreak: hal,
+    });
+    const matchId = started.data.match.id;
+    await built.matches.recordGame(caller, {
+      matchId,
+      rack: 1,
+      winnerId: hal,
+      flags: ['breakAndRun'],
+    });
+    await built.matches.recordGame(caller, {
+      matchId,
+      rack: 2,
+      winnerId: hal,
+      flags: ['moneyScratch'],
+    });
+    // Hal broke rack 3 again, though it was Eli's turn.
+    await built.matches.recordGame(caller, { matchId, rack: 3, winnerId: eli, brokeId: hal });
+    const got = await call(boss, 'get_match', { match: matchId });
+    expect(got.games).toEqual([
+      {
+        rack: 1,
+        winner: { id: hal, name: 'Hal Ito' },
+        brokeBy: { id: hal, name: 'Hal Ito' },
+        flags: ['break-and-run'],
+      },
+      {
+        rack: 2,
+        winner: { id: hal, name: 'Hal Ito' },
+        brokeBy: { id: eli, name: 'Eli Fox' },
+        flags: ['scratch on the money ball'],
+      },
+      {
+        rack: 3,
+        winner: { id: eli, name: 'Eli Fox' },
+        brokeBy: { id: hal, name: 'Hal Ito' },
+        flags: [],
+      },
+    ]);
+    expect(got.players.map((p) => p.games)).toEqual([1, 2]);
+    // A match entered by its final score has no racks to show.
+    const preview = await call(boss, 'preview_race', {
+      playerA: 'Ann Lee',
+      playerB: 'Dee Wu',
+      league: leagueId,
+    });
+    const whole = await call(boss, 'record_match', {
+      league: leagueId,
+      playerA: 'Ann Lee',
+      playerB: 'Dee Wu',
+      gamesA: preview.players[0].target,
+      gamesB: 0,
+      gameType: 8,
+    });
+    expect((await call(boss, 'get_match', { match: whole.match.id })).games).toBeNull();
+  });
+
   test('every write is audited as the connector’s', async () => {
     const { leagueId } = await leagueOfEight();
     const recorded = await call(boss, 'record_match', {

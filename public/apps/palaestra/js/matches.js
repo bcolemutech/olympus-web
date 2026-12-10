@@ -3,9 +3,11 @@
 
   // A league's matches (planning/the-palaestra-design.md §6.2, §6.3, §13.1,
   // §13.2; P-205 / #962): the Matches tab lists them, newest first; New match
-  // sets one up (opponent, the race with its odds, the game) and starts it;
-  // a match shows its race as `Bob Marsh 5 : 3 Ann Lee` with pips toward each
-  // target, and takes its final score with two steppers held to the race.
+  // sets one up (opponent, the race with its odds, the coin, who breaks, the
+  // game) and starts it; a match shows its race as `Bob Marsh 5 : 3 Ann Lee`
+  // with pips toward each target, and is scored rack by rack by the live
+  // scorer (live.js, P-302) or by its final score with two steppers held to
+  // the race, never both.
   // Its players void it while it's live; admins edit a final score and void
   // a recorded match. Every change is a
   // callable's (§9): the page reads, and says in words what came back.
@@ -523,7 +525,7 @@
 
   // Two steppers for a final score (§13.2's quick result), each held to its
   // player's target; `done(score)` runs with a score that fits the race.
-  function scorer(match, start, label, done, onCancel) {
+  function scorer(match, start, label, done, onCancel, cancelText) {
     var wrap = el('div', 'pal-scorer');
     var score = {};
     match.playerIds.forEach(function (id) {
@@ -540,7 +542,8 @@
     submit.dataset.action = 'submit-score';
     actions.appendChild(submit);
     if (onCancel) {
-      var cancel = button('Cancel');
+      var cancel = button(cancelText || 'Cancel');
+      cancel.dataset.action = 'cancel-score';
       cancel.addEventListener('click', onCancel);
       actions.appendChild(cancel);
     }
@@ -662,6 +665,7 @@
   }
 
   function drawMatch(id, match) {
+    Palaestra.live.stop();
     var view = $('pal-match-view');
     view.textContent = '';
     view.appendChild(backButton());
@@ -798,29 +802,63 @@
       if (actions.children.length) body.appendChild(actions);
     }
 
-    if (match.status === 'live' && mayPlay(match.playerIds)) {
+    // Asks, then records the final score (the scorer's or the steppers').
+    function finishWith(score) {
+      var ids = strongFirst(match);
+      confirm(
+        card,
+        'Record ' +
+          nameOf(ids[0]) +
+          ' ' +
+          score[ids[0]] +
+          '–' +
+          score[ids[1]] +
+          ' ' +
+          nameOf(ids[1]) +
+          ' as the final score? After this only an admin can change it.',
+        'Record result',
+        function () {
+          return call('palaestraRecordResult', { matchId: id, score: score }).then(after, fail);
+        }
+      );
+    }
+
+    // A live match its players score rack by rack (P-302), or, until a rack
+    // is scored, by its final score with the steppers (MA4).
+    function showLive() {
+      body.textContent = '';
+      Palaestra.live.mount(body, {
+        id: id,
+        match: match,
+        nameOf: nameOf,
+        tierText: tierText,
+        strongFirst: strongFirst,
+        say: function (text) {
+          Palaestra.say(error, '');
+          Palaestra.say(status, text);
+        },
+        fail: function (text) {
+          Palaestra.say(error, text);
+        },
+        finish: finishWith,
+        quick: showQuick,
+        changed: function () {
+          showMatch(id);
+        },
+      });
+      drawActions();
+    }
+
+    function showQuick() {
+      body.textContent = '';
       body.appendChild(
-        scorer(match, null, 'Finish match', function (score) {
-          var ids = strongFirst(match);
-          confirm(
-            card,
-            'Record ' +
-              nameOf(ids[0]) +
-              ' ' +
-              score[ids[0]] +
-              '–' +
-              score[ids[1]] +
-              ' ' +
-              nameOf(ids[1]) +
-              ' as the final score? After this only an admin can change it.',
-            'Record result',
-            function () {
-              return call('palaestraRecordResult', { matchId: id, score: score }).then(after, fail);
-            }
-          );
-        })
+        scorer(match, null, 'Finish match', finishWith, showLive, 'Score rack by rack')
       );
       drawActions();
+    }
+
+    if (match.status === 'live' && mayPlay(match.playerIds)) {
+      showLive();
     } else {
       drawScore();
       if (match.status === 'live') {
@@ -849,6 +887,7 @@
         });
       }
       league = current;
+      Palaestra.live.stop();
       Palaestra.show($('pal-matches-list-view'), !sub);
       Palaestra.show($('pal-match-setup'), false);
       Palaestra.show($('pal-match-view'), false);

@@ -846,6 +846,125 @@
   }
 }
 
+/* The live scorer (P-302): two big halves, a tap gives that player the rack. */
+.pal-live-break {
+  margin: 1rem 0 0.5rem;
+  color: var(--pal-accent-strong);
+  font-weight: 600;
+}
+
+.pal-halves {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 0.75rem;
+}
+
+.pal-half {
+  position: relative;
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.35rem;
+  min-height: 12rem;
+  padding: 1rem 0.5rem;
+  border: 2px solid var(--pal-line);
+  border-radius: 12px;
+  background: var(--pal-accent-soft);
+  color: #fff;
+  font: inherit;
+  cursor: pointer;
+  touch-action: manipulation;
+}
+
+.pal-half:disabled {
+  cursor: default;
+  opacity: 0.6;
+}
+
+.pal-half:focus-visible {
+  outline: 2px solid var(--pal-accent-strong);
+  outline-offset: 2px;
+}
+
+.pal-half-name {
+  font-weight: 700;
+  overflow-wrap: anywhere;
+  text-align: center;
+}
+
+.pal-half-race {
+  color: var(--pal-muted);
+  font-size: 0.85rem;
+}
+
+/* White on the darkest tint: well over 7:1 (§13.1). */
+.pal-half-score {
+  font-size: 4rem;
+  line-height: 1;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
+.pal-half .pal-pips {
+  justify-content: center;
+}
+
+/* The one animation (§13.1): a ball drops into the winner's half. */
+.pal-ball {
+  position: absolute;
+  top: -24px;
+  left: calc(50% - 12px);
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  background: #fff;
+  animation: pal-ball-drop 0.6s ease-in forwards;
+  pointer-events: none;
+}
+
+@keyframes pal-ball-drop {
+  to {
+    transform: translateY(14rem);
+    opacity: 0;
+  }
+}
+
+.pal-sheet {
+  margin-top: 0.75rem;
+  padding: 0.75rem 1rem 1rem;
+  border: 1px solid var(--pal-line);
+  border-radius: 12px;
+  background: #111827;
+}
+
+.pal-sheet-title {
+  margin: 0;
+  font-weight: 700;
+  color: #fff;
+}
+
+.pal-toast {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  margin-top: 0.75rem;
+  padding: 0.25rem 0.25rem 0.25rem 1rem;
+  border-radius: 12px;
+  background: #1f2937;
+  color: #fff;
+}
+
+.pal-toast-text {
+  flex: 1;
+}
+
+.pal-toast [data-action='undo-tap'] {
+  flex: 0 0 auto;
+  width: auto;
+  min-width: 5.5rem;
+}
+
 /* The setup's coin (P-301): spun once on a flip; the result is also in words. */
 .pal-coin-card {
   display: flex;

@@ -4,6 +4,7 @@ const { Timestamp } = require('firebase-admin/firestore');
 const { HttpsError } = require('firebase-functions/v2/https');
 const races = require('./race');
 const breaks = require('./breaks');
+const config = require('./config');
 const { addAudit, plain } = require('./audit');
 const { canManage, actorOf } = require('./access');
 const { pairingId } = require('./players');
@@ -19,6 +20,8 @@ const { pairingId } = require('./players');
  *   const matches = createMatchService({ db });
  *   matches.start(caller, { leagueId, playerIds: [a, b], gameType, firstBreak? })
  *   matches.record(caller, { matchId, score: { [a]: n, [b]: m } })
+ *   matches.recordGame(caller, { matchId, rack, winnerId, flags?, brokeId?, requestId? })
+ *   matches.undoGame(caller, { matchId, rack, requestId? })
  *   matches.edit(caller, { matchId, score })
  *   matches.void(caller, { matchId, reason? })
  *
@@ -45,6 +48,18 @@ const { pairingId } = require('./players');
  * that doesn't know, as the connector's `record_match` can't), and the match
  * keeps the league's break format as it was (`breakFormat`), as the race is
  * kept. Who breaks each rack after that is worked out by breaks.js.
+ *
+ * **Rack by rack** (§6.2; RA8, MA4, MA6; P-302 / #1015): the live scorer
+ * records a match's games one at a time, in `games[]`, each
+ * `{ rack, winnerId, flags, brokeId?, requestId?, by, at }`, the shape the
+ * rating fit reads (rating.js `gamesOf`). A rack is keyed by its number: the
+ * next one is taken; the same request again (its `requestId`) is answered as
+ * done; a rack already scored otherwise is refused with what it holds
+ * (`already-exists`), so two phones can't score one rack twice. `brokeId` is
+ * kept only where the table did something other than breaks.js works out.
+ * Undo takes back the last rack only, and only the one named. The match's
+ * `score` always follows its games, and `gamesVersion` counts every write to
+ * them. Once a game is scored, the final score comes only from the games.
  */
 
 const PLAYERS = 'palaestra_players';
@@ -74,6 +89,45 @@ function cleanFirstBreak(value, ids) {
   if (value === undefined || value === null) return null;
   if (!ids.includes(value)) throw bad('Who breaks first is one of the two players.');
   return value;
+}
+
+const REQUEST = /^[A-Za-z0-9_-]{1,64}$/;
+const RACK_MAX = 99;
+
+function cleanRack(value) {
+  if (!Number.isInteger(value) || value < 1 || value > RACK_MAX) {
+    throw bad('A rack is a whole number, from 1.');
+  }
+  return value;
+}
+
+function cleanRequestId(value) {
+  if (value === undefined || value === null) return null;
+  if (typeof value !== 'string' || !REQUEST.test(value)) {
+    throw bad('A request ID is up to 64 letters, digits, - or _.');
+  }
+  return value;
+}
+
+function cleanFlags(value) {
+  if (value === undefined || value === null) return [];
+  if (!Array.isArray(value)) throw bad('A rack’s flags are a list.');
+  const known = config.GAME_FLAGS;
+  for (const flag of value) {
+    if (!known.includes(flag)) throw bad(`A rack’s flags are some of: ${known.join(', ')}.`);
+  }
+  // Kept in the config's order, each once.
+  return known.filter((flag) => value.includes(flag));
+}
+
+// Each player's games won, from a match's games.
+function tally(match, games) {
+  const score = {};
+  for (const id of match.playerIds) score[id] = 0;
+  for (const game of games) {
+    if (game && Object.prototype.hasOwnProperty.call(score, game.winnerId)) score[game.winnerId]++;
+  }
+  return score;
 }
 
 function cleanReason(value) {
@@ -279,8 +333,28 @@ function createMatchService({ db, now = () => Timestamp.now() }) {
             : 'This match was voided.'
         );
       }
-      const { score, winnerId } = checkScore(match, data.score, names);
       const [a, b] = match.playerIds;
+      // A match scored rack by rack ends at its games' score (MA4).
+      const games = Array.isArray(match.games) ? match.games : [];
+      let given = data.score;
+      if (games.length) {
+        const counted = tally(match, games);
+        if (given !== undefined && given !== null) {
+          const same =
+            given &&
+            typeof given === 'object' &&
+            Object.keys(given).length === 2 &&
+            given[a] === counted[a] &&
+            given[b] === counted[b];
+          if (!same) {
+            throw refused(
+              `The score comes from the racks scored: ${names[a]} ${counted[a]}–${counted[b]} ${names[b]}.`
+            );
+          }
+        }
+        given = counted;
+      }
+      const { score, winnerId } = checkScore(match, given, names);
       const pairingRef = leaguesRef.doc(match.leagueId).collection('pairings').doc(pairingId(a, b));
       const pairingSnap = await tx.get(pairingRef);
 
@@ -308,6 +382,153 @@ function createMatchService({ db, now = () => Timestamp.now() }) {
       return {
         success: true,
         message: `${names[winnerId]} won ${score[winnerId]}–${score[loser]} against ${names[loser]}.`,
+        data: { match: { id: ref.id, ...plain({ ...match, ...changes }) } },
+      };
+    });
+  }
+
+  // A live match the caller may score (D6), read in a transaction.
+  async function readLive(tx, who, matchId, what) {
+    const { ref, match } = await readMatch(tx, matchId);
+    const { league, players, names } = await readSides(tx, match);
+    if (!mayPlay(who, league, players)) {
+      throw new HttpsError(
+        'permission-denied',
+        `Only one of the two players, an admin of the league, or an app admin may ${what} this match.`
+      );
+    }
+    if (match.status !== 'live') {
+      throw refused(
+        match.status === 'final' ? 'This match is recorded already.' : 'This match was voided.'
+      );
+    }
+    return { ref, match, names, games: Array.isArray(match.games) ? match.games : [] };
+  }
+  // ── Score one rack (the live scorer) ──────────────────
+  async function recordGame(who, data) {
+    const rack = cleanRack(data.rack);
+    const requestId = cleanRequestId(data.requestId);
+    const flags = cleanFlags(data.flags);
+    if (flags.includes('moneyScratch') && flags.length > 1) {
+      throw bad(
+        'A scratch on the money ball loses the rack, so it can’t also be a break-and-run or the money ball on the break.'
+      );
+    }
+    return db.runTransaction(async (tx) => {
+      const { ref, match, names, games } = await readLive(tx, who, data.matchId, 'score');
+      const [a, b] = match.playerIds;
+      const winnerId = data.winnerId;
+      if (winnerId !== a && winnerId !== b) throw bad('A rack is won by one of the two players.');
+      const brokeGiven = data.brokeId === undefined || data.brokeId === null ? null : data.brokeId;
+      if (brokeGiven !== null && brokeGiven !== a && brokeGiven !== b) {
+        throw bad('A rack is broken by one of the two players.');
+      }
+
+      // Keyed by rack (MA6): the same request is done; another is refused.
+      if (rack <= games.length) {
+        const held = games[rack - 1];
+        if (requestId && held.requestId === requestId) {
+          return {
+            success: true,
+            message: `Rack ${rack} is scored already.`,
+            data: { match: { id: ref.id, ...plain(match) }, done: true },
+          };
+        }
+        throw new HttpsError(
+          'already-exists',
+          `Rack ${rack} is scored already: ${names[held.winnerId] || held.winnerId} won it.`,
+          { rack, winnerId: held.winnerId }
+        );
+      }
+      if (rack > games.length + 1) {
+        throw refused(
+          games.length
+            ? `Rack ${games.length + 1} comes before rack ${rack}.`
+            : 'The first rack is rack 1.'
+        );
+      }
+      const before = tally(match, games);
+      const over = [a, b].find((id) => before[id] >= match.race[id]);
+      if (over) {
+        throw refused(
+          `${names[over]} has reached their race (${match.race[over]}): finish the match.`
+        );
+      }
+
+      // Who broke: the worked-out breaker, unless the table did otherwise.
+      const worked = breaks.next(match, games);
+      let broke = brokeGiven || worked;
+      if (!broke && (flags.includes('breakAndRun') || flags.includes('breakIn'))) {
+        broke = winnerId; // a break-and-run or a break-in is the breaker's
+      }
+      if (broke && broke !== winnerId) {
+        if (flags.includes('breakAndRun')) {
+          throw bad(`A break-and-run is won by whoever broke: ${names[broke]} broke this rack.`);
+        }
+        if (flags.includes('breakIn')) {
+          throw bad(
+            `The money ball on the break wins for whoever broke: ${names[broke]} broke this rack.`
+          );
+        }
+      }
+      const game = { rack, winnerId, flags, by: who.uid, at: now() };
+      if (broke && broke !== worked) game.brokeId = broke;
+      if (requestId) game.requestId = requestId;
+      const next = games.concat([game]);
+      const score = tally(match, next);
+      const changes = { games: next, score, gamesVersion: (match.gamesVersion || 0) + 1 };
+      tx.update(ref, changes);
+      addAudit(tx, db, {
+        actor: actorOf(who),
+        action: 'match.game',
+        leagueId: match.leagueId,
+        target: { type: 'match', id: ref.id },
+        after: { rack, winnerId, flags, brokeId: game.brokeId || null, score },
+      });
+      return {
+        success: true,
+        message: `Rack ${rack} to ${names[winnerId]}: ${names[a]} ${score[a]}–${score[b]} ${names[b]}.`,
+        data: { match: { id: ref.id, ...plain({ ...match, ...changes }) } },
+      };
+    });
+  }
+
+  // ── Take back the last rack ───────────────────────────
+  async function undoGame(who, data) {
+    const rack = cleanRack(data.rack);
+    const requestId = cleanRequestId(data.requestId);
+    return db.runTransaction(async (tx) => {
+      const { ref, match, names, games } = await readLive(tx, who, data.matchId, 'score');
+      if (rack > games.length) {
+        return {
+          success: true,
+          message: `Rack ${rack} isn’t scored: nothing to undo.`,
+          data: { match: { id: ref.id, ...plain(match) }, done: true },
+        };
+      }
+      if (rack < games.length) {
+        throw refused(`Only the last rack can be undone, and rack ${games.length} came after it.`);
+      }
+      const last = games[rack - 1];
+      if (requestId && last.requestId !== requestId) {
+        throw refused(`Rack ${rack} was scored again since: it is someone else’s now.`);
+      }
+      const [a, b] = match.playerIds;
+      const next = games.slice(0, -1);
+      const score = tally(match, next);
+      const changes = { games: next, score, gamesVersion: (match.gamesVersion || 0) + 1 };
+      tx.update(ref, changes);
+      addAudit(tx, db, {
+        actor: actorOf(who),
+        action: 'match.undo',
+        leagueId: match.leagueId,
+        target: { type: 'match', id: ref.id },
+        before: { rack, winnerId: last.winnerId, flags: last.flags || [] },
+        after: { score },
+      });
+      return {
+        success: true,
+        message: `Took back rack ${rack}: ${names[a]} ${score[a]}–${score[b]} ${names[b]}.`,
         data: { match: { id: ref.id, ...plain({ ...match, ...changes }) } },
       };
     });
@@ -427,7 +648,7 @@ function createMatchService({ db, now = () => Timestamp.now() }) {
     });
   }
 
-  return { start, record, edit, void: voidMatch };
+  return { start, record, edit, void: voidMatch, recordGame, undoGame };
 }
 
-module.exports = { createMatchService, checkScore, GAME_TYPES };
+module.exports = { createMatchService, checkScore, tally, GAME_TYPES };

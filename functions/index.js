@@ -750,6 +750,17 @@ exports.palaestraRecordResult = onCall(async (request) =>
   palaestraMatches().record(palaestraAccess.callerOf(request), request.data || {})
 );
 
+// Score one rack of a live match, keyed by its number (P-302): one of its
+// players, a league admin or an app admin.
+exports.palaestraRecordGame = onCall(async (request) =>
+  palaestraMatches().recordGame(palaestraAccess.callerOf(request), request.data || {})
+);
+
+// Take back a live match's last rack (P-302).
+exports.palaestraUndoGame = onCall(async (request) =>
+  palaestraMatches().undoGame(palaestraAccess.callerOf(request), request.data || {})
+);
+
 // Correct a final score (admins); the ratings refit through the trigger.
 exports.palaestraEditMatch = onCall(async (request) =>
   palaestraMatches().edit(palaestraAccess.callerOf(request), request.data || {})
