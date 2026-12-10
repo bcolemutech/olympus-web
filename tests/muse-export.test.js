@@ -402,6 +402,100 @@ describe('the export', () => {
     expect(meta.metadata.expires).toBe(done.expiresAt);
   });
 
+  test('a manuscript’s folder holds its README, a page per live chapter by act, and their images (M-504)', async () => {
+    const { id: pid } = await call(ann, 'create_project', { title: 'The Long Road' });
+    const mara = (
+      await call(ann, 'create_element', { projectId: pid, type: 'character', name: 'Mara' })
+    ).id;
+    const { manuscript } = await call(ann, 'create_manuscript', {
+      projectId: pid,
+      title: 'The Long Road',
+      peek: `A road, and [Mara](muse:el/${mara}).`,
+      acts: ['Leaving', 'Arriving'],
+    });
+    const add = async (title, input) =>
+      (
+        await call(ann, 'add_chapter', {
+          projectId: pid,
+          manuscript: manuscript.id,
+          title,
+          ...input,
+        })
+      ).chapter;
+    const gate = await add('The Gate', {
+      act: 'Leaving',
+      status: 'revised',
+      text: `[Mara](muse:el/${mara}) at the gate.\n\n![The king](muse:im/${IMG})\n\n![Gone](muse:im/${LOST})`,
+      notes: 'Check the "lamp".',
+    });
+    await add('The Town', { act: 'Arriving', text: 'The town was loud.' });
+    const cut = await add('The Cut', { act: 'Leaving', text: 'Not in the book.' });
+    await call(ann, 'retire_chapter', {
+      projectId: pid,
+      manuscript: manuscript.id,
+      chapter: cut.id,
+    });
+
+    const done = await call(ann, 'export', { projectId: pid });
+    const files = readZip(Buffer.from(await (await fetch(done.link)).arrayBuffer()));
+    const byName = new Map(files.map((f) => [f.name, f.bytes]));
+    expect(files.map((f) => f.name).sort()).toEqual(
+      [
+        'README.md',
+        'Characters/Mara.md',
+        'Timeline.md',
+        'Manuscripts/The Long Road/README.md',
+        'Manuscripts/The Long Road/Act 1 - Leaving/01 The Gate.md',
+        'Manuscripts/The Long Road/Act 2 - Arriving/02 The Town.md',
+        'images/King Peter young.png',
+      ].sort()
+    );
+    expect(done.files).toBe(files.length);
+    const text = (name) => byName.get(name).toString('utf8');
+
+    // The chapter: its front matter, then only its text; links and images
+    // rewritten to files that are in the zip; an image that is gone, its caption.
+    const page = text('Manuscripts/The Long Road/Act 1 - Leaving/01 The Gate.md');
+    expect(frontOf(page)).toEqual({
+      title: 'The Gate',
+      manuscript: 'The Long Road',
+      act: 'Leaving',
+      chapter: 1,
+      status: 'revised',
+      words: expect.any(Number),
+      notes: 'Check the "lamp".',
+    });
+    expect(page).toContain('[Mara](../../../Characters/Mara.md) at the gate.');
+    expect(page).toContain('![The king](../../../images/King%20Peter%20young.png)');
+    expect(page).toContain('Gone');
+    expect(page).not.toMatch(/muse:/);
+    expect(page).not.toContain('Not in the book');
+
+    // Its README and the project's.
+    const readme = text('Manuscripts/The Long Road/README.md');
+    expect(readme).toContain('A road, and [Mara](../../Characters/Mara.md).');
+    expect(readme).toContain('### Act 1 · Leaving');
+    expect(readme).toContain('[1. The Gate](Act%201%20-%20Leaving/01%20The%20Gate.md)');
+    expect(readme).toContain('[2. The Town](Act%202%20-%20Arriving/02%20The%20Town.md)');
+    expect(readme).not.toContain('The Cut');
+    expect(text('README.md')).toContain(
+      '- [The Long Road](Manuscripts/The%20Long%20Road/README.md) · 2 chapters'
+    );
+
+    // Every link in every page is to a file in the zip.
+    files
+      .filter((f) => f.name.endsWith('.md'))
+      .forEach((f) => {
+        targets(f.name, f.bytes.toString('utf8')).forEach((to) =>
+          expect({ from: f.name, to, there: byName.has(to) }).toEqual({
+            from: f.name,
+            to,
+            there: true,
+          })
+        );
+      });
+  });
+
   test('a schematic whose pins cannot be drawn shows its plain picture', async () => {
     const c = await court();
     // The Sunken City's photo is not a picture sharp can read.

@@ -584,6 +584,11 @@
   }
 
   Muse.manuscriptsPage = {
+    // The manuscript shown (for ./print.js).
+    current: function () {
+      return open;
+    },
+
     init: function () {
       // ── The list ──
       Muse.$('muse-ml-new-open').addEventListener('click', function () {
