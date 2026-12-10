@@ -1,6 +1,6 @@
 # The Palaestra — Design Document v0.1
 
-**Status:** P-100 Foundations shipped (P-101, P-102); P-200 The first league shipped 2026-12-07 (P-201 players and invites, P-202 leagues and pairings, P-203 the rating engine, P-204 races, P-205 matches, P-206 standings, home and profiles, P-207 the connector; P-208 checked by hand over the connector); P-300 At the table next. Gap sheet answered 2026-12-02 and open questions 2026-12-03 (§0). Epics P-100 to P-500 filed 2026-12-03 (#951–#955); stories for P-100 and P-200 filed (§16), the rest filed when next.
+**Status:** P-100 Foundations shipped (P-101, P-102); P-200 The first league shipped 2026-12-07 (P-201 players and invites, P-202 leagues and pairings, P-203 the rating engine, P-204 races, P-205 matches, P-206 standings, home and profiles, P-207 the connector; P-208 checked by hand over the connector); P-300 At the table next, refreshed 2026-12-10 (MA1–MA7) with P-301 to P-305 filed (#1014–#1018). Gap sheet answered 2026-12-02 and open questions 2026-12-03 (§0). Epics P-100 to P-500 filed 2026-12-03 (#951–#955); stories for P-100 to P-300 filed (§16), the rest filed when next.
 **Project:** Olympus (`olympus-dfa00`)
 **Phase:** The Palaestra, its own app and phase, prefix **P-**, label `palaestra`, milestone #28 The Palaestra.
 **App:** `public/apps/palaestra/`, opened by a `palaestra` claim. **MCP connector:** `/mcp/palaestra`.
@@ -83,6 +83,18 @@ The average-based base race gave races players don't know (650 vs 300 played 11:
 An admin is not always at the table, and a match started by mistake (the wrong opponent or game) or left unfinished would hold its pairing until one came.
 
 - **LG12** — **Whoever may start a match may void it while it is live**: a user linked to one of its two players, a league admin or an app admin (D6). A recorded (final) match is still voided, and its score edited, by the admins only (LG4), so a result can't be undone by the player who lost it.
+
+### At the table (answered 2026-12-10)
+
+P-300's refresh, before its stories were filed. The lag and the flip settle only who breaks, so nothing about them is kept.
+
+- **MA1** — **The coin flip is a coin on the phone, and nothing is recorded about it or the lag.** The setup screen has a coin to flip for the table to see; a lag needs nothing. There is no `palaestraFlipCoin`, and no lag or flip winner on the match.
+- **MA2** — **The setup records who breaks first** (`firstBreak`, one of the two players), picked on the setup screen before Start. The other player chooses the game, which goes without saying and isn't recorded. The game (8, 9 or 10-ball) is still recorded, as today. Start still makes the match `live` at once: there is no `setup` state (§6.3).
+- **MA3** — **Who broke each rack is worked out** from `firstBreak` and the league's `breakFormat` (locked on the match at Start, as the race is) and shown on the scorer; the stat sheet can change it for a rack where the table did something else.
+- **MA4** — **A match is scored game by game or by its final score, never both.** Once one game is scored, the score comes only from the games and the quick result's steppers are hidden.
+- **MA5** — **A games editor:** change any rack's winner and flags, add or remove racks, held to the race. The two players (and the admins) use it while the match is live; once it is final, the admins only (LG4 kept). An admin's edit of a final match scored game by game goes through the editor, its score following the games; the steppers edit only a match entered by its final score. An edit names the version of the games it was made from and is refused if they changed meanwhile.
+- **MA6** — **Two phones scoring one match:** each game is keyed by its rack number and the first write for a rack wins; the other phone shows it, dropping its own tap with a short notice. The same tap sent again (a retry) is taken as already done.
+- **MA7** — **Offline, only scoring works:** starting a match needs a connection, since the race is locked on the server. Game taps, their undo and Finish wait on the phone and are sent in order when it is back. The games editor needs a connection.
 
 ### Decided in design (2026-12-03, not asked)
 
@@ -230,11 +242,12 @@ The race is computed and **locked when the match is started** (`startMatch` call
 
 ### 6.1 Lag or coin flip (NAPA style)
 
-1. Players lag at the table, or tap **Flip coin** (nice-to-have). The flip runs server-side and is stored on the match.
+1. Players lag at the table, or flip the setup screen's coin (on the phone; nothing about the lag or the flip is recorded, MA1).
 2. The winner picks one of:
    - **Choose the game** (8, 9, or 10-ball): the opponent breaks first.
    - **Break first**: the opponent chooses the game.
-3. Who breaks after that follows the league's `breakFormat` setting: `alternate` (default) or `winner`.
+3. The setup records the game and who breaks first (`firstBreak`, MA2), not who chose.
+4. Who breaks after that follows the league's `breakFormat` setting: `alternate` (default) or `winner`, locked on the match at Start; the scorer works out each rack's breaker from it (MA3).
 
 The game type is per match. Ratings are shared across game types.
 
@@ -247,7 +260,7 @@ The game type is per match. Ratings are shared across game types.
 
 ### 6.3 Match states
 
-`setup → live → final`, plus `void` (a live match by its players or an admin, a final one by an admin; LG12) and `forfeit` (explicit or admin sweep).
+`live → final`, plus `void` (a live match by its players or an admin, a final one by an admin; LG12) and `forfeit` (explicit or admin sweep). There is no `setup` state: the lag, the coin and who breaks are settled on the setup screen before Start (MA2).
 
 **Built (P-205):** `functions/palaestra/matches.js` with four callables (§11). `palaestraStartMatch` starts a match `live` straight away (no `setup` until the lag comes in P-300), for two players in an active league with a pairing, its race locked by `race.js` from their `displayRating` under the league's settings; the pairing holds it as `liveMatchId`, so it has at most one live match. `palaestraRecordResult` makes it `final` with a score that fits the race (the winner at their target, the loser under theirs, nobody past theirs), and the pairing counts it (`played`, `lastMatchId`, `lastPlayedAt`). `palaestraEditMatch` changes a final score, checked again; `palaestraVoidMatch` voids a live or final match, with an optional reason (at most 200 characters): a final one gives the pairing its count back and points `lastMatchId` at its latest other final match. Start, record and voiding a live match are for a user linked to one of the two players, a league admin or an app admin (D6, LG12); editing a score and voiding a final match for the admins only (LG4). Each is audited (`match.start`, `match.result`, `match.edit`, `match.void`); the ratings follow through `palaestraOnMatchWrite` (P-203). A match doesn't keep its pairing's id, which a merge would leave stale: the pairing is found from the two players. On the page, the Matches tab lists the league's matches newest first; **New match** is the setup (opponent, the race and its odds worked out on the page by `race.js`, with the warning, the game, Start); a match shows its race as `Bob Marsh 6 : 2 Ann Lee` (names, the tiers beside them) with pips; the quick result's two steppers are held to the race, and Finish asks first (§13.1).
 
@@ -387,9 +400,9 @@ Static config (`public/apps/palaestra/js/config.js` and `functions/palaestra/con
 | `palaestraInvitePlayer`                                                               | admin           | A login for a player record, by email (PL7)       |
 | `palaestraCreateLeague` / `UpdateLeague` / `SetLeaguePlayers` / `AdvanceCycle`        | admin           | League setup                                      |
 | `palaestraPreviewRace`                                                                | any             | Race and odds for two players, without locking    |
-| `palaestraFlipCoin`                                                                   | player in match | Server-side coin flip                             |
-| `palaestraStartMatch`                                                                 | player in match | Validates the pairing is playable, locks the race |
-| `palaestraRecordGame` / `RecordResult`                                                | player in match | Live scoring / final score                        |
+| `palaestraStartMatch`                                                                 | player in match | Validates the pairing is playable, locks the race, records who breaks first (MA2) |
+| `palaestraRecordGame` / `UndoGame` / `RecordResult`                                   | player in match | Live scoring, keyed by rack (MA6) / final score   |
+| `palaestraEditGames`                                                                  | player in match while live; admin | The games editor (MA5)                            |
 | `palaestraEditMatch` / `VoidMatch`                                                    | admin; void a live match: player in match | Corrections (audited)                             |
 | `palaestraForfeit`                                                                    | player or admin | Explicit forfeit                                  |
 | `palaestraOverdueReport` / `ApplySweep`                                               | admin           | Maintenance sweep                                 |
@@ -418,7 +431,7 @@ A connector on the existing MCP host (OAuth scope, audit log and rate limits as 
 
 - `create_player`, `update_player` (seed, name, link account), `merge_players`
 - `create_league`, `update_league_settings`, `add_players_to_league`, `remove_player_from_league`, `advance_cycle`
-- `record_match`, `edit_match`, `void_match`, `record_forfeit`, `apply_sweep`
+- `record_match`, `edit_match`, `edit_games`, `void_match`, `record_forfeit`, `apply_sweep`
 - `create_tournament`, `set_tournament_entrants`, `start_tournament`, `tournament_forfeit`
 - `recompute_ratings`
 
@@ -445,9 +458,9 @@ Bulk-friendly: `create_player` and `add_players_to_league` accept arrays, so a l
 
 1. **Home:** my leagues as cards (rank, points, behind count); a "Play next" list of due and overdue opponents, each showing the race preview.
 2. **League:** tabs for Standings · Matches · Players · Tournaments. Standings is a sticky-header table. On phones, the rating and game W–L columns collapse into an expandable row.
-3. **Match setup:** opponent → race preview with odds → **Lag / Flip coin** → winner chooses game or break → Start.
-4. **Live scorer:** two large halves, one per player, tap to award a rack. Race pips across the top. A stat-flag sheet slides up after each rack (B&R, break-in, scratch); it can be skipped. Undo button. "Finish" unlocks only when someone hits their target.
-5. **Quick result:** two steppers for the final score, validated against the race.
+3. **Match setup:** opponent → race preview with odds → a coin to flip (or lag at the table; nothing recorded) → who breaks first and the game → Start (MA1, MA2).
+4. **Live scorer:** two large halves, one per player, tap to award a rack. Race pips across the top, and who breaks this rack (MA3). A stat-flag sheet slides up after each rack (B&R, break-in, scratch, who broke); it can be skipped. Undo button. "Finish" unlocks only when someone hits their target. **Edit games** opens the games editor (MA5).
+5. **Quick result:** two steppers for the final score, validated against the race; hidden once a game is scored (MA4).
 6. **Player profile:** tier badge and name, rating with a 90-day sparkline, provisional progress (e.g. 18/30 games), stats, recent matches, head-to-head against any league opponent.
 7. **Bracket:** see §8.3.
 
@@ -469,8 +482,70 @@ The connector grows with each epic (PL10), so the drafted P-600 is dropped.
 | ---------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------- |
 | **P-100 Foundations** (#951)             | App scaffold from `_template`, `apps.yaml` entry, `roles` claim + `setUserAppRole`, collections, rules + rules tests, static config                                 | Admin and player roles gate the app correctly; rules tests pass in CI                                                   |
 | **P-200 The first league** (#952)        | Players and invites, leagues and pairings, rating engine + recompute, race calc, match start + quick result + corrections, standings, home, profiles, the connector | A league of 8+ players, set up from Claude, records 20 matches; ratings, races, and standings match hand-checked values |
-| **P-300 At the table** (#953)            | Lag/coin flip, game choice, live scorer, stat flags, offline queueing                                                                                               | A full match scored on a phone with Wi-Fi off mid-match, then synced correctly                                          |
+| **P-300 At the table** (#953)            | Coin flip and who breaks, live scorer, stat flags, the games editor, offline queueing                                                                               | A full match scored on a phone with Wi-Fi off mid-match, then synced correctly                                          |
 | **P-400 The rolling round-robin** (#954) | Cycles, due/overdue, forfeits, maintenance sweep, audit log screen, their connector tools                                                                           | Cycle auto-advances at threshold; sweep forfeits change standings but not ratings                                       |
+| **P-500 Tournaments** (#955)             | Setup, draw, byes, single/double elim, round bonuses, bracket UI, tournament forfeits, their connector tools                                                        | 11-player double-elim runs to completion with byes and one withdrawal                                                   |
+
+---
+
+## 15. Open questions (answered 2026-12-03)
+
+All answered; the decisions are in §0.
+
+1. **Weighted wins:** break-and-runs weigh 1.5 games (RA8).
+2. **Points vs. activity:** standings rank by match wins, then points, then game win % (LG9).
+3. **Who takes a sweep forfeit:** suggested by a rule, chosen by the admin (LG10).
+4. **Seed calibration:** default seed 400; tiers unchanged (RA10).
+5. **Decay half-life:** 365 days, in config (RA9).
+6. **Leaving a league:** unplayed pairings waived, results kept (LG11).
+7. **Notifications:** none in v1 (PL8); Idea #966.
+8. **`roles` claim:** the platform `roles` map (PL6).
+9. **Pool Powerups:** left separate (PL9); Idea #967.
+
+---
+
+## 16. Sub-issues
+
+### P-100 (filed 2026-12-03)
+
+| ID    | Story                             | Issue | Depends on | Model  |
+| ----- | --------------------------------- | ----- | ---------- | ------ |
+| P-101 | The roles claim                   | #956  | —          | Sonnet |
+| P-102 | The app, its config and its rules | #957  | P-101      | Sonnet |
+
+### P-200 (filed 2026-12-03)
+
+| ID    | Story                        | Issue | Depends on   | Model  |
+| ----- | ---------------------------- | ----- | ------------ | ------ |
+| P-201 | Players and invites          | #958  | P-102        | Sonnet |
+| P-202 | Leagues and pairings         | #959  | P-201        | Sonnet |
+| P-203 | The rating engine            | #960  | P-201        | Opus   |
+| P-204 | Races                        | #961  | P-201, P-202 | Sonnet |
+| P-205 | Matches                      | #962  | P-202–P-204  | Opus   |
+| P-206 | Standings, home and profiles | #963  | P-205        | Opus   |
+| P-207 | The Palaestra connector      | #964  | P-201–P-206  | Opus   |
+| P-208 | Testing the epic by hand     | #965  | P-201–P-207  | Sonnet |
+
+### P-300 (filed 2026-12-10)
+
+Refreshed 2026-12-10 (MA1–MA7): the server's coin flip dropped for a coin on the phone and who breaks first, and the games editor added as a story of its own.
+
+| ID    | Story                    | Issue | Depends on  | Model  |
+| ----- | ------------------------ | ----- | ----------- | ------ |
+| P-301 | Who breaks first         | #1014 | P-200       | Sonnet |
+| P-302 | The live scorer          | #1015 | P-301       | Opus   |
+| P-303 | The games editor         | #1016 | P-302       | Sonnet |
+| P-304 | Bad Wi-Fi                | #1017 | P-302       | Opus   |
+| P-305 | Testing the epic by hand | #1018 | P-301–P-304 | Sonnet |
+
+- **P-301:** the setup screen's coin (nothing recorded); who breaks first picked before Start and kept as `firstBreak`, with the league's `breakFormat` locked on the match; a shared helper for who breaks each rack; `record_match` takes `firstBreak`.
+- **P-302:** `palaestraRecordGame` and `palaestraUndoGame`, keyed by rack; the two-halves scorer with race pips, the stat-flag sheet (break-and-run, on the break, scratch on the money ball, who broke), undo by toast, Finish at the race; the score follows the games; per-game detail feeds RA8's weight and the profile's stats; `get_match` shows the games.
+- **P-303:** `palaestraEditGames`, held to the race and to the games' version; players while live, admins once final; the editor screen; connector `edit_games`.
+- **P-304:** Firestore offline persistence for reads; scorer calls queued on the phone and sent in order, idempotent on the server; a "syncing" sign; Start and the editor online only.
+
+### Later epics (planned; filed when next)
+
+**P-400 The rolling round-robin** (#954) | Cycles, due/overdue, forfeits, maintenance sweep, audit log screen, their connector tools                                                                           | Cycle auto-advances at threshold; sweep forfeits change standings but not ratings                                       |
 | **P-500 Tournaments** (#955)             | Setup, draw, byes, single/double elim, round bonuses, bracket UI, tournament forfeits, their connector tools                                                        | 11-player double-elim runs to completion with byes and one withdrawal                                                   |
 
 ---
