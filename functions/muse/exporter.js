@@ -6,6 +6,7 @@ const calendar = require('./calendar');
 const classes = require('./classes');
 const model = require('./model');
 const schematics = require('./schematics');
+const manuscripts = require('./manuscripts');
 const pages = require('./export');
 const { createZip } = require('./zip');
 const { viewSchematic } = require('./schematic-view');
@@ -34,6 +35,7 @@ const { MuseError } = require('./store');
 
 const LIFETIME_MS = 60 * 60 * 1000;
 const PAGE = 200;
+const CHAPTER_PAGE = 25; // chapters are long: read a few at a time
 const IMAGE_READ = 25;
 const PATH = /^muse_exports\/[A-Za-z0-9_-]{1,128}\/[A-Za-z0-9_-]{1,64}\.zip$/;
 const ID = /^[A-Za-z0-9_-]{1,128}$/;
@@ -127,14 +129,17 @@ function createMuseExporter({ db, bucket, expire, now = () => Date.now() }) {
     const p = await project(uid, projectId);
     await sweep(uid);
     const ref = projectRef(projectId);
-    const [indexSnap, kindsSnap, classSnap, lightSnap, relSnap, scSnap] = await Promise.all([
-      ref.collection('index').get(),
-      ref.collection('classifications').get(),
-      ref.collection('classes').get(),
-      ref.collection('elements').select('type', 'name', 'retired', 'images').get(),
-      ref.collection('relationships').get(),
-      ref.collection('schematics').get(),
-    ]);
+    const [indexSnap, kindsSnap, classSnap, lightSnap, relSnap, scSnap, msSnap, chImgSnap] =
+      await Promise.all([
+        ref.collection('index').get(),
+        ref.collection('classifications').get(),
+        ref.collection('classes').get(),
+        ref.collection('elements').select('type', 'name', 'retired', 'images').get(),
+        ref.collection('relationships').get(),
+        ref.collection('schematics').get(),
+        ref.collection('manuscripts').get(),
+        ref.collection('chapters').where('retired', '==', false).select('images').get(),
+      ]);
     const index = model.readIndex(docs(indexSnap));
     const tree = classes.readTree(docs(kindsSnap), docs(classSnap));
     const light = lightSnap.docs.map((doc) => ({
@@ -162,9 +167,14 @@ function createMuseExporter({ db, bucket, expire, now = () => Date.now() }) {
       plansBy.get(s.element).push(s);
     });
 
+    const books = manuscripts.inOrder(
+      msSnap.docs.map((doc) => manuscripts.read(doc.id, doc.data()))
+    );
+    const booksById = new Map(books.map((m) => [m.id, m]));
     const images = await imageRecords(
       []
         .concat(p.cover ? [p.cover] : [])
+        .concat(...chImgSnap.docs.map((doc) => doc.get('images') || []))
         .concat(...light.map((e) => e.images))
         .concat(...Object.values(tree.classes).map((c) => c.images))
         .concat(plans.map((s) => s.image).filter(Boolean))
@@ -174,6 +184,7 @@ function createMuseExporter({ db, bucket, expire, now = () => Date.now() }) {
       tree,
       schematics: plans,
       images: [...images].map(([id, r]) => ({ id, title: r.title, ext: r.ext })),
+      manuscripts: books,
     });
     const ctx = {
       project: p,
@@ -183,6 +194,7 @@ function createMuseExporter({ db, bucket, expire, now = () => Date.now() }) {
       tree,
       paths,
       images,
+      manuscripts: books,
       relsOf: (id) => relsBy.get(id) || [],
       schematicsOf: (id) => plansBy.get(id) || [],
     };
@@ -247,6 +259,31 @@ function createMuseExporter({ db, bucket, expire, now = () => Date.now() }) {
         await zip.add(paths.sc.get(s.id), text(pages.schematicPage(s, ctx, { pinned })));
       }
       await zip.add('Timeline.md', text(pages.timelinePage(ctx)));
+      // Each manuscript's README, then its live chapters a few at a time (M-504).
+      for (const m of books) {
+        await zip.add(paths.ms.get(m.id).readme, text(pages.manuscriptPage(m, ctx)));
+      }
+      if (books.length) {
+        let after = null;
+        for (;;) {
+          let query = ref
+            .collection('chapters')
+            .where('retired', '==', false)
+            .orderBy(FieldPath.documentId())
+            .limit(CHAPTER_PAGE);
+          if (after) query = query.startAfter(after);
+          const snap = await query.get();
+          for (const doc of snap.docs) {
+            const chapter = manuscripts.readChapter(doc.id, doc.data());
+            const m = booksById.get(chapter.manuscript);
+            if (m && paths.ch.has(chapter.id)) {
+              await zip.add(paths.ch.get(chapter.id), text(pages.chapterPage(m, chapter, ctx)));
+            }
+          }
+          if (snap.size < CHAPTER_PAGE) break;
+          after = snap.docs[snap.docs.length - 1].id;
+        }
+      }
       for (const [imageId, imagePath] of paths.img) {
         const [bytes] = await bucket.file(images.get(imageId).file).download();
         await zip.add(imagePath, bytes, { store: !imagePath.endsWith('.svg') });

@@ -1033,6 +1033,25 @@
           <p class="muse-error hidden" id="muse-ms-retired-error" role="alert"></p>
         </section>
 
+        <!-- The book layout (BK1; M-504): saved as a PDF from the print dialog -->
+        <section class="muse-card muse-print-settings" id="muse-ms-print">
+          <h2 class="muse-heading">Print as a book</h2>
+          <p class="muse-hint">
+            A title page, contents, then each act and chapter on a page of its own, in a serif face.
+            Notes and retired chapters are left out. Save it as a PDF from the print dialog; page
+            numbers need Chrome.
+          </p>
+          <label class="muse-label" for="muse-ms-print-size">Page size</label>
+          <select class="muse-input muse-select" id="muse-ms-print-size">
+            <option value="a5">A5 (148 × 210 mm)</option>
+            <option value="6x9">6 × 9 in</option>
+          </select>
+          <p class="muse-error hidden" id="muse-ms-print-error" role="alert"></p>
+          <div class="muse-actions">
+            <button type="button" class="muse-btn" id="muse-ms-print-btn">Print…</button>
+          </div>
+        </section>
+
         <section
           class="muse-card muse-versions muse-edit-only"
           id="muse-ms-versions"

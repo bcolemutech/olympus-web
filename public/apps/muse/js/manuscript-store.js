@@ -181,6 +181,21 @@
         );
     },
 
+    // A manuscript's live chapters, each with its text, by id (M-504: the book).
+    live: function (manuscriptId) {
+      return chapters()
+        .where('manuscript', '==', manuscriptId)
+        .where('retired', '==', false)
+        .get()
+        .then(function (snap) {
+          var out = {};
+          snap.docs.forEach(function (doc) {
+            out[doc.id] = M.readChapter(doc.id, doc.data());
+          });
+          return out;
+        });
+    },
+
     // A manuscript's retired chapters, last changed first.
     retired: function (manuscriptId) {
       return chapters()

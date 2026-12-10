@@ -5,6 +5,7 @@ const timeline = require('./timeline');
 const classes = require('./classes');
 const links = require('./links');
 const fields = require('./fields');
+const manuscripts = require('./manuscripts');
 
 /**
  * The Markdown export's pages (planning/the-muse.md §3 MU3, MU5, "M-400
@@ -20,6 +21,11 @@ const fields = require('./fields');
  *   Classes/Weapons/Sword.md      a page per class
  *   Schematics/The Keep - Ground floor.md
  *   Timeline.md                   everything on the timeline, by date
+ *   Manuscripts/The Long Road/README.md             its sneak peek and contents
+ *   Manuscripts/The Long Road/Act 1 - Leaving/01 The Gate.md
+ *                                 a page per live chapter, numbered across the
+ *                                 manuscript, in a folder per act when it has
+ *                                 acts (M-504 / #1007; retired ones left out)
  *   images/<title>.<ext>          each photo's screen copy (≤ 2048 px)
  *
  * A link in a text, [Aria](muse:el/<id>) or [Swords](muse:cl/<id>), becomes an
@@ -41,6 +47,7 @@ const SIGNIFICANCE_WORDS = ['Minor', 'Small', 'Ordinary', 'Major', 'Defining'];
 const NAME_MAX = 80;
 const RESERVED = /^(con|prn|aux|nul|com[0-9]|lpt[0-9])$/i;
 const MUSE_LINK = /\[([^\]\n]+)\]\(muse:(el|cl)\/([A-Za-z0-9_-]{1,128})\)/g;
+const MUSE_IMAGE = /!\[([^\]\n]*)\]\(muse:im\/([A-Za-z0-9_-]{1,128})\)/g;
 
 const byName = (a, b) =>
   String(a.name || '').localeCompare(String(b.name || ''), undefined, { sensitivity: 'base' }) ||
@@ -97,7 +104,7 @@ function uniqueName(base, ext, taken) {
  * for each schematic with points whose picture was found, its picture with
  * the numbered pins drawn on (a JPEG beside the photos, named as its page).
  */
-function planPaths({ elements = [], tree, schematics = [], images = [] }) {
+function planPaths({ elements = [], tree, schematics = [], images = [], manuscripts: books = [] }) {
   const folders = new Map();
   const taken = (folder) => {
     if (!folders.has(folder)) folders.set(folder, new Set());
@@ -158,7 +165,43 @@ function planPaths({ elements = [], tree, schematics = [], images = [] }) {
         `images/${uniqueName(safeName(i.title, 'Image'), `.${i.ext}`, taken('images'))}`
       );
     });
-  return { el, cl, cf, sc, img, pins };
+  const { ms, ch } = planBook(books, taken);
+  return { el, cl, cf, sc, img, pins, ms, ch };
+}
+
+/**
+ * The manuscripts' paths (M-504): for each manuscript (./manuscripts.js read),
+ * its folder under Manuscripts/, its README, and a path for each live chapter,
+ * `NN <title>.md` with NN the chapter's number across the whole manuscript, in
+ * a folder per act ("Act 2 - Arriving") when the manuscript has acts; chapters
+ * in no act sit in the manuscript's own folder. Retired chapters have no line
+ * in the contents, so no page. Gives { ms: Map id → { folder, readme }, ch:
+ * Map chapter id → path }.
+ */
+function planBook(books, taken) {
+  const ms = new Map();
+  const ch = new Map();
+  books.forEach((m) => {
+    const folder = `Manuscripts/${uniqueName(safeName(m.title, 'Manuscript'), '', taken('Manuscripts'))}`;
+    ms.set(m.id, { folder, readme: `${folder}/README.md` });
+    const out = manuscripts.outline(m);
+    const width = Math.max(2, String(out.count).length);
+    out.groups.forEach((group) => {
+      const where =
+        group.act && m.acts.length
+          ? `${folder}/${uniqueName(
+              safeName(`Act ${group.act.number} - ${group.act.title}`, `Act ${group.act.number}`),
+              '',
+              taken(folder)
+            )}`
+          : folder;
+      group.chapters.forEach((row) => {
+        const name = `${String(row.number).padStart(width, '0')} ${safeName(row.title, 'Untitled')}`;
+        ch.set(row.id, `${where}/${uniqueName(name, '.md', taken(where))}`);
+      });
+    });
+  });
+  return { ms, ch };
 }
 
 // ── Links ─────────────────────────────────────────
@@ -205,6 +248,18 @@ function rewriteLinks(markdown, from, paths) {
   return String(markdown || '').replace(MUSE_LINK, (whole, words, kind, id) => {
     const to = kind === 'el' ? paths.el.get(id) : paths.cl.get(id);
     return to ? `[${words}](${relPath(from, to)})` : words;
+  });
+}
+
+/**
+ * A chapter's images, ![caption](muse:im/<id>), as ordinary ones to the photo
+ * in images/ (M-504); one the studio no longer has, or whose file is gone,
+ * keeps its caption alone, as the page leaves it out.
+ */
+function rewriteImages(markdown, from, paths) {
+  return String(markdown || '').replace(MUSE_IMAGE, (whole, caption, id) => {
+    const to = paths.img.get(id);
+    return to ? `![${caption}](${relPath(from, to)})` : caption;
   });
 }
 
@@ -636,6 +691,72 @@ function timelinePage(ctx) {
   ]);
 }
 
+/**
+ * A manuscript's README (M-504): its sneak peek and its contents, by act, each
+ * chapter linked with its number, status and words. `m` is the manuscript
+ * (./manuscripts.js read); its path is `ctx.paths.ms`.
+ */
+function manuscriptPage(m, ctx) {
+  const from = ctx.paths.ms.get(m.id).readme;
+  const out = manuscripts.outline(m);
+  const rows = (group) =>
+    group.chapters
+      .filter((row) => ctx.paths.ch.has(row.id))
+      .map(
+        (row) =>
+          `- ${linkTo(from, ctx.paths.ch.get(row.id), `${row.number}. ${row.title}`)} · ` +
+          `${manuscripts.STATUS_NAME[row.status] || row.status} · ${wordsText(row.words)}`
+      );
+  const parts = out.groups
+    .map((group) => {
+      const list = rows(group);
+      if (!list.length) return '';
+      return group.act
+        ? `### Act ${group.act.number} · ${escapeText(group.act.title)} · ${wordsText(group.words)}\n\n${list.join('\n')}`
+        : list.join('\n');
+    })
+    .filter(Boolean);
+  return page(
+    {
+      title: m.title,
+      project: ctx.project.title,
+      chapters: out.count,
+      words: out.words,
+    },
+    [
+      `# ${m.title}`,
+      m.peek && m.peek.trim() ? rewriteLinks(m.peek, from, ctx.paths) : '',
+      '## Contents',
+      parts.length ? parts.join('\n\n') : '*No chapters yet.*',
+    ]
+  );
+}
+
+/**
+ * A chapter's page (M-504): its front matter (the title, manuscript, act,
+ * number, status and words, and the notes as `notes`) and then only its text,
+ * its links and images as the other pages' are. `chapter` is ./manuscripts.js
+ * readChapter's; the manuscript `m` says its act and number.
+ */
+function chapterPage(m, chapter, ctx) {
+  const from = ctx.paths.ch.get(chapter.id);
+  const at = manuscripts.neighbours(m, chapter.id);
+  return page(
+    {
+      title: chapter.title,
+      manuscript: m.title,
+      act: at && at.act ? at.act.title : '',
+      chapter: at ? at.number : '',
+      status: chapter.status,
+      words: chapter.words,
+      notes: chapter.notes && chapter.notes.trim() ? chapter.notes : '',
+    },
+    [rewriteImages(rewriteLinks(chapter.text, from, ctx.paths), from, ctx.paths)]
+  );
+}
+
+const wordsText = (n) => `${n} ${n === 1 ? 'word' : 'words'}`;
+
 /** The project's front page: its cover, summary and contents. */
 function readmePage(ctx, { exportedAt = '' } = {}) {
   const from = 'README.md';
@@ -648,6 +769,14 @@ function readmePage(ctx, { exportedAt = '' } = {}) {
       .map((id) => `- ${linkTo(from, ctx.paths.el.get(id), ctx.entries[id].name)}`);
     return group(GROUPS[type].folder, rows);
   });
+  const books = (ctx.manuscripts || [])
+    .filter((m) => ctx.paths.ms.has(m.id))
+    .map((m) => {
+      const out = manuscripts.outline(m);
+      return `- ${linkTo(from, ctx.paths.ms.get(m.id).readme, m.title)} · ${out.count} ${
+        out.count === 1 ? 'chapter' : 'chapters'
+      } · ${wordsText(out.words)}`;
+    });
   const kinds = classes
     .classificationsOf(ctx.tree)
     .map((c) => `- ${linkTo(from, ctx.paths.cf.get(c.id), c.name)}`);
@@ -671,6 +800,7 @@ function readmePage(ctx, { exportedAt = '' } = {}) {
       rewriteLinks(p.summary, from, ctx.paths),
       '## Contents',
       ...byType,
+      group('Manuscripts', books),
       group('Classes', kinds),
       group(
         'Schematics',
@@ -694,7 +824,10 @@ module.exports = {
   planPaths,
   relPath,
   rewriteLinks,
+  rewriteImages,
   frontMatter,
+  manuscriptPage,
+  chapterPage,
   elementPage,
   classPage,
   classificationPage,
