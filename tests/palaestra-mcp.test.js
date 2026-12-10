@@ -366,6 +366,7 @@ describe('app admins only', () => {
         'remove_player_from_league',
         'record_match',
         'edit_match',
+        'edit_games',
         'void_match',
         'recompute_ratings',
       ].sort()
@@ -584,6 +585,69 @@ describe('a league of eight', () => {
       gameType: 8,
     });
     expect((await call(boss, 'get_match', { match: whole.match.id })).games).toBeNull();
+  });
+
+  test('edit_games changes a rack’s flag, and the rating’s break-and-run weight follows (P-303)', async () => {
+    const { leagueId } = await leagueOfEight();
+    const list = await call(boss, 'list_players', { league: leagueId });
+    const id = (name) => list.players.find((p) => p.name === name).id;
+    const [eli, hal] = [id('Eli Fox'), id('Hal Ito')];
+    const caller = { uid: 'boss', appAdmin: true };
+    const started = await built.matches.start(caller, {
+      leagueId,
+      playerIds: [eli, hal],
+      gameType: 9,
+      firstBreak: eli,
+    });
+    const matchId = started.data.match.id;
+    const target = started.data.match.race[eli];
+    // Eli runs out his races: a plain win each rack, Hal takes the first.
+    const plan = [hal, ...Array(target).fill(eli)];
+    for (const [i, winnerId] of plan.entries()) {
+      await built.matches.recordGame(caller, { matchId, rack: i + 1, winnerId });
+    }
+    await built.matches.record(caller, { matchId });
+    const read = await call(boss, 'get_match', { match: matchId });
+    expect(read.gamesVersion).toBe(plan.length);
+    expect(read.games.map((g) => g.flags)).toEqual(plan.map(() => []));
+
+    // Eli broke rack 1, so Hal broke rack 2 ... and Eli broke rack 3: his break-and-run is rack 3.
+    const games = plan.map((winnerId, i) => ({
+      winner: winnerId === eli ? 'Eli Fox' : 'Hal Ito',
+      ...(i === 2 ? { flags: ['breakAndRun'] } : {}),
+    }));
+    const rate = async (name) => (await call(boss, 'get_player', { player: name })).fitRating;
+    await call(boss, 'recompute_ratings', {});
+    const wasFit = await rate('Eli Fox');
+    const edited = await call(boss, 'edit_games', {
+      match: matchId,
+      games,
+      version: read.gamesVersion,
+    });
+    expect(edited.message).toMatch(/^Saved \d+ racks: /);
+    const after = await call(boss, 'get_match', { match: matchId });
+    expect(after.gamesVersion).toBe(read.gamesVersion + 1);
+    expect(after.games[2].flags).toEqual(['break-and-run']);
+    expect(after.status).toBe('final');
+    expect(after.players.find((p) => p.name === 'Eli Fox').raceTo).toBe(target);
+    await call(boss, 'recompute_ratings', {});
+    // The break-and-run weighs 1.5, so Eli rates above what plain racks gave him.
+    expect(await rate('Eli Fox')).toBeGreaterThan(wasFit);
+
+    // A stale version, a player who isn't in the match, a score that doesn't reach a race.
+    await expect(
+      call(boss, 'edit_games', { match: matchId, games, version: read.gamesVersion })
+    ).rejects.toThrow(/^The racks changed since you opened them/);
+    await expect(
+      call(boss, 'edit_games', { match: matchId, games: [{ winner: 'Cy Young' }] })
+    ).rejects.toThrow(/^Cy Young isn’t one of this match’s players \(rack 1\)/);
+    await expect(
+      call(boss, 'edit_games', { match: matchId, games: [{ winner: 'Eli Fox' }] })
+    ).rejects.toThrow(/^Nobody has won yet/);
+    // The steppers' tool points here.
+    await expect(
+      call(boss, 'edit_match', { match: matchId, games: { 'Eli Fox': target, 'Hal Ito': 0 } })
+    ).rejects.toThrow(/Edit games/);
   });
 
   test('every write is audited as the connector’s', async () => {
