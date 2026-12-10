@@ -77,6 +77,12 @@
     return input;
   };
 
+  // Whether the browser says there is no connection (P-304). Only the live
+  // scorer's racks and Finish wait for one (outbox.js); the rest say they need it.
+  Palaestra.offline = function () {
+    return !!(window.navigator && window.navigator.onLine === false);
+  };
+
   // Runs a callable by name.
   Palaestra.call = function (name, data) {
     return Palaestra.state.functions.httpsCallable(name)(data);

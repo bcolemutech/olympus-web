@@ -30,6 +30,8 @@
 
     <!-- Main content — hidden until authenticated and allowed in -->
     <main class="app-main pal-main hidden" id="app-main">
+      <!-- The scorer's queue: Syncing (n) while calls wait, Offline with no connection (P-304) -->
+      <p class="pal-sync hidden" id="pal-sync" role="status" aria-live="polite"></p>
       <!-- ── The home screen ── -->
       <section id="pal-home" aria-labelledby="pal-home-title">
         <h1 class="app-title pal-title" id="pal-home-title">The Palaestra</h1>
@@ -222,6 +224,7 @@
     <script src="/apps/palaestra/js/race.js"></script>
     <script src="/apps/palaestra/js/breaks.js"></script>
     <script src="/apps/palaestra/js/state.js"></script>
+    <script src="/apps/palaestra/js/outbox.js"></script>
     <script src="/apps/palaestra/js/home.js"></script>
     <script src="/apps/palaestra/js/players.js"></script>
     <script src="/apps/palaestra/js/leagues.js"></script>

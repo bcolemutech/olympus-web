@@ -19,6 +19,8 @@
  * Run: cd tests && npx jest palaestra-matches-page --verbose
  */
 
+const fs = require('fs');
+const path = require('path');
 const { serveFixtures } = require('./helpers/fixture-server');
 
 let chromium = null;
@@ -248,15 +250,25 @@ const MATCHES = {
 // same file) and answer with a message, or fail with `callError`. Calls are
 // in window.__calls and reads in window.__queries.
 function stub({ uid, claims, players, leagues, matches, callError }) {
+  // The "server" keeps its data and the calls it took across a reload (P-304).
+  let kept = null;
+  try {
+    kept = JSON.parse(window.sessionStorage.getItem('__stub') || 'null');
+  } catch {
+    kept = null;
+  }
   const queries = [];
-  const calls = [];
+  const calls = kept ? kept.calls : [];
   window.__queries = queries;
   window.__calls = calls;
-  const data = {
-    palaestra_players: players,
-    palaestra_leagues: leagues,
-    palaestra_matches: matches,
-  };
+  const data = kept
+    ? kept.data
+    : {
+        palaestra_players: players,
+        palaestra_leagues: leagues,
+        palaestra_matches: matches,
+      };
+  const keep = () => window.sessionStorage.setItem('__stub', JSON.stringify({ data, calls }));
   window.__data = data;
   const snapshot = (docs) => ({
     size: docs.length,
@@ -302,6 +314,7 @@ function stub({ uid, claims, players, leagues, matches, callError }) {
   // Another phone's write: merged into the match, and heard unless `silent`.
   window.__push = (id, changes, silent) => {
     Object.assign(data.palaestra_matches[id], JSON.parse(JSON.stringify(changes)));
+    keep();
     if (!silent) notify('palaestra_matches', id);
   };
   const collection = (name) => ({
@@ -419,8 +432,17 @@ function stub({ uid, claims, players, leagues, matches, callError }) {
       notify('palaestra_matches', matchId);
       return { message: `Saved ${games.length} racks.`, data: {} };
     },
-    palaestraRecordResult({ matchId, score }) {
+    palaestraRecordResult({ matchId, score, requestId }) {
       const m = data.palaestra_matches[matchId];
+      if (m.status === 'final' && requestId && m.recordRequestId === requestId) {
+        return { message: 'This match is recorded already.', data: { done: true } };
+      }
+      if (m.status !== 'live') {
+        throw Object.assign(new Error('This match is recorded already.'), {
+          code: 'functions/failed-precondition',
+        });
+      }
+      if (requestId) m.recordRequestId = requestId;
       const winner = m.playerIds.find((id) => score[id] === m.race[id]);
       const loser = m.playerIds.find((id) => id !== winner);
       Object.assign(m, { status: 'final', score, winnerId: winner, finalAt: Date.now() });
@@ -442,12 +464,23 @@ function stub({ uid, claims, players, leagues, matches, callError }) {
       return { message: `Voided ${name(m.playerIds[0])} v ${name(m.playerIds[1])}.`, data: {} };
     },
   };
+  // `window.__lose` answers lost: the call is done, its answer never arrives.
+  window.__lose = 0;
   const httpsCallable = (callable) => (payload) => {
     calls.push({ name: callable, payload: JSON.parse(JSON.stringify(payload)) });
     if (callError) return Promise.reject(new Error(callError));
     try {
-      return Promise.resolve({ data: { success: true, ...handlers[callable](payload) } });
+      const answer = { data: { success: true, ...handlers[callable](payload) } };
+      keep();
+      if (window.__lose > 0) {
+        window.__lose--;
+        return Promise.reject(
+          Object.assign(new Error('unavailable'), { code: 'functions/unavailable' })
+        );
+      }
+      return Promise.resolve(answer);
     } catch (err) {
+      keep();
       return Promise.reject(err);
     }
   };
@@ -455,19 +488,51 @@ function stub({ uid, claims, players, leagues, matches, callError }) {
     uid,
     displayName: 'Tester',
     email: 'tester@example.com',
-    getIdTokenResult: () => Promise.resolve({ claims }),
+    // A token too old to refresh with no connection (P-304): `__tokenFails` in sessionStorage.
+    getIdTokenResult: () =>
+      window.sessionStorage.getItem('__tokenFails')
+        ? Promise.reject(
+            Object.assign(new Error('network'), { code: 'auth/network-request-failed' })
+          )
+        : Promise.resolve({ claims }),
   };
   window.firebase = {
     auth: () => ({ onAuthStateChanged: (cb) => cb(user), signOut: () => Promise.resolve() }),
-    firestore: () => ({ collection }),
+    firestore: () => ({
+      collection,
+      // Offline reads (P-304): asked for once, before any read.
+      enablePersistence(settings) {
+        window.__persistence = { settings, readsBefore: queries.length };
+        return Promise.resolve();
+      },
+    }),
     functions: () => ({ httpsCallable }),
     analytics: () => ({ logEvent() {} }),
   };
 }
 
-async function openPage({ screen = DESKTOP, uid = 'u-ann', claims = PLAYER, hash, callError }) {
+async function openPage({
+  screen = DESKTOP,
+  uid = 'u-ann',
+  claims = PLAYER,
+  hash,
+  callError,
+  shell = false,
+}) {
   const context = await browser.newContext(screen);
   const page = await context.newPage();
+  if (shell) {
+    // The page's own files from disk, as a kept copy would give them with no
+    // connection, so a reload works offline (P-304). Registered first, so the
+    // routes below win where they also match.
+    await page.route(`${origin}/**`, (route) => {
+      const url = new URL(route.request().url());
+      const file = path.join(__dirname, '../public', decodeURIComponent(url.pathname));
+      if (!fs.existsSync(file) || !fs.statSync(file).isFile())
+        return route.fulfill({ status: 404 });
+      return route.fulfill({ path: file });
+    });
+  }
   const errors = [];
   page.on('pageerror', (err) => errors.push(err.message));
   await page.route('**/__/firebase/**', (route) =>
@@ -1481,6 +1546,272 @@ describe('the games editor (P-303)', () => {
       await page.locator('#pal-match-card .pal-sides').waitFor();
       await expect(visible(page, '[data-action="edit"]')).resolves.toBe(true);
       await expect(visible(page, '[data-action="edit-games"]')).resolves.toBe(false);
+    }
+  );
+});
+
+describe('bad Wi-Fi (P-304)', () => {
+  const M5 = '#league/win/matches/m5';
+  const half = (page, id) => page.locator(`.pal-half[data-player="${id}"]`);
+  const digits = (page, id) => text(page, `.pal-half[data-player="${id}"] .pal-half-score`);
+  const sign = (page) => text(page, '#pal-sync');
+  const offline = (page, off) => page.context().setOffline(off);
+  // A rack tapped and its sheet closed, with flags.
+  async function rack(page, id, flags = []) {
+    await half(page, id).click();
+    for (const flag of flags) {
+      await page.locator(`input[name="pal-flag"][value="${flag}"]`).check();
+    }
+    await page.locator('[data-action="sheet-done"]').click();
+  }
+  const sent = async (page) =>
+    (await calls(page)).map(({ name, payload }) => {
+      const { requestId, ...rest } = payload;
+      expect(requestId === undefined || /^[0-9a-f]{24}$/.test(requestId)).toBe(true);
+      return { name, ...rest };
+    });
+  const until = (page, fn, arg) => page.waitForFunction(fn, arg, { timeout: 8000 });
+
+  run(
+    'three racks and Finish scored offline, the page reloaded offline, then online: final, each call sent once',
+    { hash: M5, shell: true },
+    async (page) => {
+      await page.locator('#pal-live').waitFor();
+      await expect(visible(page, '#pal-sync')).resolves.toBe(false);
+      await offline(page, true);
+      await expect(sign(page)).resolves.toBe('Offline');
+
+      // Bob's break-and-run, then Ann twice: she reaches her race of 2.
+      await rack(page, 'p2', ['breakAndRun']);
+      await rack(page, 'p1');
+      await rack(page, 'p1', ['breakIn']);
+      await expect(sign(page)).resolves.toBe('Offline · 3 waiting');
+      await expect(text(page, '#pal-live-waiting')).resolves.toBe(
+        'Waiting to be sent: 3 racks. They go when you are back online.'
+      );
+      await expect(digits(page, 'p1')).resolves.toBe('2');
+      await expect(digits(page, 'p2')).resolves.toBe('1');
+      // Scored, marked as waiting: every won pip is outlined.
+      await expect(page.locator('.pal-pip-waiting').count()).resolves.toBe(3);
+      await expect(text(page, '#pal-live-break')).resolves.toBe(
+        'Ann Lee has reached their race. Finish the match.'
+      );
+
+      // Finish waits on the phone too.
+      await page.locator('[data-action="finish"]').click();
+      await page.locator('.pal-confirm [data-action="confirm"]').click();
+      await expect(text(page, '#pal-match-status')).resolves.toBe(
+        'The result is saved on this phone. It goes when you are back online.'
+      );
+      await expect(page.locator('.pal-confirm').count()).resolves.toBe(0);
+      await expect(text(page, '#pal-live-break')).resolves.toBe(
+        'Finished. The result is waiting to be sent.'
+      );
+      await expect(visible(page, '[data-action="finish"]')).resolves.toBe(false);
+      await expect(half(page, 'p2').isDisabled()).resolves.toBe(true);
+      await expect(sign(page)).resolves.toBe('Offline · 4 waiting');
+      expect(await calls(page)).toEqual([]);
+
+      // Reloaded with no connection, its token too old to refresh: the page
+      // opens on the claims kept from before, and the queue is still there.
+      await page.evaluate(() => window.sessionStorage.setItem('__tokenFails', '1'));
+      await page.reload();
+      await page.locator('#pal-live').waitFor();
+      await expect(sign(page)).resolves.toBe('Offline · 4 waiting');
+      await expect(digits(page, 'p1')).resolves.toBe('2');
+      await expect(text(page, '#pal-live-break')).resolves.toBe(
+        'Finished. The result is waiting to be sent.'
+      );
+      expect(await calls(page)).toEqual([]);
+
+      // Back online: sent in order, once each, and the match is final.
+      await offline(page, false);
+      await page.locator('#pal-match-card .pal-result').waitFor({ timeout: 8000 });
+      await expect(text(page, '.pal-result')).resolves.toBe('Ann Lee won.');
+      expect(await sent(page)).toEqual([
+        {
+          name: 'palaestraRecordGame',
+          matchId: 'm5',
+          rack: 1,
+          winnerId: 'p2',
+          flags: ['breakAndRun'],
+        },
+        { name: 'palaestraRecordGame', matchId: 'm5', rack: 2, winnerId: 'p1', flags: [] },
+        {
+          name: 'palaestraRecordGame',
+          matchId: 'm5',
+          rack: 3,
+          winnerId: 'p1',
+          flags: ['breakIn'],
+        },
+        { name: 'palaestraRecordResult', matchId: 'm5', score: { p1: 2, p2: 1 } },
+      ]);
+      const m5 = await page.evaluate(() => window.__data.palaestra_matches.m5);
+      expect(m5).toMatchObject({ status: 'final', winnerId: 'p1', score: { p1: 2, p2: 1 } });
+      expect(m5.games.map((g) => g.flags)).toEqual([['breakAndRun'], [], ['breakIn']]);
+      await expect(visible(page, '#pal-sync')).resolves.toBe(false);
+      await expect(
+        page.evaluate(() => Object.keys(window.localStorage).filter((k) => /outbox/.test(k)))
+      ).resolves.toEqual([]);
+    }
+  );
+
+  run(
+    'a queued rack the other phone took meanwhile is dropped with a notice, and the one queued after it',
+    { hash: M5 },
+    async (page) => {
+      await page.locator('#pal-live').waitFor();
+      await offline(page, true);
+      await rack(page, 'p2');
+      await rack(page, 'p1');
+      await expect(sign(page)).resolves.toBe('Offline · 2 waiting');
+      // Meanwhile Ann's phone, online, scored rack 1 for Ann.
+      await page.evaluate(() =>
+        window.__push(
+          'm5',
+          {
+            games: [{ rack: 1, winnerId: 'p1', flags: [], requestId: 'ann-phone' }],
+            score: { p1: 1, p2: 0 },
+            gamesVersion: 1,
+          },
+          true
+        )
+      );
+      await offline(page, false);
+      await until(
+        page,
+        (w) => document.getElementById('pal-match-status').textContent === w,
+        'Rack 1 is scored already: Ann Lee won it. Yours was dropped, and the call queued after it.'
+      );
+      // Only rack 1 went: rack 2 was made on top of it.
+      expect((await sent(page)).map((c) => c.rack)).toEqual([1]);
+      await expect(digits(page, 'p1')).resolves.toBe('1');
+      await expect(digits(page, 'p2')).resolves.toBe('0');
+      await expect(visible(page, '#pal-sync')).resolves.toBe(false);
+      await expect(visible(page, '#pal-live-waiting')).resolves.toBe(false);
+    }
+  );
+
+  run(
+    'a refusal nobody was there to hear is said when the match is next opened',
+    { hash: M5 },
+    async (page) => {
+      await page.locator('#pal-live').waitFor();
+      await offline(page, true);
+      await rack(page, 'p2');
+      await page.evaluate(() =>
+        window.__push(
+          'm5',
+          { games: [{ rack: 1, winnerId: 'p1', flags: [] }], score: { p1: 1, p2: 0 } },
+          true
+        )
+      );
+      // Off to the list, then back online: the refusal comes with nobody scoring.
+      await page.evaluate(() => (window.location.hash = '#league/win/matches'));
+      await page.locator('#pal-matches-list-view:not(.hidden)').waitFor();
+      await offline(page, false);
+      await until(page, () => window.__calls.length === 1);
+      await until(page, () => document.getElementById('pal-sync').classList.contains('hidden'));
+      await page.evaluate(() => (window.location.hash = '#league/win/matches/m5'));
+      await expect(text(page, '#pal-match-error')).resolves.toBe(
+        'Rack 1 is scored already: Ann Lee won it. Yours was dropped.'
+      );
+    }
+  );
+
+  run('a call whose answer was lost is sent again and done once', { hash: M5 }, async (page) => {
+    await page.locator('#pal-live').waitFor();
+    await page.evaluate(() => (window.__lose = 1));
+    await rack(page, 'p2');
+    await until(page, () => window.__calls.length === 1);
+    await expect(sign(page)).resolves.toBe('Syncing (1)');
+    // Sent again after a wait; the server knew it (the same request): done.
+    await until(page, () => window.__calls.length === 2);
+    await until(page, () => document.getElementById('pal-sync').classList.contains('hidden'));
+    const [first, again] = await calls(page);
+    expect(again).toEqual(first);
+    const m5 = await page.evaluate(() => window.__data.palaestra_matches.m5);
+    expect(m5.games).toHaveLength(1);
+    await expect(digits(page, 'p2')).resolves.toBe('1');
+  });
+
+  run(
+    'Undo last rack takes a queued rack back from the queue, offline',
+    { hash: M5 },
+    async (page) => {
+      await page.locator('#pal-live').waitFor();
+      await offline(page, true);
+      await rack(page, 'p2');
+      await rack(page, 'p1');
+      await page.locator('[data-action="undo-last"]').click();
+      await expect(text(page, '#pal-match-status')).resolves.toBe('Took back rack 2.');
+      await expect(sign(page)).resolves.toBe('Offline · 1 waiting');
+      await expect(digits(page, 'p1')).resolves.toBe('0');
+      await offline(page, false);
+      await until(page, () => document.getElementById('pal-sync').classList.contains('hidden'));
+      expect((await sent(page)).map((c) => [c.name, c.rack])).toEqual([['palaestraRecordGame', 1]]);
+    }
+  );
+
+  run(
+    'Start is held offline, and goes once back online',
+    { hash: '#league/win/matches/new' },
+    async (page) => {
+      await page.locator('#pal-setup-opponent').selectOption('p2');
+      await page.locator('input[name="pal-setup-break"]').nth(1).check();
+      await offline(page, true);
+      await page.locator('#pal-match-setup [type=submit]').click();
+      await expect(text(page, '#pal-setup-error')).resolves.toBe(
+        'Starting a match needs a connection: the server sets the race. Try again when you are back online.'
+      );
+      expect(await calls(page)).toEqual([]);
+      await offline(page, false);
+      await page.locator('#pal-match-setup [type=submit]').click();
+      await page.locator('#pal-match-card').waitFor();
+      expect((await calls(page)).map((c) => c.name)).toEqual(['palaestraStartMatch']);
+    }
+  );
+
+  run(
+    'void, the quick result and Edit games say they need a connection, and send nothing',
+    { hash: M5 },
+    async (page) => {
+      await page.locator('#pal-live').waitFor();
+      await offline(page, true);
+      await page.locator('[data-action="void"]').click();
+      await page.locator('.pal-confirm [data-action="confirm"]').click();
+      await expect(text(page, '#pal-match-error')).resolves.toBe(
+        'Voiding a match needs a connection. Try again when you are back online.'
+      );
+      await page.locator('.pal-confirm button:not([data-action])').click();
+      await quickResult(page);
+      await step(page, 'p1', 'up', 2);
+      await page.locator('[data-action="submit-score"]').click();
+      await page.locator('.pal-confirm [data-action="confirm"]').click();
+      await expect(text(page, '#pal-match-error')).resolves.toBe(
+        'The final score needs a connection. Try again when you are back online.'
+      );
+      await page.locator('.pal-confirm button:not([data-action])').click();
+      await page.locator('[data-action="cancel-score"]').click();
+      await rack(page, 'p2');
+      await page.locator('#pal-live [data-action="edit-games"]').click();
+      await expect(text(page, '#pal-match-error')).resolves.toBe(
+        'Editing racks needs a connection. Try again when you are back online.'
+      );
+      await expect(visible(page, '#pal-games')).resolves.toBe(false);
+      expect(await calls(page)).toEqual([]);
+    }
+  );
+
+  run(
+    'reads offline: persistence asked for in every tab, before the first read',
+    { hash: M5 },
+    async (page) => {
+      await page.locator('#pal-live').waitFor();
+      await expect(page.evaluate(() => window.__persistence)).resolves.toEqual({
+        settings: { synchronizeTabs: true },
+        readsBefore: 0,
+      });
     }
   );
 });

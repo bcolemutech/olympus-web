@@ -11,14 +11,57 @@
   var Palaestra = window.Palaestra;
   var state = Palaestra.state;
 
+  // The user's claims, from their token; and kept on the phone, so a reload
+  // with no connection (or none that answers) and a token too old to refresh
+  // still opens the page
+  // (P-304). They only shape what is shown: the rules decide what is read,
+  // and every write is a callable's, which checks the token afresh.
+  var CLAIMS_KEY = 'palaestra.claims.';
+  function claimsOf(user) {
+    return user.getIdTokenResult().then(
+      function (token) {
+        var claims = token.claims || {};
+        try {
+          window.localStorage.setItem(
+            CLAIMS_KEY + user.uid,
+            JSON.stringify({ apps: claims.apps || [], roles: claims.roles || {} })
+          );
+        } catch {
+          // Storage blocked: nothing kept.
+        }
+        return claims;
+      },
+      function (err) {
+        var kept = null;
+        try {
+          kept = JSON.parse(window.localStorage.getItem(CLAIMS_KEY + user.uid) || 'null');
+        } catch {
+          kept = null;
+        }
+        if (kept) return kept;
+        throw err;
+      }
+    );
+  }
+
   Palaestra.app = {
     init: function (user) {
       state.db = firebase.firestore();
+      // Reads keep working with no connection: what was loaded stays (P-304,
+      // MA7), in every tab at once. It must come before the first read; where
+      // it can't be had (a private window, another tab without it), the page
+      // reads from the network as before.
+      if (typeof state.db.enablePersistence === 'function') {
+        try {
+          state.db.enablePersistence({ synchronizeTabs: true }).catch(function () {});
+        } catch {
+          // Already started: memory only.
+        }
+      }
       state.functions = firebase.functions();
       state.uid = user.uid;
 
-      return user.getIdTokenResult().then(function (token) {
-        var claims = token.claims || {};
+      return claimsOf(user).then(function (claims) {
         var apps = Array.isArray(claims.apps) ? claims.apps : [];
         if (apps.indexOf('palaestra') === -1) {
           window.location.href = '/';
@@ -27,6 +70,8 @@
         var roles = claims.roles && typeof claims.roles === 'object' ? claims.roles : {};
         state.roles.appAdmin = roles.palaestra === 'admin';
 
+        // The scorer's calls left on the phone, from before a reload, go now.
+        Palaestra.outbox.start(user.uid);
         Palaestra.$('app-loading').classList.add('hidden');
         Palaestra.$('app-main').classList.remove('hidden');
         window.addEventListener('hashchange', Palaestra.route);

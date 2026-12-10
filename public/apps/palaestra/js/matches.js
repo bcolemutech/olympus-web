@@ -463,6 +463,14 @@
         return;
       }
       var game = Number(form.querySelector('input[name="pal-setup-game"]:checked').value);
+      // The race is locked on the server, so a match starts online only (MA7).
+      if (Palaestra.offline()) {
+        Palaestra.say(
+          error,
+          'Starting a match needs a connection: the server sets the race. Try again when you are back online.'
+        );
+        return;
+      }
       Palaestra.say(error, '');
       startButton.disabled = cancel.disabled = true;
       call('palaestraStartMatch', {
@@ -720,10 +728,20 @@
       Palaestra.say(status, notice);
       notice = '';
     }
+    // A queued call of this match the server refused while nobody was looking (P-304).
+    var told = Palaestra.outbox.notice(id);
+    if (told) Palaestra.say(error, told);
 
     function fail(err) {
       Palaestra.say(error, err.message || 'That didn’t work.');
       throw err;
+    }
+    // Only the scorer's racks and Finish wait for a connection (MA7); the rest say so.
+    function online(what) {
+      if (!Palaestra.offline()) return null;
+      var err = new Error(what + ' needs a connection. Try again when you are back online.');
+      Palaestra.say(error, err.message);
+      return Promise.reject(err);
     }
     function after(result) {
       notice = (result.data && result.data.message) || 'Done.';
@@ -756,6 +774,13 @@
         gamesButton.dataset.action = 'edit-games';
         gamesButton.addEventListener('click', function () {
           Palaestra.say(error, '');
+          if (Palaestra.offline()) {
+            Palaestra.say(
+              error,
+              'Editing racks needs a connection. Try again when you are back online.'
+            );
+            return;
+          }
           openGames();
         });
         actions.appendChild(gamesButton);
@@ -771,7 +796,10 @@
               match.score,
               'Save score',
               function (score) {
-                return call('palaestraEditMatch', { matchId: id, score: score }).then(after, fail);
+                return (
+                  online('Editing the score') ||
+                  call('palaestraEditMatch', { matchId: id, score: score }).then(after, fail)
+                );
               },
               function () {
                 drawScore();
@@ -802,7 +830,9 @@
             function () {
               var data = { matchId: id };
               if (reason.value.trim()) data.reason = reason.value.trim();
-              return call('palaestraVoidMatch', data).then(after, fail);
+              return (
+                online('Voiding a match') || call('palaestraVoidMatch', data).then(after, fail)
+              );
             },
             Palaestra.field('pal-void-reason', 'Reason (optional)', reason),
             true
@@ -813,8 +843,9 @@
       if (actions.children.length) body.appendChild(actions);
     }
 
-    // Asks, then records the final score (the scorer's or the steppers').
-    function finishWith(score) {
+    // Asks, then records the final score: the scorer's through its queue
+    // (`queue`, sent when there is a connection), the steppers' at once.
+    function finishWith(score, queue) {
       var ids = strongFirst(match);
       confirm(
         card,
@@ -829,7 +860,16 @@
           ' as the final score? After this only an admin can change it.',
         'Record result',
         function () {
-          return call('palaestraRecordResult', { matchId: id, score: score }).then(after, fail);
+          if (queue) {
+            return queue().then(function () {
+              var asked = card.querySelector('.pal-confirm');
+              if (asked) asked.remove();
+            });
+          }
+          return (
+            online('The final score') ||
+            call('palaestraRecordResult', { matchId: id, score: score }).then(after, fail)
+          );
         }
       );
     }
@@ -887,6 +927,7 @@
           Palaestra.say(error, text);
         },
         finish: finishWith,
+        done: after,
         quick: showQuick,
         editGames: openGames,
         changed: function () {
