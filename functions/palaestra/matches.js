@@ -60,6 +60,17 @@ const { pairingId } = require('./players');
  * Undo takes back the last rack only, and only the one named. The match's
  * `score` always follows its games, and `gamesVersion` counts every write to
  * them. Once a game is scored, the final score comes only from the games.
+ *
+ * **The games editor** (§6.2; MA5, P-303 / #1016): `editGames` replaces a
+ * match's games whole (each rack's winner, flags and breaker; the racks
+ * numbered in order), held to the race: nobody past their target, no rack
+ * after someone has reached it, and a final match left with exactly one
+ * player at theirs. A live match's is for who may score it; a final one's
+ * for the admins only (LG4), its score and winner following the games.
+ * The edit names the `gamesVersion` it was made from and is refused if it has
+ * moved since (`aborted`). A rack left as it was keeps its own record (who
+ * scored it, when, its request); a changed one is the editor's. The match's
+ * steppers' edit (`edit`) refuses a match with racks and points here.
  */
 
 const PLAYERS = 'palaestra_players';
@@ -387,6 +398,28 @@ function createMatchService({ db, now = () => Timestamp.now() }) {
     });
   }
 
+  // Who broke a rack, given the racks before it, and whether the flags fit
+  // (shared by scoring a rack and by the editor): `{ broke, worked }`, where
+  // `worked` is what breaks.js says and `broke` what the table did.
+  function breakerOf(match, before, winnerId, flags, brokeGiven, names) {
+    const worked = breaks.next(match, before);
+    let broke = brokeGiven || worked;
+    if (!broke && (flags.includes('breakAndRun') || flags.includes('breakIn'))) {
+      broke = winnerId; // a break-and-run or a break-in is the breaker's
+    }
+    if (broke && broke !== winnerId) {
+      if (flags.includes('breakAndRun')) {
+        throw bad(`A break-and-run is won by whoever broke: ${names[broke]} broke this rack.`);
+      }
+      if (flags.includes('breakIn')) {
+        throw bad(
+          `The money ball on the break wins for whoever broke: ${names[broke]} broke this rack.`
+        );
+      }
+    }
+    return { broke, worked };
+  }
+
   // A live match the caller may score (D6), read in a transaction.
   async function readLive(tx, who, matchId, what) {
     const { ref, match } = await readMatch(tx, matchId);
@@ -456,21 +489,7 @@ function createMatchService({ db, now = () => Timestamp.now() }) {
       }
 
       // Who broke: the worked-out breaker, unless the table did otherwise.
-      const worked = breaks.next(match, games);
-      let broke = brokeGiven || worked;
-      if (!broke && (flags.includes('breakAndRun') || flags.includes('breakIn'))) {
-        broke = winnerId; // a break-and-run or a break-in is the breaker's
-      }
-      if (broke && broke !== winnerId) {
-        if (flags.includes('breakAndRun')) {
-          throw bad(`A break-and-run is won by whoever broke: ${names[broke]} broke this rack.`);
-        }
-        if (flags.includes('breakIn')) {
-          throw bad(
-            `The money ball on the break wins for whoever broke: ${names[broke]} broke this rack.`
-          );
-        }
-      }
+      const { broke, worked } = breakerOf(match, games, winnerId, flags, brokeGiven, names);
       const game = { rack, winnerId, flags, by: who.uid, at: now() };
       if (broke && broke !== worked) game.brokeId = broke;
       if (requestId) game.requestId = requestId;
@@ -534,6 +553,142 @@ function createMatchService({ db, now = () => Timestamp.now() }) {
     });
   }
 
+  // ── Edit the games (live: who scores; final: admins) ──
+  const gist = (games) =>
+    games.map((g) => ({
+      rack: g.rack,
+      winnerId: g.winnerId,
+      flags: g.flags || [],
+      brokeId: g.brokeId || null,
+    }));
+  const sameList = (x, y) => x.length === y.length && x.every((f, i) => f === y[i]);
+
+  async function editGames(caller, data) {
+    if (!Number.isInteger(data.version) || data.version < 0) {
+      throw bad('Name the version of the racks this edit was made from.');
+    }
+    if (!Array.isArray(data.games)) throw bad('The racks are a list.');
+    if (data.games.length > RACK_MAX) throw bad(`A match has at most ${RACK_MAX} racks.`);
+    const input = data.games.map((g) => {
+      if (!g || typeof g !== 'object' || Array.isArray(g)) throw bad('A rack is an object.');
+      const flags = cleanFlags(g.flags);
+      if (flags.includes('moneyScratch') && flags.length > 1) {
+        throw bad(
+          'A scratch on the money ball loses the rack, so it can’t also be a break-and-run or the money ball on the break.'
+        );
+      }
+      return { winnerId: g.winnerId, flags, brokeId: g.brokeId === undefined ? null : g.brokeId };
+    });
+    return db.runTransaction(async (tx) => {
+      const { ref, match } = await readMatch(tx, data.matchId);
+      const { league, players, names } = await readSides(tx, match);
+      const [a, b] = match.playerIds;
+      if (match.status === 'void') throw refused('This match was voided.');
+      if (match.status === 'live') {
+        if (!mayPlay(caller, league, players)) {
+          throw new HttpsError(
+            'permission-denied',
+            'Only one of the two players, an admin of the league, or an app admin may edit this match’s racks.'
+          );
+        }
+      } else if (!canManage(caller, [league])) {
+        throw new HttpsError(
+          'permission-denied',
+          'Only an admin of the league, or an app admin, may edit a recorded match’s racks.'
+        );
+      }
+      const held = Array.isArray(match.games) ? match.games : [];
+      if (match.status === 'final' && !held.length) {
+        throw refused(
+          'This match was entered by its final score, so it has no racks: edit its score instead.'
+        );
+      }
+      const have = match.gamesVersion || 0;
+      if (data.version !== have) {
+        throw new HttpsError(
+          'aborted',
+          'The racks changed since you opened them (on another phone, or by an admin). Open them again.',
+          { gamesVersion: have }
+        );
+      }
+
+      // Rack by rack, as the scorer would have taken them.
+      const next = [];
+      input.forEach((g, i) => {
+        const rack = i + 1;
+        if (g.winnerId !== a && g.winnerId !== b) {
+          throw bad(`Rack ${rack} is won by one of the two players.`);
+        }
+        if (g.brokeId !== null && g.brokeId !== a && g.brokeId !== b) {
+          throw bad(`Rack ${rack} is broken by one of the two players.`);
+        }
+        const before = tally(match, next);
+        const over = [a, b].find((id) => before[id] >= match.race[id]);
+        if (over) {
+          throw refused(
+            `${names[over]} reached their race (${match.race[over]}) at rack ${next.length}: rack ${rack} can’t follow it.`
+          );
+        }
+        let broke;
+        let worked;
+        try {
+          ({ broke, worked } = breakerOf(match, next, g.winnerId, g.flags, g.brokeId, names));
+        } catch (err) {
+          throw bad(`Rack ${rack}: ${err.message}`);
+        }
+        const brokeId = broke && broke !== worked ? broke : null;
+        const was = held[i];
+        if (
+          was &&
+          was.winnerId === g.winnerId &&
+          sameList(was.flags || [], g.flags) &&
+          (was.brokeId || null) === brokeId
+        ) {
+          next.push(was); // as it was: its own record is kept
+          return;
+        }
+        const game = { rack, winnerId: g.winnerId, flags: g.flags, by: caller.uid, at: now() };
+        if (brokeId) game.brokeId = brokeId;
+        next.push(game);
+      });
+
+      const score = tally(match, next);
+      const unchanged = next.length === held.length && next.every((game, i) => game === held[i]);
+      if (unchanged) {
+        return {
+          success: true,
+          message: 'Nothing changed.',
+          data: { match: { id: ref.id, ...plain(match) }, done: true },
+        };
+      }
+      const changes = { games: next, score, gamesVersion: have + 1 };
+      let winnerId = null;
+      if (match.status === 'final') {
+        // Still a finished match: exactly one at their target.
+        winnerId = checkScore(match, score, names).winnerId;
+        Object.assign(changes, { winnerId, editedBy: caller.uid, editedAt: now() });
+      }
+      tx.update(ref, changes);
+      addAudit(tx, db, {
+        actor: actorOf(caller),
+        action: 'match.games',
+        leagueId: match.leagueId,
+        target: { type: 'match', id: ref.id },
+        before: { games: gist(held), score: match.score || null, winnerId: match.winnerId || null },
+        after: { games: gist(next), score, winnerId },
+      });
+      const result = `${names[a]} ${score[a]}–${score[b]} ${names[b]}`;
+      return {
+        success: true,
+        message:
+          match.status === 'final'
+            ? `Saved ${next.length} racks: ${result}. ${names[winnerId]} won.`
+            : `Saved ${next.length} ${next.length === 1 ? 'rack' : 'racks'}: ${result}.`,
+        data: { match: { id: ref.id, ...plain({ ...match, ...changes }) } },
+      };
+    });
+  }
+
   function requireAdmin(caller, league, what) {
     if (!canManage(caller, [league])) {
       throw new HttpsError(
@@ -554,6 +709,11 @@ function createMatchService({ db, now = () => Timestamp.now() }) {
           match.status === 'live'
             ? 'This match has no result yet: record it instead.'
             : 'A voided match can’t be edited.'
+        );
+      }
+      if (Array.isArray(match.games) && match.games.length) {
+        throw refused(
+          'This match was scored rack by rack, so its score follows its racks: change them with Edit games.'
         );
       }
       const { score, winnerId } = checkScore(match, data.score, names);
@@ -648,7 +808,7 @@ function createMatchService({ db, now = () => Timestamp.now() }) {
     });
   }
 
-  return { start, record, edit, void: voidMatch, recordGame, undoGame };
+  return { start, record, edit, void: voidMatch, recordGame, undoGame, editGames };
 }
 
 module.exports = { createMatchService, checkScore, tally, GAME_TYPES };

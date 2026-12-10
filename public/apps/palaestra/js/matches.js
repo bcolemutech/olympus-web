@@ -8,8 +8,9 @@
   // with pips toward each target, and is scored rack by rack by the live
   // scorer (live.js, P-302) or by its final score with two steppers held to
   // the race, never both.
-  // Its players void it while it's live; admins edit a final score and void
-  // a recorded match. Every change is a
+  // Its players void it while it's live; admins edit a final score (or, for a
+  // match scored rack by rack, its racks in the games editor, games.js, P-303)
+  // and void a recorded match. Every change is a
   // callable's (§9): the page reads, and says in words what came back.
   //
   // Addresses: `#league/<id>/matches` the list, `.../matches/new` the setup,
@@ -748,7 +749,17 @@
 
     function drawActions() {
       var actions = el('div', 'pal-actions');
-      if (match.status === 'final' && league.admin) {
+      var scoredByRacks = Array.isArray(match.games) && match.games.length > 0;
+      if (match.status === 'final' && league.admin && scoredByRacks) {
+        // A match scored rack by rack is corrected in its racks (P-303, MA5).
+        var gamesButton = button('Edit games');
+        gamesButton.dataset.action = 'edit-games';
+        gamesButton.addEventListener('click', function () {
+          Palaestra.say(error, '');
+          openGames();
+        });
+        actions.appendChild(gamesButton);
+      } else if (match.status === 'final' && league.admin) {
         var editButton = button('Edit score');
         editButton.dataset.action = 'edit';
         editButton.addEventListener('click', function () {
@@ -823,6 +834,41 @@
       );
     }
 
+    // The games editor (P-303): the racks as the server holds them now, read
+    // fresh, so what is edited is what is saved over (its version goes with it).
+    function openGames() {
+      return state.db
+        .collection(Palaestra.COLLECTIONS.matches)
+        .doc(id)
+        .get()
+        .then(function (doc) {
+          if (!doc.exists) throw new Error('There is no such match.');
+          match = doc.data();
+          if (match.status === 'void') {
+            return showMatch(id);
+          }
+          Palaestra.live.stop();
+          body.textContent = '';
+          Palaestra.games.mount(body, {
+            id: id,
+            match: match,
+            nameOf: nameOf,
+            strongFirst: strongFirst,
+            fail: function (text) {
+              Palaestra.say(error, text);
+            },
+            saved: after,
+            reopen: openGames,
+            cancel: function () {
+              showMatch(id);
+            },
+          });
+        })
+        .catch(function (err) {
+          Palaestra.say(error, err.message || 'The racks couldn’t be opened.');
+        });
+    }
+
     // A live match its players score rack by rack (P-302), or, until a rack
     // is scored, by its final score with the steppers (MA4).
     function showLive() {
@@ -842,6 +888,7 @@
         },
         finish: finishWith,
         quick: showQuick,
+        editGames: openGames,
         changed: function () {
           showMatch(id);
         },

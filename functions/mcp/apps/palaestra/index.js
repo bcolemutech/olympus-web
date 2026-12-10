@@ -499,7 +499,11 @@ function palaestraApp({ db, services }) {
     handler: async (ctx, args) => {
       const m = await readMatch(args.match);
       const names = await namesOf(m.playerIds || []);
-      return { ...matchView(args.match, m, names), games: gamesView(m, names) };
+      return {
+        ...matchView(args.match, m, names),
+        games: gamesView(m, names),
+        gamesVersion: m.gamesVersion || 0,
+      };
     },
   };
 
@@ -810,10 +814,86 @@ function palaestraApp({ db, services }) {
     },
   };
 
+  // One of a match's two players, named by id or by name.
+  function playerOf(m, names, named, what) {
+    const want = String(named).trim().toLowerCase();
+    const pid = (m.playerIds || []).find(
+      (id) => id === String(named).trim() || String(names[id] || '').toLowerCase() === want
+    );
+    if (!pid) {
+      throw new ToolError(
+        `${named} isn’t one of this match’s players${what ? ` (${what})` : ''}: ` +
+          (m.playerIds || []).map((id) => `${names[id]} (${id})`).join(', ') +
+          '.'
+      );
+    }
+    return pid;
+  }
+
+  const editGames = {
+    name: 'edit_games',
+    description:
+      'Replace the racks of a match scored rack by rack, whole: each rack’s winner, flags and ' +
+      'who broke, in order (a rack is its place in the list; add or take out racks by what you ' +
+      'send). Held to the race: nobody past their target, no rack after someone reached it, ' +
+      'and a final match must still end with one player at theirs. Its score and the ratings ' +
+      'follow. Pass the match’s gamesVersion from get_match, so an edit made from racks that ' +
+      'changed meanwhile is refused; left out, the current version is used.',
+    inputSchema: {
+      match: MATCH,
+      games: z
+        .array(
+          z.object({
+            winner: z.string().min(1).max(200).describe('The rack’s winner, by id or name.'),
+            flags: z
+              .array(z.enum(config.GAME_FLAGS))
+              .max(config.GAME_FLAGS.length)
+              .optional()
+              .describe(
+                'breakAndRun, breakIn (the money ball on the break) or moneyScratch (a scratch on the money ball, which loses the rack, so alone).'
+              ),
+            broke: z
+              .string()
+              .min(1)
+              .max(200)
+              .optional()
+              .describe('Who broke, only where it isn’t what the break format works out.'),
+          })
+        )
+        .max(99),
+      version: z.number().int().min(0).optional().describe('The match’s gamesVersion.'),
+    },
+    annotations: writes,
+    handler: async (ctx, args) => {
+      const m = await readMatch(args.match);
+      const names = await namesOf(m.playerIds || []);
+      const games = args.games.map((g, i) => {
+        const game = {
+          winnerId: playerOf(m, names, g.winner, `rack ${i + 1}`),
+          flags: g.flags || [],
+        };
+        if (g.broke) game.brokeId = playerOf(m, names, g.broke, `who broke rack ${i + 1}`);
+        return game;
+      });
+      const version = args.version === undefined ? m.gamesVersion || 0 : args.version;
+      return run(async () =>
+        answer(
+          await services().matches.editGames(callerOf(ctx), {
+            matchId: args.match,
+            games,
+            version,
+          })
+        )
+      );
+    },
+  };
+
   const editMatch = {
     name: 'edit_match',
     description:
-      'Correct a final match’s score, held to its locked race. Ratings and standings follow.',
+      'Correct the score of a final match that was entered by its final score, held to its ' +
+      'locked race. Ratings and standings follow. A match scored rack by rack has its racks ' +
+      'edited with edit_games instead.',
     inputSchema: {
       match: MATCH,
       games: z
@@ -826,18 +906,7 @@ function palaestraApp({ db, services }) {
       const names = await namesOf(m.playerIds || []);
       const score = {};
       for (const [named, games] of Object.entries(args.games)) {
-        const want = named.trim().toLowerCase();
-        const pid = (m.playerIds || []).find(
-          (id) => id === named.trim() || String(names[id] || '').toLowerCase() === want
-        );
-        if (!pid) {
-          throw new ToolError(
-            `${named} isn’t one of this match’s players: ` +
-              (m.playerIds || []).map((id) => `${names[id]} (${id})`).join(', ') +
-              '.'
-          );
-        }
-        score[pid] = games;
+        score[playerOf(m, names, named)] = games;
       }
       return run(async () =>
         answer(await services().matches.edit(callerOf(ctx), { matchId: args.match, score }))
@@ -899,6 +968,7 @@ function palaestraApp({ db, services }) {
       removePlayerFromLeague,
       recordMatch,
       editMatch,
+      editGames,
       voidMatch,
       recomputeRatings,
     ],

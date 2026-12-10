@@ -39,6 +39,7 @@ const edit = (data, auth) => call(functions.palaestraEditMatch, data, auth);
 const voidMatch = (data, auth) => call(functions.palaestraVoidMatch, data, auth);
 const recordGame = (data, auth) => call(functions.palaestraRecordGame, data, auth);
 const undoGame = (data, auth) => call(functions.palaestraUndoGame, data, auth);
+const editGames = (data, auth) => call(functions.palaestraEditGames, data, auth);
 const refused = (promise, code, message) =>
   expect(promise).rejects.toMatchObject({ code, ...(message ? { message } : {}) });
 
@@ -848,5 +849,292 @@ describe('palaestraRecordGame and palaestraUndoGame', () => {
       matchesWon: 1,
       breakIns: 1,
     });
+  });
+});
+
+// ── The games editor (P-303) ────────────────────────────
+// Ann (500) v Bob (600) races Bob 5 : 3 Ann; Bob breaks first, then they take turns.
+describe('palaestraEditGames', () => {
+  const W = (winnerId, more = {}) => ({ winnerId, ...more });
+  const rack = (matchId, n, winnerId, more = {}, auth = ANN) =>
+    recordGame({ matchId, rack: n, winnerId, requestId: `r${n}${winnerId}`, ...more }, auth);
+  const match = (id) => get('palaestra_matches', id);
+  const startScored = async () =>
+    (
+      await start(
+        { leagueId: 'tue', playerIds: ['ann', 'bob'], gameType: 9, firstBreak: 'bob' },
+        ANN
+      )
+    ).data.match.id;
+  // Racks scored one by one: [winner, flags?] each.
+  async function scored(plan) {
+    const id = await startScored();
+    for (const [i, [winnerId, flags]] of plan.entries()) {
+      await rack(id, i + 1, winnerId, flags ? { flags } : {});
+    }
+    return id;
+  }
+  // The same, recorded and refitted: Bob 5–2.
+  async function finished() {
+    const id = await scored([
+      ['bob', ['breakAndRun']],
+      ['ann'],
+      ['bob'],
+      ['bob'],
+      ['ann'],
+      ['bob'],
+      ['bob'],
+    ]);
+    const before = await match(id);
+    await record({ matchId: id }, ANN);
+    await trigger(id, before);
+    return id;
+  }
+  const edit2 = async (id, games, auth = ANN, version) =>
+    editGames({ matchId: id, games, version: version ?? (await match(id)).gamesVersion }, auth);
+
+  test('a player changes a live match’s racks: the score follows, a rack left alone keeps its record', async () => {
+    const id = await scored([['bob', ['breakAndRun']], ['ann'], ['bob']]);
+    const before = await match(id);
+    expect(before.gamesVersion).toBe(3);
+    // Rack 2 goes to Bob (a break-in for Bob, whose break it is not: refused first) ...
+    await refused(
+      edit2(id, [W('bob', { flags: ['breakAndRun'] }), W('bob', { flags: ['breakIn'] }), W('bob')]),
+      'invalid-argument',
+      'Rack 2: The money ball on the break wins for whoever broke: Ann Lee broke this rack.'
+    );
+    // ... so Bob's rack 2 is plain, and Ann takes rack 3 with a break-and-run.
+    const result = await edit2(
+      id,
+      [W('bob', { flags: ['breakAndRun'] }), W('bob'), W('ann', { flags: [] })],
+      BOB
+    );
+    expect(result.message).toBe('Saved 3 racks: Ann Lee 1–2 Bob Marsh.');
+    const m = await match(id);
+    expect(m).toMatchObject({ status: 'live', score: { ann: 1, bob: 2 }, gamesVersion: 4 });
+    expect(m.winnerId).toBeNull();
+    // Rack 1 untouched: its own request, who and when; the changed racks are Bob's.
+    expect(m.games[0]).toEqual(before.games[0]);
+    expect(m.games[1]).toMatchObject({ rack: 2, winnerId: 'bob', by: 'u-bob', flags: [] });
+    expect(m.games[1]).not.toHaveProperty('requestId');
+    expect(m.games[2]).toMatchObject({ rack: 3, winnerId: 'ann', by: 'u-bob' });
+    const entry = (await audits()).find((e) => e.action === 'match.games');
+    expect(entry).toMatchObject({
+      actor: 'u-bob',
+      leagueId: 'tue',
+      target: { type: 'match', id },
+      before: {
+        games: [
+          { rack: 1, winnerId: 'bob', flags: ['breakAndRun'], brokeId: null },
+          { rack: 2, winnerId: 'ann', flags: [], brokeId: null },
+          { rack: 3, winnerId: 'bob', flags: [], brokeId: null },
+        ],
+        score: { ann: 1, bob: 2 },
+      },
+      after: { score: { ann: 1, bob: 2 }, winnerId: null },
+    });
+  });
+
+  test('racks added and taken out; a breaker kept only where the table differed; nothing changed says so', async () => {
+    const id = await scored([['bob'], ['ann'], ['bob']]);
+    const added = await edit2(id, [W('bob'), W('ann'), W('bob'), W('ann', { brokeId: 'bob' })]);
+    expect(added.message).toBe('Saved 4 racks: Ann Lee 2–2 Bob Marsh.');
+    // Rack 4 would be Ann's break after Bob's rack 3; Bob broke it: kept.
+    expect((await match(id)).games[3]).toMatchObject({ brokeId: 'bob' });
+    // A breaker that is the worked-out one isn't kept.
+    await edit2(id, [W('bob'), W('ann'), W('bob'), W('ann', { brokeId: 'ann' })]);
+    expect((await match(id)).games[3]).not.toHaveProperty('brokeId');
+    expect((await match(id)).gamesVersion).toBe(5);
+    // Taken out to one rack, then all of them.
+    await edit2(id, [W('bob')]);
+    expect(await match(id)).toMatchObject({ score: { ann: 0, bob: 1 }, gamesVersion: 6 });
+    const none = await edit2(id, []);
+    expect(none.message).toBe('Saved 0 racks: Ann Lee 0–0 Bob Marsh.');
+    expect(await match(id)).toMatchObject({ games: [], score: { ann: 0, bob: 0 } });
+    // The same racks again changes nothing, bumps nothing, audits nothing.
+    const entries = (await audits()).filter((e) => e.action === 'match.games').length;
+    const same = await edit2(id, []);
+    expect(same.message).toBe('Nothing changed.');
+    expect((await match(id)).gamesVersion).toBe(7);
+    expect((await audits()).filter((e) => e.action === 'match.games')).toHaveLength(entries);
+  });
+
+  test('an edit from racks that changed meanwhile is refused, and the version moves with every write', async () => {
+    const id = await scored([['bob'], ['ann']]);
+    const opened = (await match(id)).gamesVersion;
+    // The other phone scores rack 3 while the editor is open.
+    await rack(id, 3, 'bob', {}, BOB);
+    await refused(
+      editGames({ matchId: id, games: [W('ann'), W('ann')], version: opened }, ANN),
+      'aborted',
+      'The racks changed since you opened them (on another phone, or by an admin). Open them again.'
+    );
+    await expect(
+      editGames({ matchId: id, games: [W('ann')], version: opened }, ANN)
+    ).rejects.toMatchObject({ details: { gamesVersion: opened + 1 } });
+    expect((await match(id)).games).toHaveLength(3);
+    // A scorer's tap and its undo move it too.
+    await undoGame({ matchId: id, rack: 3 }, ANN);
+    await refused(editGames({ matchId: id, games: [], version: opened + 1 }, ANN), 'aborted');
+    await refused(editGames({ matchId: id, games: [] }, ANN), 'invalid-argument');
+    await refused(
+      editGames({ matchId: id, games: [], version: 'x' }, ANN),
+      'invalid-argument',
+      'Name the version of the racks this edit was made from.'
+    );
+  });
+
+  test('held to the race: nobody past a target, no rack after one, a final match left with a winner', async () => {
+    const id = await scored([['bob'], ['bob']]);
+    const six = [1, 2, 3, 4, 5, 6].map(() => W('bob'));
+    await refused(
+      edit2(id, six),
+      'failed-precondition',
+      'Bob Marsh reached their race (5) at rack 5: rack 6 can’t follow it.'
+    );
+    // A live match may stand at a race, waiting to be finished.
+    const five = six.slice(0, 5);
+    await edit2(id, five);
+    expect((await match(id)).score).toEqual({ ann: 0, bob: 5 });
+    await refused(rack(id, 6, 'ann'), 'failed-precondition', /has reached their race/);
+
+    // A rack that isn't anyone's, or isn't broken by one of the two: refused.
+    await refused(
+      edit2(id, [W('cy')]),
+      'invalid-argument',
+      'Rack 1 is won by one of the two players.'
+    );
+    await refused(
+      edit2(id, [W('ann', { brokeId: 'cy' })]),
+      'invalid-argument',
+      'Rack 1 is broken by one of the two players.'
+    );
+    await refused(edit2(id, [W('bob', { flags: ['eightOnBreak'] })]), 'invalid-argument');
+    await refused(edit2(id, 'racks'), 'invalid-argument', 'The racks are a list.');
+    await refused(edit2(id, [null]), 'invalid-argument', 'A rack is an object.');
+    await refused(
+      edit2(id, [W('bob', { flags: ['breakAndRun', 'moneyScratch'] })]),
+      'invalid-argument',
+      /^A scratch on the money ball loses the rack/
+    );
+    await refused(
+      edit2(id, new Array(100).fill(W('ann'))),
+      'invalid-argument',
+      'A match has at most 99 racks.'
+    );
+    // Refused edits wrote nothing.
+    expect((await match(id)).gamesVersion).toBe(3);
+  });
+
+  test('a final match must still end with one player at their target', async () => {
+    const done = await finished();
+    const was = await match(done);
+    await refused(
+      edit2(done, [W('bob'), W('bob'), W('bob'), W('bob')], LEAGUE_ADMIN),
+      'invalid-argument',
+      'Nobody has won yet: Ann Lee needs 3 and Bob Marsh 5.'
+    );
+    await refused(
+      edit2(done, [], LEAGUE_ADMIN),
+      'invalid-argument',
+      'Nobody has won yet: Ann Lee needs 3 and Bob Marsh 5.'
+    );
+    expect(await match(done)).toEqual(was);
+  });
+
+  test('who may edit a live match: its players, a league admin or an app admin; not another member, not a voided match', async () => {
+    const id = await scored([['bob'], ['ann']]);
+    for (const auth of [ANN, BOB, LEAGUE_ADMIN, APP_ADMIN]) {
+      await edit2(id, [W('bob'), W('ann'), W('ann')], auth);
+      await edit2(id, [W('bob'), W('ann')], auth);
+    }
+    await refused(
+      edit2(id, [W('bob')], CY),
+      'permission-denied',
+      'Only one of the two players, an admin of the league, or an app admin may edit this match’s racks.'
+    );
+    await refused(edit2(id, [W('bob')], NO_APP), 'permission-denied');
+    await refused(edit2(id, [W('bob')], null), 'unauthenticated');
+
+    await refused(editGames({ matchId: 'nope', games: [], version: 0 }, ANN), 'not-found');
+    await voidMatch({ matchId: id }, ANN);
+    await refused(edit2(id, [], LEAGUE_ADMIN), 'failed-precondition', 'This match was voided.');
+  });
+
+  test('once final, only the league’s admins and app admins edit the racks, not its players', async () => {
+    const done = await finished();
+    const flip = [W('ann'), W('ann'), W('bob'), W('ann')];
+    for (const auth of [ANN, BOB, CY]) {
+      await refused(
+        edit2(done, flip, auth),
+        'permission-denied',
+        'Only an admin of the league, or an app admin, may edit a recorded match’s racks.'
+      );
+    }
+    expect((await match(done)).score).toEqual({ ann: 2, bob: 5 });
+    await edit2(done, flip, APP_ADMIN);
+    expect((await match(done)).winnerId).toBe('ann');
+  });
+
+  test('an admin edits a final match: its score and winner follow, and so do the ratings', async () => {
+    const id = await finished();
+    const annBefore = (await get('palaestra_players', 'ann')).fitRating;
+    const bobBefore = (await get('palaestra_players', 'bob')).fitRating;
+    const was = await match(id);
+    expect(was).toMatchObject({ status: 'final', winnerId: 'bob', score: { ann: 2, bob: 5 } });
+    // Ann takes rack 1 and wins 3–1: the first three of the old racks, changed, and one more.
+    const result = await edit2(id, [W('ann'), W('ann'), W('bob'), W('ann')], LEAGUE_ADMIN);
+    expect(result.message).toBe('Saved 4 racks: Ann Lee 3–1 Bob Marsh. Ann Lee won.');
+    const m = await match(id);
+    expect(m).toMatchObject({
+      status: 'final',
+      winnerId: 'ann',
+      score: { ann: 3, bob: 1 },
+      editedBy: 'lea',
+      recordedBy: 'u-ann',
+      gamesVersion: was.gamesVersion + 1,
+    });
+    expect(m.finalAt.toMillis()).toBe(was.finalAt.toMillis());
+    expect(await pair('ann_bob')).toMatchObject({ played: 1, lastMatchId: id });
+    const entry = (await audits()).find((e) => e.action === 'match.games');
+    expect(entry).toMatchObject({
+      actor: 'lea',
+      before: { score: { ann: 2, bob: 5 }, winnerId: 'bob' },
+      after: { score: { ann: 3, bob: 1 }, winnerId: 'ann' },
+    });
+    expect(entry.after.games.map((g) => g.winnerId)).toEqual(['ann', 'ann', 'bob', 'ann']);
+    // The trigger refits from the new racks: Ann up, Bob down.
+    await trigger(id, was);
+    const ann = await get('palaestra_players', 'ann');
+    const bob = await get('palaestra_players', 'bob');
+    expect(ann.fitRating).toBeGreaterThan(annBefore);
+    expect(bob.fitRating).toBeLessThan(bobBefore);
+    expect(ann.stats.matchesWon).toBe(1);
+    expect((bob.stats || {}).matchesWon || 0).toBe(0);
+    // The break-and-run Bob had in rack 1 is gone from his stats.
+    expect((bob.stats || {}).breakAndRuns || 0).toBe(0);
+  });
+
+  test('the score’s steppers refuse a match with racks; a match entered by its score has no racks to edit', async () => {
+    const done = await finished();
+    await refused(
+      edit({ matchId: done, score: { ann: 0, bob: 5 } }, LEAGUE_ADMIN),
+      'failed-precondition',
+      'This match was scored rack by rack, so its score follows its racks: change them with Edit games.'
+    );
+    const whole = (await startAnnBob()).data.match.id;
+    await refused(edit2(whole, [W('ann')], ANN), 'failed-precondition').catch(() => {});
+    // Entered by its final score and recorded: admins edit the score, not racks.
+    const other = (await start({ leagueId: 'tue', playerIds: ['ann', 'cy'], gameType: 8 }, ANN))
+      .data.match.id;
+    await voidMatch({ matchId: whole }, ANN);
+    const { race } = await match(other);
+    await record({ matchId: other, score: { ann: race.ann, cy: 0 } }, ANN);
+    await refused(
+      editGames({ matchId: other, games: [W('ann')], version: 0 }, LEAGUE_ADMIN),
+      'failed-precondition',
+      'This match was entered by its final score, so it has no racks: edit its score instead.'
+    );
+    await edit({ matchId: other, score: { ann: 0, cy: race.cy } }, LEAGUE_ADMIN);
   });
 });

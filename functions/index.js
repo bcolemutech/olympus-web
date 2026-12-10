@@ -761,6 +761,11 @@ exports.palaestraUndoGame = onCall(async (request) =>
   palaestraMatches().undoGame(palaestraAccess.callerOf(request), request.data || {})
 );
 
+// Replace a match's racks (P-303): its players while live, the admins once final.
+exports.palaestraEditGames = onCall(async (request) =>
+  palaestraMatches().editGames(palaestraAccess.callerOf(request), request.data || {})
+);
+
 // Correct a final score (admins); the ratings refit through the trigger.
 exports.palaestraEditMatch = onCall(async (request) =>
   palaestraMatches().edit(palaestraAccess.callerOf(request), request.data || {})

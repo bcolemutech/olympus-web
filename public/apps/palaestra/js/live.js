@@ -80,6 +80,7 @@
    *   say(text), fail(text) the match screen's status and error lines
    *   finish(score)        asks, then records the final score
    *   quick()              shows the quick result's steppers instead
+   editGames()          opens the games editor (games.js), once what is held is sent
    *   changed()            the match is no longer live: draw it again
    */
   function mount(body, ctx) {
@@ -121,10 +122,13 @@
     finish.dataset.action = 'finish';
     var undoLast = button('Undo last rack');
     undoLast.dataset.action = 'undo-last';
+    var editGames = button('Edit games');
+    editGames.dataset.action = 'edit-games';
     var quick = button('Enter the final score instead');
     quick.dataset.action = 'quick';
     actions.appendChild(finish);
     actions.appendChild(undoLast);
+    actions.appendChild(editGames);
     actions.appendChild(quick);
     wrap.appendChild(actions);
     body.appendChild(wrap);
@@ -207,6 +211,7 @@
       finish.setAttribute('aria-disabled', done ? 'false' : 'true');
       var scored = (match.games || []).length;
       Palaestra.show(undoLast, scored > 0 && !held);
+      Palaestra.show(editGames, scored > 0 && !held);
       Palaestra.show(quick, scored === 0 && !held && outgoing.length === 0);
     }
 
@@ -439,6 +444,15 @@
           undoLast.disabled = false;
           draw();
         });
+    });
+
+    // The editor starts from the server's racks, so what is held or on its way is sent first.
+    editGames.addEventListener('click', function () {
+      editGames.disabled = true;
+      send().then(function () {
+        stop();
+        ctx.editGames();
+      });
     });
 
     quick.addEventListener('click', function () {

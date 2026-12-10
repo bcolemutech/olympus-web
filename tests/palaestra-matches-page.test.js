@@ -148,6 +148,33 @@ const MATCHES = {
     startedBy: 'u-ann',
     startedAt: T0 + 5 * 86400000,
   }),
+  // A recorded match in the same league, scored rack by rack: Bob 3 : 1 Ann (P-303).
+  m6: match({
+    leagueId: 'win',
+    gameType: 9,
+    playerIds: ['p1', 'p2'],
+    firstBreak: 'p2',
+    breakFormat: 'winner',
+    race: {
+      p1: 2,
+      p2: 3,
+      base: 3,
+      roundBonus: 0,
+      ratings: { p1: 455.2, p2: 650 },
+      oddsWeaker: 0.3,
+    },
+    games: [
+      { rack: 1, winnerId: 'p2', flags: ['breakAndRun'] },
+      { rack: 2, winnerId: 'p1', flags: [] },
+      { rack: 3, winnerId: 'p2', flags: [] },
+      { rack: 4, winnerId: 'p2', flags: [] },
+    ],
+    gamesVersion: 4,
+    score: { p1: 1, p2: 3 },
+    winnerId: 'p2',
+    startedAt: T0 + 3 * DAY,
+    finalAt: T0 + 3 * DAY + 3600000,
+  }),
   // Ann beat Cy 4–1 a week ago; Old Timer, gone from the league, lost to Ann.
   m1: match({
     playerIds: ['p1', 'p3'],
@@ -355,6 +382,7 @@ function stub({ uid, claims, players, leagues, matches, callError }) {
       if (brokeId) game.brokeId = brokeId;
       m.games = games.concat([game]);
       m.score = tally(m);
+      m.gamesVersion = (m.gamesVersion || 0) + 1;
       notify('palaestra_matches', matchId);
       return {
         message: `Rack ${rack} to ${name(winnerId)}.`,
@@ -365,11 +393,31 @@ function stub({ uid, claims, players, leagues, matches, callError }) {
       const m = data.palaestra_matches[matchId];
       m.games = (m.games || []).filter((g) => g.rack !== rack);
       m.score = tally(m);
+      m.gamesVersion = (m.gamesVersion || 0) + 1;
       notify('palaestra_matches', matchId);
       return {
         message: `Took back rack ${rack}.`,
         data: { match: JSON.parse(JSON.stringify(m)) },
       };
+    },
+    palaestraEditGames({ matchId, games, version }) {
+      const m = data.palaestra_matches[matchId];
+      if (version !== (m.gamesVersion || 0)) {
+        throw Object.assign(
+          new Error(
+            'The racks changed since you opened them (on another phone, or by an admin). Open them again.'
+          ),
+          { code: 'functions/aborted' }
+        );
+      }
+      m.games = games.map((g, i) => ({ rack: i + 1, ...g }));
+      m.score = tally(m);
+      m.gamesVersion = version + 1;
+      if (m.status === 'final') {
+        m.winnerId = m.playerIds.find((id) => m.score[id] === m.race[id]);
+      }
+      notify('palaestra_matches', matchId);
+      return { message: `Saved ${games.length} racks.`, data: {} };
     },
     palaestraRecordResult({ matchId, score }) {
       const m = data.palaestra_matches[matchId];
@@ -1171,6 +1219,268 @@ describe('on a phone (§13.1)', () => {
         expect(box.width).toBeGreaterThanOrEqual(47.5);
       });
       sizes.heights.forEach((h) => expect(h).toBeGreaterThanOrEqual(47.5));
+    }
+  );
+});
+
+describe('the games editor (P-303)', () => {
+  const M5 = '#league/win/matches/m5';
+  const M6 = '#league/win/matches/m6';
+  const half = (page, id) => page.locator(`.pal-half[data-player="${id}"]`);
+  const digits = (page, id) => text(page, `.pal-half[data-player="${id}"] .pal-half-score`);
+  const winner = (page, rack, id) =>
+    page.locator(`.pal-rack[data-rack="${rack}"] .pal-rack-winner[data-player="${id}"]`);
+  const pressed = (page, rack, id) => winner(page, rack, id).getAttribute('aria-pressed');
+  const problem = (page) => text(page, '#pal-games-problem');
+  const saveDisabled = (page) =>
+    page.locator('[data-action="save-games"]').getAttribute('aria-disabled');
+  const edits = async (page) =>
+    (await calls(page)).filter(({ name }) => name === 'palaestraEditGames');
+
+  run(
+    'a rack’s winner changed during a live match, and the pips follow',
+    { hash: M5 },
+    async (page) => {
+      await page.locator('#pal-live').waitFor();
+      // Nothing to edit before a rack is scored.
+      await expect(visible(page, '[data-action="edit-games"]')).resolves.toBe(false);
+      // Bob, Ann, Bob: the last tap is still held when Edit games is pressed.
+      await half(page, 'p2').click();
+      await half(page, 'p1').click();
+      await half(page, 'p2').click();
+      await expect(digits(page, 'p2')).resolves.toBe('2');
+      await page.locator('[data-action="sheet-done"]').click();
+      await page.waitForFunction(() => window.__calls.length === 3);
+      await page.locator('#pal-live [data-action="edit-games"]').click();
+
+      // The editor, from the server's three racks, longer race first.
+      await page.locator('#pal-games').waitFor();
+      await expect(visible(page, '#pal-live')).resolves.toBe(false);
+      await expect(page.locator('.pal-rack').count()).resolves.toBe(3);
+      await expect(
+        page.locator('.pal-rack-winner[data-player="p2"]').first().innerText()
+      ).resolves.toBe('Bob Marsh');
+      await expect(pressed(page, 1, 'p2')).resolves.toBe('true');
+      await expect(pressed(page, 2, 'p1')).resolves.toBe('true');
+      await expect(pressed(page, 3, 'p2')).resolves.toBe('true');
+      await expect(text(page, '#pal-games-score')).resolves.toBe('Bob Marsh 2 : Ann Lee 1');
+      await expect(saveDisabled(page)).resolves.toBe('false');
+
+      // Rack 3 goes to Ann instead: she reaches her race of 2.
+      await winner(page, 3, 'p1').click();
+      await expect(pressed(page, 3, 'p1')).resolves.toBe('true');
+      await expect(pressed(page, 3, 'p2')).resolves.toBe('false');
+      await expect(text(page, '#pal-games-score')).resolves.toBe('Bob Marsh 1 : Ann Lee 2');
+      // The break-and-run Bob had in rack 1 is dropped from the stats.
+      await page.locator('.pal-rack[data-rack="1"] summary').click();
+      await page.locator('input[name="pal-rack-1-flag"][value="breakAndRun"]').uncheck();
+      await page.locator('[data-action="save-games"]').click();
+      await page.waitForFunction(() => window.__calls.length === 4);
+      expect(await edits(page)).toEqual([
+        {
+          name: 'palaestraEditGames',
+          payload: {
+            matchId: 'm5',
+            version: 3,
+            games: [
+              { winnerId: 'p2', flags: [] },
+              { winnerId: 'p1', flags: [] },
+              { winnerId: 'p1', flags: [] },
+            ],
+          },
+        },
+      ]);
+      // Back on the live scorer, the pips and the digits following the new racks.
+      await page.locator('#pal-live').waitFor();
+      await expect(digits(page, 'p1')).resolves.toBe('2');
+      await expect(digits(page, 'p2')).resolves.toBe('1');
+      await expect(text(page, '#pal-match-status')).resolves.toBe('Saved 3 racks.');
+      await expect(half(page, 'p2').isDisabled()).resolves.toBe(true);
+    }
+  );
+
+  run('racks added and taken out, held to the race, in words', { hash: M5 }, async (page) => {
+    await half(page, 'p2').click();
+    await page.locator('[data-action="sheet-done"]').click();
+    await page.waitForFunction(() => window.__calls.length === 1);
+    await page.locator('#pal-live [data-action="edit-games"]').click();
+    await page.locator('#pal-games').waitFor();
+    // A rack added has no winner until one is chosen.
+    await page.locator('[data-action="add-rack"]').click();
+    await expect(page.locator('.pal-rack').count()).resolves.toBe(2);
+    await expect(problem(page)).resolves.toBe('Rack 2 needs a winner.');
+    await expect(saveDisabled(page)).resolves.toBe('true');
+    await page.locator('[data-action="save-games"]').click({ force: true });
+    expect(await edits(page)).toEqual([]);
+    await winner(page, 2, 'p2').click();
+    await page.locator('[data-action="add-rack"]').click();
+    await winner(page, 3, 'p2').click();
+    await page.locator('[data-action="add-rack"]').click();
+    await winner(page, 4, 'p1').click();
+    // Bob is at his race of 3 after rack 3: rack 4 can't follow.
+    await expect(problem(page)).resolves.toBe(
+      'Bob Marsh reached their race (3) at rack 3: rack 4 can’t follow it.'
+    );
+    await expect(saveDisabled(page)).resolves.toBe('true');
+    // Taken out, it can; the racks renumber.
+    await page.locator('.pal-rack[data-rack="1"] [data-action="remove-rack"]').click();
+    await expect(page.locator('.pal-rack').count()).resolves.toBe(3);
+    await expect(visible(page, '#pal-games-problem')).resolves.toBe(false);
+    await expect(saveDisabled(page)).resolves.toBe('false');
+    await expect(text(page, '#pal-games-score')).resolves.toBe('Bob Marsh 2 : Ann Lee 1');
+    // A break-and-run is the breaker's: Ann didn't break rack 2 (Bob won rack 1).
+    await page.locator('.pal-rack[data-rack="3"] summary').click();
+    await page.locator('input[name="pal-rack-3-flag"][value="breakAndRun"]').check();
+    await expect(problem(page)).resolves.toBe(
+      'Rack 3: a break-and-run is won by whoever broke: Bob Marsh broke this rack.'
+    );
+    await page.locator('input[name="pal-rack-3-flag"][value="breakAndRun"]').uncheck();
+    // Who broke can be changed where the table did otherwise; it is sent only then.
+    await page
+      .locator('.pal-rack[data-rack="3"] input[name="pal-rack-3-broke"][value="p1"]')
+      .check();
+    await page.locator('input[name="pal-rack-3-flag"][value="breakAndRun"]').check();
+    await expect(visible(page, '#pal-games-problem')).resolves.toBe(false);
+    await page.locator('[data-action="save-games"]').click();
+    await page.waitForFunction(() => window.__calls.length === 2);
+    expect((await edits(page))[0].payload.games).toEqual([
+      { winnerId: 'p2', flags: [] },
+      { winnerId: 'p2', flags: [] },
+      { winnerId: 'p1', flags: ['breakAndRun'], brokeId: 'p1' },
+    ]);
+  });
+
+  run(
+    'racks that moved on while it was open: refused, said, and opened again',
+    { hash: M5 },
+    async (page) => {
+      await half(page, 'p2').click();
+      await page.locator('[data-action="sheet-done"]').click();
+      await page.waitForFunction(() => window.__calls.length === 1);
+      await page.locator('#pal-live [data-action="edit-games"]').click();
+      await page.locator('#pal-games').waitFor();
+      await expect(page.locator('.pal-rack').count()).resolves.toBe(1);
+      // The other phone scores a rack meanwhile (the editor isn't listening).
+      await page.evaluate(() =>
+        window.__push(
+          'm5',
+          {
+            games: [
+              { rack: 1, winnerId: 'p2', flags: [], requestId: 'x' },
+              { rack: 2, winnerId: 'p1', flags: [], requestId: 'y' },
+            ],
+            gamesVersion: 2,
+            score: { p1: 1, p2: 1 },
+          },
+          true
+        )
+      );
+      await winner(page, 1, 'p1').click();
+      await page.locator('[data-action="save-games"]').click();
+      await expect(text(page, '#pal-match-error')).resolves.toBe(
+        'The racks changed since you opened them (on another phone, or by an admin). Open them again.'
+      );
+      // The editor is drawn again from what the server holds now.
+      await page.waitForFunction(() => document.querySelectorAll('.pal-rack').length === 2);
+      await expect(pressed(page, 1, 'p2')).resolves.toBe('true');
+      await expect(pressed(page, 2, 'p1')).resolves.toBe('true');
+      await page.locator('[data-action="cancel-games"]').click();
+      await page.locator('#pal-live').waitFor();
+      await expect(digits(page, 'p1')).resolves.toBe('1');
+    }
+  );
+
+  run('needs a connection: offline, nothing is sent and it says so', { hash: M5 }, async (page) => {
+    await half(page, 'p2').click();
+    await page.locator('[data-action="sheet-done"]').click();
+    await page.waitForFunction(() => window.__calls.length === 1);
+    await page.locator('#pal-live [data-action="edit-games"]').click();
+    await page.locator('#pal-games').waitFor();
+    await winner(page, 1, 'p1').click();
+    await page.context().setOffline(true);
+    await page.locator('[data-action="save-games"]').click();
+    await expect(text(page, '#pal-match-error')).resolves.toBe(
+      'Saving racks needs a connection. Try again when you are back online.'
+    );
+    expect(await edits(page)).toEqual([]);
+    // Back online, the same edit goes.
+    await page.context().setOffline(false);
+    await page.locator('[data-action="save-games"]').click();
+    await page.waitForFunction(() => window.__calls.length === 2);
+    expect((await edits(page))[0].payload.games).toEqual([{ winnerId: 'p1', flags: [] }]);
+  });
+
+  run(
+    'an admin edits a final match: held to a winner, its score and result following',
+    { uid: 'lea', claims: APP_ADMIN, hash: M6 },
+    async (page) => {
+      await page.locator('#pal-match-card .pal-sides').waitFor();
+      await expect(page.locator('.pal-side-score').allInnerTexts()).resolves.toEqual(['3', '1']);
+      await expect(text(page, '.pal-result')).resolves.toBe('Bob Marsh won.');
+      // The steppers don't edit a match with racks: it is the games' editor.
+      await expect(visible(page, '[data-action="edit"]')).resolves.toBe(false);
+      await page.locator('[data-action="edit-games"]').click();
+      await page.locator('#pal-games').waitFor();
+      await expect(page.locator('.pal-rack').count()).resolves.toBe(4);
+      await expect(text(page, '#pal-games-score')).resolves.toBe('Bob Marsh 3 : Ann Lee 1');
+      await expect(pressed(page, 4, 'p2')).resolves.toBe('true');
+      await expect(page.locator('.pal-rack[data-rack="1"] summary').innerText()).resolves.toBe(
+        'Stats and break (1)'
+      );
+
+      // Rack 3 to Ann: she is at her race, so a rack 4 can't follow.
+      await winner(page, 3, 'p1').click();
+      await expect(problem(page)).resolves.toBe(
+        'Ann Lee reached their race (2) at rack 3: rack 4 can’t follow it.'
+      );
+      await page.locator('[data-action="save-games"]').click({ force: true });
+      expect(await edits(page)).toEqual([]);
+      // Left short of a race, a recorded match has no winner.
+      await page.locator('.pal-rack[data-rack="4"] [data-action="remove-rack"]').click();
+      await page.locator('.pal-rack[data-rack="3"] [data-action="remove-rack"]').click();
+      await expect(problem(page)).resolves.toBe(
+        'Nobody has won yet: Bob Marsh needs 3 and Ann Lee needs 2. A recorded match must end with a winner.'
+      );
+      await expect(saveDisabled(page)).resolves.toBe('true');
+      await page.locator('[data-action="add-rack"]').click();
+      await winner(page, 3, 'p1').click();
+      await expect(visible(page, '#pal-games-problem')).resolves.toBe(false);
+      await page.locator('[data-action="save-games"]').click();
+      await page.locator('#pal-match-status:not(.hidden)').waitFor();
+      expect(await edits(page)).toEqual([
+        {
+          name: 'palaestraEditGames',
+          payload: {
+            matchId: 'm6',
+            version: 4,
+            games: [
+              { winnerId: 'p2', flags: ['breakAndRun'] },
+              { winnerId: 'p1', flags: [] },
+              { winnerId: 'p1', flags: [] },
+            ],
+          },
+        },
+      ]);
+      // The match is drawn again from the server's answer: Ann won 2–1.
+      await expect(text(page, '#pal-match-status')).resolves.toBe('Saved 3 racks.');
+      await expect(page.locator('.pal-side-score').allInnerTexts()).resolves.toEqual(['1', '2']);
+      await expect(text(page, '.pal-result')).resolves.toBe('Ann Lee won.');
+    }
+  );
+
+  run('only the admins edit a recorded match’s racks, not a player', { hash: M6 }, async (page) => {
+    await page.locator('#pal-match-card .pal-sides').waitFor();
+    await expect(visible(page, '[data-action="edit-games"]')).resolves.toBe(false);
+    await expect(visible(page, '[data-action="edit"]')).resolves.toBe(false);
+  });
+
+  run(
+    'a final match entered by its score still has its steppers, not the editor',
+    { uid: 'lea', claims: APP_ADMIN, hash: `${TUE}/m1` },
+    async (page) => {
+      await page.locator('#pal-match-card .pal-sides').waitFor();
+      await expect(visible(page, '[data-action="edit"]')).resolves.toBe(true);
+      await expect(visible(page, '[data-action="edit-games"]')).resolves.toBe(false);
     }
   );
 });
