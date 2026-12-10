@@ -26,6 +26,7 @@ const functions = require('../functions/index');
 const config = require('../functions/palaestra/config');
 const races = require('../functions/palaestra/race');
 const { createRecomputeService } = require('../functions/palaestra/recompute');
+const { fit } = require('../functions/palaestra/rating');
 const { getFirestore } = require(
   require.resolve('firebase-admin/firestore', { paths: [path.resolve(__dirname, '../functions')] })
 );
@@ -36,6 +37,8 @@ const start = (data, auth) => call(functions.palaestraStartMatch, data, auth);
 const record = (data, auth) => call(functions.palaestraRecordResult, data, auth);
 const edit = (data, auth) => call(functions.palaestraEditMatch, data, auth);
 const voidMatch = (data, auth) => call(functions.palaestraVoidMatch, data, auth);
+const recordGame = (data, auth) => call(functions.palaestraRecordGame, data, auth);
+const undoGame = (data, auth) => call(functions.palaestraUndoGame, data, auth);
 const refused = (promise, code, message) =>
   expect(promise).rejects.toMatchObject({ code, ...(message ? { message } : {}) });
 
@@ -570,5 +573,280 @@ describe('palaestraVoidMatch', () => {
       'This match is voided already.'
     );
     expect((await audits()).filter((e) => e.action === 'match.void')).toHaveLength(1);
+  });
+});
+
+// ── The live scorer (P-302) ─────────────────────────────
+// Ann (500) v Bob (600) races Bob 5 : 3 Ann; Bob breaks first, then they take turns.
+describe('palaestraRecordGame and palaestraUndoGame', () => {
+  const startScored = async (over = {}) =>
+    (
+      await start(
+        { leagueId: 'tue', playerIds: ['ann', 'bob'], gameType: 9, firstBreak: 'bob', ...over },
+        ANN
+      )
+    ).data.match.id;
+  const rack = (matchId, n, winnerId, more = {}, auth = ANN) =>
+    recordGame({ matchId, rack: n, winnerId, requestId: `r${n}${winnerId}`, ...more }, auth);
+  const match = (id) => get('palaestra_matches', id);
+
+  test('racks scored in order: the score follows, a breaker kept only where the table differed', async () => {
+    const id = await startScored();
+    const one = await rack(id, 1, 'bob', { flags: ['breakAndRun'] });
+    expect(one.message).toBe('Rack 1 to Bob Marsh: Ann Lee 0–1 Bob Marsh.');
+    await rack(id, 2, 'ann', {}, BOB);
+    // Rack 3 is Bob's break, but Ann broke it: kept.
+    await rack(id, 3, 'ann', { brokeId: 'ann', flags: ['breakIn'] }, LEAGUE_ADMIN);
+    const m = await match(id);
+    expect(m.score).toEqual({ ann: 2, bob: 1 });
+    expect(m.gamesVersion).toBe(3);
+    expect(m.status).toBe('live');
+    expect(m.games.map(({ at, ...g }) => (expect(at.toMillis()).toBeGreaterThan(0), g))).toEqual([
+      { rack: 1, winnerId: 'bob', flags: ['breakAndRun'], by: 'u-ann', requestId: 'r1bob' },
+      { rack: 2, winnerId: 'ann', flags: [], by: 'u-bob', requestId: 'r2ann' },
+      {
+        rack: 3,
+        winnerId: 'ann',
+        flags: ['breakIn'],
+        brokeId: 'ann',
+        by: 'lea',
+        requestId: 'r3ann',
+      },
+    ]);
+    // Ann broke rack 3, so taking turns gives Bob rack 4: a brokeId of Bob isn't kept.
+    await rack(id, 4, 'bob', { brokeId: 'bob' });
+    expect((await match(id)).games[3]).not.toHaveProperty('brokeId');
+    const entries = (await audits()).filter((e) => e.action === 'match.game');
+    expect(entries).toHaveLength(4);
+    expect(entries[2]).toMatchObject({
+      actor: 'lea',
+      target: { type: 'match', id },
+      after: { rack: 3, winnerId: 'ann', flags: ['breakIn'], brokeId: 'ann' },
+    });
+  });
+
+  test('the same request twice scores one rack; another for a scored rack is refused with what it holds', async () => {
+    const id = await startScored();
+    await rack(id, 1, 'bob');
+    const again = await rack(id, 1, 'bob');
+    expect(again.data.done).toBe(true);
+    expect(again.message).toBe('Rack 1 is scored already.');
+    expect((await match(id)).games).toHaveLength(1);
+    // The other phone taps the same rack: refused, whoever it names.
+    for (const winnerId of ['ann', 'bob']) {
+      await refused(
+        recordGame({ matchId: id, rack: 1, winnerId, requestId: 'other-phone' }, BOB),
+        'already-exists',
+        'Rack 1 is scored already: Bob Marsh won it.'
+      );
+    }
+    await refused(recordGame({ matchId: id, rack: 1, winnerId: 'bob' }, BOB), 'already-exists');
+    await refused(rack(id, 3, 'ann'), 'failed-precondition', 'Rack 2 comes before rack 3.');
+    for (const bad of [0, -1, 1.5, '2', 100]) {
+      await refused(
+        recordGame({ matchId: id, rack: bad, winnerId: 'ann' }, ANN),
+        'invalid-argument'
+      );
+    }
+    expect((await match(id)).gamesVersion).toBe(1);
+  });
+
+  test('no rack past a target; Finish ends at the games’ score and refuses another', async () => {
+    const id = await startScored();
+    for (const [n, w] of [
+      [1, 'ann'],
+      [2, 'bob'],
+      [3, 'ann'],
+      [4, 'ann'],
+    ]) {
+      await rack(id, n, w);
+    }
+    await refused(
+      rack(id, 5, 'bob'),
+      'failed-precondition',
+      'Ann Lee has reached their race (3): finish the match.'
+    );
+    await refused(
+      record({ matchId: id, score: { ann: 3, bob: 0 } }, ANN),
+      'failed-precondition',
+      'The score comes from the racks scored: Ann Lee 3–1 Bob Marsh.'
+    );
+    const done = await record({ matchId: id }, BOB);
+    expect(done.message).toBe('Ann Lee won 3–1 against Bob Marsh.');
+    expect(await match(id)).toMatchObject({
+      status: 'final',
+      score: { ann: 3, bob: 1 },
+      winnerId: 'ann',
+    });
+    await refused(rack(id, 5, 'bob'), 'failed-precondition', 'This match is recorded already.');
+    await refused(undoGame({ matchId: id, rack: 4 }, ANN), 'failed-precondition');
+  });
+
+  test('a scored match can’t finish before someone reaches their race', async () => {
+    const id = await startScored();
+    await rack(id, 1, 'ann');
+    await refused(record({ matchId: id }, ANN), 'invalid-argument', /^Nobody has won yet/);
+    await refused(
+      record({ matchId: id, score: { ann: 1, bob: 0 } }, ANN),
+      'invalid-argument',
+      /^Nobody has won yet/
+    );
+  });
+
+  test('undo takes back the last rack only, and only the one named', async () => {
+    const id = await startScored();
+    await rack(id, 1, 'bob');
+    await rack(id, 2, 'ann');
+    await refused(
+      undoGame({ matchId: id, rack: 1 }, ANN),
+      'failed-precondition',
+      'Only the last rack can be undone, and rack 2 came after it.'
+    );
+    await refused(
+      undoGame({ matchId: id, rack: 2, requestId: 'not-mine' }, ANN),
+      'failed-precondition',
+      'Rack 2 was scored again since: it is someone else’s now.'
+    );
+    const took = await undoGame({ matchId: id, rack: 2, requestId: 'r2ann' }, BOB);
+    expect(took.message).toBe('Took back rack 2: Ann Lee 0–1 Bob Marsh.');
+    expect(await match(id)).toMatchObject({ score: { ann: 0, bob: 1 }, gamesVersion: 3 });
+    expect((await match(id)).games).toHaveLength(1);
+    // Sent again (a retry): nothing to undo, said so.
+    const retry = await undoGame({ matchId: id, rack: 2, requestId: 'r2ann' }, BOB);
+    expect(retry.data.done).toBe(true);
+    expect((await match(id)).gamesVersion).toBe(3);
+    // Rack 2 scored again, then taken back without naming the request.
+    await rack(id, 2, 'bob');
+    await undoGame({ matchId: id, rack: 2 }, LEAGUE_ADMIN);
+    expect((await match(id)).score).toEqual({ ann: 0, bob: 1 });
+    expect((await audits()).filter((e) => e.action === 'match.undo')).toHaveLength(2);
+  });
+
+  test('flags: known ones only, a break-and-run or break-in only for whoever broke, no scratch with either', async () => {
+    const id = await startScored();
+    await refused(
+      rack(id, 1, 'ann', { flags: ['breakAndRun'] }),
+      'invalid-argument',
+      'A break-and-run is won by whoever broke: Bob Marsh broke this rack.'
+    );
+    await refused(
+      rack(id, 1, 'ann', { flags: ['breakIn'] }),
+      'invalid-argument',
+      'The money ball on the break wins for whoever broke: Bob Marsh broke this rack.'
+    );
+    await refused(
+      rack(id, 1, 'bob', { flags: ['breakAndRun', 'moneyScratch'] }),
+      'invalid-argument',
+      /^A scratch on the money ball loses the rack/
+    );
+    await refused(rack(id, 1, 'bob', { flags: ['eightOnBreak'] }), 'invalid-argument');
+    await refused(rack(id, 1, 'bob', { flags: 'breakAndRun' }), 'invalid-argument');
+    await refused(
+      rack(id, 1, 'cy'),
+      'invalid-argument',
+      'A rack is won by one of the two players.'
+    );
+    await refused(
+      rack(id, 1, 'ann', { brokeId: 'cy' }),
+      'invalid-argument',
+      'A rack is broken by one of the two players.'
+    );
+    // Ann breaking instead (told so) may break and run; flags are kept once, in order.
+    await rack(id, 1, 'ann', { brokeId: 'ann', flags: ['breakIn', 'breakAndRun', 'breakIn'] });
+    expect((await match(id)).games[0]).toMatchObject({
+      flags: ['breakAndRun', 'breakIn'],
+      brokeId: 'ann',
+    });
+    // A scratch on the money ball is the loser's, whoever broke.
+    await rack(id, 2, 'ann', { flags: ['moneyScratch'] });
+    expect((await match(id)).games[1].flags).toEqual(['moneyScratch']);
+  });
+
+  test('a match that doesn’t say who broke first: a break-and-run names its winner as the breaker', async () => {
+    const id = (await startAnnBob()).data.match.id;
+    await rack(id, 1, 'ann', { flags: ['breakAndRun'] });
+    await rack(id, 2, 'bob');
+    const m = await match(id);
+    expect(m.games[0]).toMatchObject({ winnerId: 'ann', brokeId: 'ann' });
+    expect(m.games[1]).not.toHaveProperty('brokeId');
+  });
+
+  test('who may score: the two players, the league’s admin and an app admin; a live match only', async () => {
+    const id = await startScored();
+    await refused(
+      rack(id, 1, 'ann', {}, CY),
+      'permission-denied',
+      'Only one of the two players, an admin of the league, or an app admin may score this match.'
+    );
+    await refused(rack(id, 1, 'ann', {}, NO_APP), 'permission-denied');
+    await refused(undoGame({ matchId: id, rack: 1 }, CY), 'permission-denied');
+    await rack(id, 1, 'ann', {}, APP_ADMIN);
+    await voidMatch({ matchId: id }, ANN);
+    await refused(rack(id, 2, 'ann'), 'failed-precondition', 'This match was voided.');
+    await refused(recordGame({ matchId: 'nope', rack: 1, winnerId: 'ann' }, ANN), 'not-found');
+  });
+
+  test('a break-and-run weighs 1.5 in the fit, and the stats are counted from the games only', async () => {
+    // Bob 5–2: racks 1, 3, 5, 6, 7 Bob's; rack 1 a break-and-run (his break),
+    // rack 2 Ann's money ball on the break (hers), rack 4 Ann's after Bob
+    // scratched on the money ball.
+    const id = await startScored();
+    const plan = [
+      [1, 'bob', ['breakAndRun']],
+      [2, 'ann', ['breakIn']],
+      [3, 'bob', []],
+      [4, 'ann', ['moneyScratch']],
+      [5, 'bob', []],
+      [6, 'bob', []],
+      [7, 'bob', []],
+    ];
+    for (const [n, w, flags] of plan) await rack(id, n, w, { flags });
+    await record({ matchId: id, score: { ann: 2, bob: 5 } }, ANN);
+    await trigger(id, { status: 'live' });
+
+    const scored = await match(id);
+    const seeds = { ann: { seedRating: 500 }, bob: { seedRating: 600 }, cy: { seedRating: 440 } };
+    seeds.out = { seedRating: 450 };
+    const withFlags = fit({ players: seeds, matches: [scored], now: Date.now() }).ratings;
+    const asIfWhole = fit({
+      players: seeds,
+      matches: [{ ...scored, games: undefined }],
+      now: Date.now(),
+    }).ratings;
+    const ann = await get('palaestra_players', 'ann');
+    const bob = await get('palaestra_players', 'bob');
+    // Only what changed is written: a stat still 0 may be missing.
+    const ZERO = { matches: 0, matchesWon: 0, breakAndRuns: 0, breakIns: 0, moneyScratches: 0 };
+    expect(bob.fitRating).toBeCloseTo(withFlags.bob.fitRating, 4);
+    expect(ann.fitRating).toBeCloseTo(withFlags.ann.fitRating, 4);
+    // The break-and-run counts for more than a game: Bob higher than by the score alone.
+    expect(withFlags.bob.fitRating).toBeGreaterThan(asIfWhole.bob.fitRating + 0.01);
+    expect({ ...ZERO, ...bob.stats }).toEqual({
+      matches: 1,
+      matchesWon: 1,
+      breakAndRuns: 1,
+      breakIns: 0,
+      moneyScratches: 1,
+    });
+    expect({ ...ZERO, ...ann.stats }).toEqual({
+      matches: 1,
+      matchesWon: 0,
+      breakAndRuns: 0,
+      breakIns: 1,
+      moneyScratches: 0,
+    });
+
+    // A match entered by its final score adds no stats.
+    const whole = await start({ leagueId: 'tue', playerIds: ['ann', 'cy'], gameType: 8 }, ANN);
+    const wholeId = whole.data.match.id;
+    const { race } = await match(wholeId);
+    await record({ matchId: wholeId, score: { ann: race.ann, cy: 0 } }, ANN);
+    await trigger(wholeId, { status: 'live' });
+    expect({ ...ZERO, ...(await get('palaestra_players', 'ann')).stats }).toEqual({
+      ...ZERO,
+      matches: 2,
+      matchesWon: 1,
+      breakIns: 1,
+    });
   });
 });

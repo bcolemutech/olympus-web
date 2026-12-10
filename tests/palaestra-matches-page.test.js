@@ -128,6 +128,26 @@ const match = (over) => ({
   ...over,
 });
 const MATCHES = {
+  // A live match in the winner-breaks league, rack by rack: Bob 3 : 2 Ann, Bob breaks first.
+  m5: match({
+    leagueId: 'win',
+    status: 'live',
+    gameType: 9,
+    playerIds: ['p1', 'p2'],
+    firstBreak: 'p2',
+    breakFormat: 'winner',
+    race: {
+      p1: 2,
+      p2: 3,
+      base: 3,
+      roundBonus: 0,
+      ratings: { p1: 455.2, p2: 650 },
+      oddsWeaker: 0.3,
+    },
+    score: { p1: 0, p2: 0 },
+    startedBy: 'u-ann',
+    startedAt: T0 + 5 * 86400000,
+  }),
   // Ann beat Cy 4–1 a week ago; Old Timer, gone from the league, lost to Ann.
   m1: match({
     playerIds: ['p1', 'p3'],
@@ -242,18 +262,51 @@ function stub({ uid, claims, players, leagues, matches, callError }) {
       );
     },
   });
+  const listeners = [];
+  window.__listening = 0;
+  const docSnap = (name, id) => {
+    const row = (data[name] || {})[id];
+    return { id, exists: !!row, data: () => JSON.parse(JSON.stringify(row)) };
+  };
+  const notify = (name, id) =>
+    setTimeout(() => {
+      listeners.filter((l) => l.name === name && l.id === id).forEach((l) => l.fire());
+    }, 0);
+  // Another phone's write: merged into the match, and heard unless `silent`.
+  window.__push = (id, changes, silent) => {
+    Object.assign(data.palaestra_matches[id], JSON.parse(JSON.stringify(changes)));
+    if (!silent) notify('palaestra_matches', id);
+  };
   const collection = (name) => ({
     ...makeQuery(name, [], null, undefined),
     doc: (id) => ({
       get() {
         queries.push({ name, doc: id });
-        const row = (data[name] || {})[id];
-        return Promise.resolve({ id, exists: !!row, data: () => JSON.parse(JSON.stringify(row)) });
+        return Promise.resolve(docSnap(name, id));
+      },
+      onSnapshot(next) {
+        const entry = { name, id, fire: () => next(docSnap(name, id)) };
+        listeners.push(entry);
+        window.__listening++;
+        setTimeout(entry.fire, 0);
+        return () => {
+          const i = listeners.indexOf(entry);
+          if (i >= 0) {
+            listeners.splice(i, 1);
+            window.__listening--;
+          }
+        };
       },
     }),
   });
 
   const name = (id) => data.palaestra_players[id].name;
+  const tally = (m) => {
+    const score = {};
+    m.playerIds.forEach((id) => (score[id] = 0));
+    (m.games || []).forEach((g) => score[g.winnerId]++);
+    return score;
+  };
   const handlers = {
     palaestraStartMatch({ leagueId, playerIds, gameType, firstBreak }) {
       const [a, b] = playerIds;
@@ -286,11 +339,44 @@ function stub({ uid, claims, players, leagues, matches, callError }) {
         data: { match: { id }, warning: result.warning },
       };
     },
+    palaestraRecordGame({ matchId, rack, winnerId, flags, brokeId, requestId }) {
+      const m = data.palaestra_matches[matchId];
+      const games = m.games || [];
+      if (rack <= games.length) {
+        if (games[rack - 1].requestId === requestId) {
+          return { message: `Rack ${rack} is scored already.`, data: { match: m, done: true } };
+        }
+        throw Object.assign(
+          new Error(`Rack ${rack} is scored already: ${name(games[rack - 1].winnerId)} won it.`),
+          { code: 'functions/already-exists' }
+        );
+      }
+      const game = { rack, winnerId, flags: flags || [], requestId };
+      if (brokeId) game.brokeId = brokeId;
+      m.games = games.concat([game]);
+      m.score = tally(m);
+      notify('palaestra_matches', matchId);
+      return {
+        message: `Rack ${rack} to ${name(winnerId)}.`,
+        data: { match: JSON.parse(JSON.stringify(m)) },
+      };
+    },
+    palaestraUndoGame({ matchId, rack }) {
+      const m = data.palaestra_matches[matchId];
+      m.games = (m.games || []).filter((g) => g.rack !== rack);
+      m.score = tally(m);
+      notify('palaestra_matches', matchId);
+      return {
+        message: `Took back rack ${rack}.`,
+        data: { match: JSON.parse(JSON.stringify(m)) },
+      };
+    },
     palaestraRecordResult({ matchId, score }) {
       const m = data.palaestra_matches[matchId];
       const winner = m.playerIds.find((id) => score[id] === m.race[id]);
       const loser = m.playerIds.find((id) => id !== winner);
       Object.assign(m, { status: 'final', score, winnerId: winner, finalAt: Date.now() });
+      notify('palaestra_matches', matchId);
       return {
         message: `${name(winner)} won ${score[winner]}–${score[loser]} against ${name(loser)}.`,
         data: {},
@@ -311,7 +397,11 @@ function stub({ uid, claims, players, leagues, matches, callError }) {
   const httpsCallable = (callable) => (payload) => {
     calls.push({ name: callable, payload: JSON.parse(JSON.stringify(payload)) });
     if (callError) return Promise.reject(new Error(callError));
-    return Promise.resolve({ data: { success: true, ...handlers[callable](payload) } });
+    try {
+      return Promise.resolve({ data: { success: true, ...handlers[callable](payload) } });
+    } catch (err) {
+      return Promise.reject(err);
+    }
   };
   const user = {
     uid,
@@ -375,6 +465,11 @@ async function step(page, id, dir, times = 1) {
 }
 const games = (page, id) => text(page, `.pal-side[data-player="${id}"] .pal-step-value`);
 const TUE = '#league/tue/matches';
+// A live match opens on the live scorer; the steppers are behind one button (P-302).
+async function quickResult(page) {
+  await page.locator('#pal-live [data-action="quick"]').click();
+  await page.locator('#pal-match-card .pal-scorer').waitFor();
+}
 
 describe('the Matches tab', () => {
   run(
@@ -476,11 +571,12 @@ describe('starting a match', () => {
       await expect(text(page, '.pal-match-breaks')).resolves.toBe(
         'Bob Marsh broke first; after that, they take turns.'
       );
-      // Pips toward each target, none won yet, and steppers for the result.
-      await expect(page.locator('.pal-side[data-player="p2"] .pal-pip').count()).resolves.toBe(6);
-      await expect(page.locator('.pal-side[data-player="p1"] .pal-pip').count()).resolves.toBe(2);
+      // Pips toward each target, none won yet, on the live scorer's halves (P-302).
+      await expect(page.locator('.pal-half[data-player="p2"] .pal-pip').count()).resolves.toBe(6);
+      await expect(page.locator('.pal-half[data-player="p1"] .pal-pip').count()).resolves.toBe(2);
       await expect(page.locator('.pal-pip-won').count()).resolves.toBe(0);
-      await expect(games(page, 'p1')).resolves.toBe('0');
+      await expect(text(page, '.pal-half[data-player="p1"] .pal-half-score')).resolves.toBe('0');
+      await expect(text(page, '#pal-live-break')).resolves.toBe('Bob Marsh breaks rack 1.');
     }
   );
 
@@ -613,8 +709,248 @@ describe('who breaks first (P-301)', () => {
     'a match started without it (before P-301) says nothing about it',
     { uid: 'u-bob', hash: `${TUE}/m2` },
     async (page) => {
-      await page.locator('.pal-scorer').waitFor();
+      await page.locator('#pal-live').waitFor();
       await expect(page.locator('.pal-match-breaks').count()).resolves.toBe(0);
+    }
+  );
+});
+
+describe('the live scorer (P-302)', () => {
+  const M5 = '#league/win/matches/m5';
+  const half = (page, id) => page.locator(`.pal-half[data-player="${id}"]`);
+  const digits = (page, id) => text(page, `.pal-half[data-player="${id}"] .pal-half-score`);
+  // The status line once it says `words` (said after a call comes back).
+  const says = async (page, words) => {
+    await page
+      .waitForFunction(
+        (w) => document.getElementById('pal-match-status').textContent === w,
+        words,
+        { timeout: 5000 }
+      )
+      .catch(() => {});
+    await expect(text(page, '#pal-match-status')).resolves.toBe(words);
+  };
+  const sent = async (page) =>
+    (await calls(page)).map(({ name, payload }) => {
+      const { requestId, ...rest } = payload;
+      if (name === 'palaestraRecordGame') expect(requestId).toMatch(/^[0-9a-f]{24}$/);
+      return { name, ...rest };
+    });
+
+  run(
+    'a match scored rack by rack: a flag, a breaker changed, an undo, then Finish at the race',
+    { hash: M5 },
+    async (page) => {
+      await page.locator('#pal-live').waitFor();
+      // Longer race first; who breaks; no steppers until asked for.
+      await expect(page.locator('.pal-half-name').allInnerTexts()).resolves.toEqual([
+        'Bob Marsh',
+        'Ann Lee',
+      ]);
+      await expect(text(page, '#pal-live-break')).resolves.toBe('Bob Marsh breaks rack 1.');
+      await expect(page.locator('.pal-step').count()).resolves.toBe(0);
+      await expect(visible(page, '[data-action="quick"]')).resolves.toBe(true);
+      await expect(visible(page, '[data-action="undo-last"]')).resolves.toBe(false);
+      await expect(
+        page.locator('[data-action="finish"]').getAttribute('aria-disabled')
+      ).resolves.toBe('true');
+
+      // Rack 1 to Bob, a break-and-run: held with its toast and sheet, sent on Done.
+      await half(page, 'p2').click();
+      await expect(text(page, '#pal-live-toast .pal-toast-text')).resolves.toBe(
+        'Rack 1 to Bob Marsh.'
+      );
+      await expect(text(page, '.pal-sheet-title')).resolves.toBe('Rack 1 to Bob Marsh');
+      await expect(page.locator('input[name="pal-broke"]:checked').inputValue()).resolves.toBe(
+        'p2'
+      );
+      await expect(digits(page, 'p2')).resolves.toBe('1');
+      expect(await calls(page)).toEqual([]);
+      await page.locator('input[name="pal-flag"][value="breakAndRun"]').check();
+      await page.locator('[data-action="sheet-done"]').click();
+      await expect(visible(page, '#pal-live-sheet')).resolves.toBe(false);
+      await expect(visible(page, '#pal-live-toast')).resolves.toBe(false);
+      await page.waitForFunction(() => window.__calls.length === 1);
+      // The winner breaks next, in this league.
+      await expect(text(page, '#pal-live-break')).resolves.toBe('Bob Marsh breaks rack 2.');
+      await expect(visible(page, '[data-action="quick"]')).resolves.toBe(false);
+
+      // Rack 2 to Ann, then undone from the toast: nothing is sent.
+      await half(page, 'p1').click();
+      await expect(digits(page, 'p1')).resolves.toBe('1');
+      await page.locator('[data-action="undo-tap"]').click();
+      await expect(digits(page, 'p1')).resolves.toBe('0');
+      await expect(text(page, '#pal-match-status')).resolves.toBe('Took back rack 2.');
+      expect(await calls(page)).toHaveLength(1);
+
+      // Rack 2 to Ann after all, who broke it herself: the sheet says so.
+      await half(page, 'p1').click();
+      await page.locator('input[name="pal-broke"][value="p1"]').check();
+      await page.locator('[data-action="sheet-done"]').click();
+      await page.waitForFunction(() => window.__calls.length === 2);
+      await expect(text(page, '#pal-live-break')).resolves.toBe('Ann Lee breaks rack 3.');
+
+      // Rack 3 to Ann reaches her race: the halves stop, Finish opens.
+      await half(page, 'p1').click();
+      await expect(text(page, '#pal-live-break')).resolves.toBe(
+        'Ann Lee has reached their race. Finish the match.'
+      );
+      await expect(half(page, 'p2').isDisabled()).resolves.toBe(true);
+      await expect(
+        page.locator('[data-action="finish"]').getAttribute('aria-disabled')
+      ).resolves.toBe('false');
+      // Finish sends the held rack first, then asks.
+      await page.locator('[data-action="finish"]').click();
+      await expect(text(page, '.pal-confirm .pal-hint')).resolves.toBe(
+        'Record Bob Marsh 1–2 Ann Lee as the final score? After this only an admin can change it.'
+      );
+      await page.locator('.pal-confirm [data-action="confirm"]').click();
+      await page.locator('#pal-match-card .pal-result').waitFor();
+      expect(await sent(page)).toEqual([
+        {
+          name: 'palaestraRecordGame',
+          matchId: 'm5',
+          rack: 1,
+          winnerId: 'p2',
+          flags: ['breakAndRun'],
+        },
+        {
+          name: 'palaestraRecordGame',
+          matchId: 'm5',
+          rack: 2,
+          winnerId: 'p1',
+          flags: [],
+          brokeId: 'p1',
+        },
+        { name: 'palaestraRecordGame', matchId: 'm5', rack: 3, winnerId: 'p1', flags: [] },
+        { name: 'palaestraRecordResult', matchId: 'm5', score: { p1: 2, p2: 1 } },
+      ]);
+      await expect(text(page, '.pal-result')).resolves.toBe('Ann Lee won.');
+      // Done with the match: the scorer stopped listening.
+      await page.waitForFunction(() => window.__listening === 0);
+    }
+  );
+
+  run('a tap left alone is sent when its toast runs out', { hash: M5 }, async (page) => {
+    await page.locator('#pal-live').waitFor();
+    await page.clock.install();
+    await half(page, 'p2').click();
+    await page.clock.runFor(4000);
+    expect(await calls(page)).toEqual([]);
+    await expect(visible(page, '#pal-live-toast')).resolves.toBe(true);
+    await page.clock.runFor(1500);
+    await page.waitForFunction(() => window.__calls.length === 1);
+    await expect(visible(page, '#pal-live-toast')).resolves.toBe(false);
+    // The next tap sends at once what was held before it.
+    await half(page, 'p1').click();
+    await page.locator('input[name="pal-flag"][value="moneyScratch"]').check();
+    await page.clock.runFor(6000);
+    expect(await calls(page)).toHaveLength(1); // touched: it waits for Done or the next tap
+    await half(page, 'p2').click();
+    await page.waitForFunction(() => window.__calls.length === 2);
+    expect((await sent(page))[1]).toMatchObject({
+      rack: 2,
+      winnerId: 'p1',
+      flags: ['moneyScratch'],
+    });
+  });
+
+  run(
+    'the other phone scores first: heard, the held tap is dropped with a notice',
+    { uid: 'u-bob', hash: M5 },
+    async (page) => {
+      await page.locator('#pal-live').waitFor();
+      await half(page, 'p1').click();
+      await page.evaluate(() =>
+        window.__push('m5', {
+          games: [{ rack: 1, winnerId: 'p2', flags: [], requestId: 'ann-phone' }],
+          score: { p1: 0, p2: 1 },
+        })
+      );
+      // Heard on the next tick, as Firestore's listener would be.
+      await page.locator('#pal-match-status:not(.hidden)').waitFor();
+      await expect(text(page, '#pal-match-status')).resolves.toBe(
+        'Rack 1 was scored on another phone: Bob Marsh won it. Yours was dropped.'
+      );
+      await expect(digits(page, 'p2')).resolves.toBe('1');
+      await expect(digits(page, 'p1')).resolves.toBe('0');
+      await expect(visible(page, '#pal-live-toast')).resolves.toBe(false);
+      await expect(text(page, '#pal-live-break')).resolves.toBe('Bob Marsh breaks rack 2.');
+      expect(await calls(page)).toEqual([]);
+    }
+  );
+
+  run(
+    'refused because the rack was taken unheard: dropped with the server’s words, the match read again',
+    { uid: 'u-bob', hash: M5 },
+    async (page) => {
+      await page.locator('#pal-live').waitFor();
+      await half(page, 'p1').click();
+      await page.evaluate(() =>
+        window.__push(
+          'm5',
+          {
+            games: [{ rack: 1, winnerId: 'p2', flags: [], requestId: 'ann-phone' }],
+            score: { p1: 0, p2: 1 },
+          },
+          true
+        )
+      );
+      await page.locator('[data-action="sheet-done"]').click();
+      await says(page, 'Rack 1 is scored already: Bob Marsh won it. Yours was dropped.');
+      await expect(digits(page, 'p2')).resolves.toBe('1');
+      await expect(digits(page, 'p1')).resolves.toBe('0');
+    }
+  );
+
+  run('Undo last rack takes back a sent rack', { hash: M5 }, async (page) => {
+    await page.locator('#pal-live').waitFor();
+    await half(page, 'p2').click();
+    await page.locator('[data-action="sheet-done"]').click();
+    await page.locator('[data-action="undo-last"]:not(.hidden)').waitFor();
+    await page.locator('[data-action="undo-last"]').click();
+    await page.waitForFunction(() => window.__calls.length === 2);
+    expect((await sent(page))[1]).toEqual({ name: 'palaestraUndoGame', matchId: 'm5', rack: 1 });
+    await says(page, 'Took back rack 1.');
+    await expect(digits(page, 'p2')).resolves.toBe('0');
+    // Nothing scored again: the steppers are back on offer.
+    await expect(visible(page, '[data-action="quick"]')).resolves.toBe(true);
+  });
+
+  run(
+    'the steppers instead, until a rack is scored, and back to the scorer',
+    { hash: M5 },
+    async (page) => {
+      await quickResult(page);
+      await page.locator('[data-action="cancel-score"]').click();
+      await page.locator('#pal-live').waitFor();
+      await expect(page.locator('.pal-step').count()).resolves.toBe(0);
+    }
+  );
+
+  run(
+    'a match with racks scored opens on the scorer, with no steppers on offer',
+    { hash: M5 },
+    async (page) => {
+      await page.evaluate(() =>
+        window.__push(
+          'm5',
+          { games: [{ rack: 1, winnerId: 'p1', flags: [] }], score: { p1: 1, p2: 0 } },
+          true
+        )
+      );
+      await page.evaluate(() => {
+        window.location.hash = '#league/win/matches';
+      });
+      await page.locator('#pal-matches-list .pal-match').first().waitFor();
+      await page.evaluate(() => {
+        window.location.hash = '#league/win/matches/m5';
+      });
+      await page.locator('#pal-live').waitFor();
+      await expect(digits(page, 'p1')).resolves.toBe('1');
+      await expect(page.locator('[data-action="quick"]').isVisible()).resolves.toBe(false);
+      // Bob lost rack 1; in a winner-breaks league Ann breaks rack 2.
+      await expect(text(page, '#pal-live-break')).resolves.toBe('Ann Lee breaks rack 2.');
     }
   );
 });
@@ -624,7 +960,7 @@ describe('recording the result', () => {
     'a player of the match records it with the steppers, after a confirm',
     { uid: 'u-cy', hash: `${TUE}/m2` },
     async (page) => {
-      await page.locator('#pal-match-card .pal-scorer').waitFor();
+      await quickResult(page);
       // Stronger first.
       await expect(page.locator('.pal-side .pal-side-name').allInnerTexts()).resolves.toEqual([
         'Bob Marsh',
@@ -668,7 +1004,7 @@ describe('recording the result', () => {
     'a score that doesn’t fit the race is refused on the page, with why',
     { uid: 'u-bob', hash: `${TUE}/m2` },
     async (page) => {
-      await page.locator('[data-action="submit-score"]').waitFor();
+      await quickResult(page);
       await expect(
         page.locator('[data-action="submit-score"]').getAttribute('aria-disabled')
       ).resolves.toBe('true');
@@ -705,6 +1041,7 @@ describe('recording the result', () => {
     async (page) => {
       await page.locator('#pal-match-card .pal-sides').waitFor();
       await expect(page.locator('.pal-scorer').count()).resolves.toBe(0);
+      await expect(page.locator('#pal-live').count()).resolves.toBe(0);
       await expect(text(page, '.pal-match-body > .pal-hint')).resolves.toBe(
         'Being played. Its players record the result.'
       );
@@ -807,7 +1144,22 @@ describe('on a phone (§13.1)', () => {
       await page.evaluate(() => {
         window.location.hash = '#league/tue/matches/m2';
       });
-      await page.locator('.pal-scorer').waitFor();
+      // The live scorer: its halves are far bigger than 48 px, and side by side.
+      await page.locator('#pal-live').waitFor();
+      sizes = await measure(page);
+      expect(sizes.wide).toBe(false);
+      sizes.heights.forEach((h) => expect(h).toBeGreaterThanOrEqual(47.5));
+      const halves = await page
+        .locator('.pal-half')
+        .evaluateAll((nodes) => nodes.map((n) => n.getBoundingClientRect()));
+      expect(halves).toHaveLength(2);
+      halves.forEach((box) => {
+        expect(box.height).toBeGreaterThanOrEqual(150);
+        expect(box.width).toBeGreaterThanOrEqual(120);
+      });
+      expect(halves[0].top).toBe(halves[1].top);
+
+      await quickResult(page);
       sizes = await measure(page);
       expect(sizes.wide).toBe(false);
       const steppers = await page

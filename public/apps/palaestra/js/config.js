@@ -73,6 +73,12 @@
   // formats of break after the first rack (§6.1). A league has at most
   // `maxPlayers`, which keeps its pairings, one for every two of them, to a few
   // thousand. The settings screen's inputs and the server's checks read these.
+  // What the live scorer may mark on a rack (P-302; §6.2): a break-and-run
+  // and the money ball on the break are the rack's winner's, who broke it; a
+  // scratch on the money ball is its loser's. A break-and-run weighs
+  // BR_WEIGHT in the fit (RA8).
+  var GAME_FLAGS = ['breakAndRun', 'breakIn', 'moneyScratch'];
+
   var LEAGUE_LIMITS = {
     raceBase: { min: 2, max: 15 },
     raceShort: { min: 2, max: 15 },
@@ -122,6 +128,7 @@
     DEFAULT_LEAGUE_SETTINGS: DEFAULT_LEAGUE_SETTINGS,
     DEFAULT_ROUND_BONUSES: DEFAULT_ROUND_BONUSES,
     LEAGUE_LIMITS: LEAGUE_LIMITS,
+    GAME_FLAGS: GAME_FLAGS,
     tierFor: tierFor,
   });
 

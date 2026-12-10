@@ -14,7 +14,9 @@ const { actorOf } = require('./access');
  * (./rating.js) and writes what changed to the player documents, with a
  * `history/{matchId}` entry, rating before and after, for the players of the
  * matches that asked for it. Each player's `stats.matches` and
- * `stats.matchesWon` are counted from the same matches, and every league's
+ * `stats.matchesWon` are counted from the same matches, with the live
+ * scorer's `breakAndRuns`, `breakIns` and `moneyScratches` from their games
+ * (P-302; never from a final score entered whole), and every league's
  * standings are rebuilt from them with the new ratings (./standings.js,
  * P-206), so a result, an edit and a void each reach the table.
  *
@@ -140,12 +142,30 @@ function createRecomputeService({ db, now = () => Date.now(), leaseMs = LEASE_MS
     const matches = matchSnap.docs.map((d) => d.data());
     const result = fit({ players, matches, now: now() });
     const matchCounts = {};
+    const blank = () => ({
+      matches: 0,
+      matchesWon: 0,
+      breakAndRuns: 0,
+      breakIns: 0,
+      moneyScratches: 0,
+    });
     for (const m of matches) {
-      if (!Array.isArray(m.playerIds)) continue;
+      if (!Array.isArray(m.playerIds) || m.playerIds.length !== 2) continue;
       for (const pid of m.playerIds) {
-        const c = (matchCounts[pid] = matchCounts[pid] || { matches: 0, matchesWon: 0 });
+        const c = (matchCounts[pid] = matchCounts[pid] || blank());
         c.matches += 1;
         if (m.winnerId === pid) c.matchesWon += 1;
+      }
+      // The live scorer's flags (P-302): a break-and-run and the money ball on
+      // the break are the rack's winner's; a scratch on the money ball its loser's.
+      for (const game of Array.isArray(m.games) ? m.games : []) {
+        const winner = game && game.winnerId;
+        if (!m.playerIds.includes(winner)) continue;
+        const loser = m.playerIds[0] === winner ? m.playerIds[1] : m.playerIds[0];
+        const flags = Array.isArray(game.flags) ? game.flags : [];
+        if (flags.includes('breakAndRun')) matchCounts[winner].breakAndRuns += 1;
+        if (flags.includes('breakIn')) matchCounts[winner].breakIns += 1;
+        if (flags.includes('moneyScratch')) matchCounts[loser].moneyScratches += 1;
       }
     }
 
@@ -156,12 +176,11 @@ function createRecomputeService({ db, now = () => Date.now(), leaseMs = LEASE_MS
       const was = current[id];
       const diff = {};
       for (const key of RATED) if (was[key] !== next[key]) diff[key] = next[key];
-      // Matches played and won (other stats come from the live scorer, P-302).
+      // Matches played and won, and the live scorer's stats (P-302).
       const stats = was.stats || {};
-      const played = matchCounts[id] || { matches: 0, matchesWon: 0 };
-      if ((stats.matches || 0) !== played.matches) diff['stats.matches'] = played.matches;
-      if ((stats.matchesWon || 0) !== played.matchesWon) {
-        diff['stats.matchesWon'] = played.matchesWon;
+      const played = matchCounts[id] || blank();
+      for (const key of ['matches', 'matchesWon', 'breakAndRuns', 'breakIns', 'moneyScratches']) {
+        if ((stats[key] || 0) !== played[key]) diff[`stats.${key}`] = played[key];
       }
       if (!Object.keys(diff).length) continue;
       diff.updatedAt = FieldValue.serverTimestamp();

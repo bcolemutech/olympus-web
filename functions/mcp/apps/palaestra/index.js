@@ -6,6 +6,7 @@ const { ToolError } = require('../../registry');
 const { PRIMARY_ORIGIN } = require('../../config');
 const config = require('../../../palaestra/config');
 const races = require('../../../palaestra/race');
+const breaks = require('../../../palaestra/breaks');
 const { checkScore, GAME_TYPES } = require('../../../palaestra/matches');
 
 // The Palaestra's MCP connector (planning/the-palaestra-design.md §12; PL4,
@@ -186,6 +187,27 @@ function matchView(id, m, names) {
     voidReason: m.voidReason || null,
     page: page(`league/${m.leagueId}/matches/${id}`),
   });
+}
+
+// A match's racks as the live scorer recorded them (P-302), each with who
+// broke it, worked out by breaks.js where the table didn't say otherwise;
+// null for a match entered by its final score.
+const FLAG_WORDS = {
+  breakAndRun: 'break-and-run',
+  breakIn: 'money ball on the break',
+  moneyScratch: 'scratch on the money ball',
+};
+function gamesView(m, names) {
+  const games = Array.isArray(m.games) ? m.games : [];
+  if (!games.length) return null;
+  const broke = breaks.breakers(m, games) || [];
+  const who = (id) => (id ? { id, name: names[id] || id } : null);
+  return games.map((g, i) => ({
+    rack: g.rack,
+    winner: who(g.winnerId),
+    brokeBy: who(g.brokeId || broke[i] || null),
+    flags: (g.flags || []).map((f) => FLAG_WORDS[f] || f),
+  }));
 }
 
 // ── The connector ───────────────────────────────────────
@@ -471,12 +493,13 @@ function palaestraApp({ db, services }) {
   const getMatch = {
     name: 'get_match',
     description:
-      'A match: its players, locked race and odds, who broke first and the break format, score, winner, state and times.',
+      'A match: its players, locked race and odds, who broke first and the break format, score, winner, state and times, and its racks one by one if they were scored that way.',
     inputSchema: { match: MATCH },
     annotations: readOnly,
     handler: async (ctx, args) => {
       const m = await readMatch(args.match);
-      return matchView(args.match, m, await namesOf(m.playerIds || []));
+      const names = await namesOf(m.playerIds || []);
+      return { ...matchView(args.match, m, names), games: gamesView(m, names) };
     },
   };
 
