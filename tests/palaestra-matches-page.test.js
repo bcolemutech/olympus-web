@@ -68,8 +68,8 @@ const player = (name, over = {}) => ({
   ...over,
 });
 const PLAYERS = {
-  p1: player('Ann Lee', { uid: 'u-ann', displayRating: 455.2 }),
-  p2: player('Bob Marsh', { uid: 'u-bob', displayRating: 650 }),
+  p1: player('Ann Lee', { uid: 'u-ann', displayRating: 455.2, leagueIds: ['tue', 'win'] }),
+  p2: player('Bob Marsh', { uid: 'u-bob', displayRating: 650, leagueIds: ['tue', 'win'] }),
   p3: player('Cy Young', { uid: 'u-cy', displayRating: 310 }),
   p9: player('Old Timer', { displayRating: 500, leagueIds: [] }),
 };
@@ -94,6 +94,15 @@ const LEAGUES = {
     settings: DEFAULTS,
     currentCycle: 1,
   },
+  win: {
+    name: 'Winner breaks',
+    status: 'active',
+    admins: ['lea'],
+    playerIds: ['p1', 'p2'],
+    memberUids: ['u-ann', 'u-bob'],
+    settings: { ...DEFAULTS, breakFormat: 'winner' },
+    currentCycle: 1,
+  },
   old: {
     name: 'Old league',
     status: 'archived',
@@ -112,7 +121,6 @@ const match = (over) => ({
   round: null,
   status: 'final',
   gameType: 8,
-  lag: null,
   winnerId: null,
   startedBy: 'u-ann',
   recordedBy: null,
@@ -247,7 +255,7 @@ function stub({ uid, claims, players, leagues, matches, callError }) {
 
   const name = (id) => data.palaestra_players[id].name;
   const handlers = {
-    palaestraStartMatch({ leagueId, playerIds, gameType }) {
+    palaestraStartMatch({ leagueId, playerIds, gameType, firstBreak }) {
       const [a, b] = playerIds;
       const races = window.Palaestra.race;
       const result = races.race(
@@ -263,7 +271,8 @@ function stub({ uid, claims, players, leagues, matches, callError }) {
         playerIds,
         status: 'live',
         gameType,
-        lag: null,
+        firstBreak: firstBreak || null,
+        breakFormat: data.palaestra_leagues[leagueId].settings.breakFormat,
         race: races.forMatch(a, b, result),
         score: { [a]: 0, [b]: 0 },
         winnerId: null,
@@ -444,14 +453,15 @@ describe('starting a match', () => {
       );
       await expect(visible(page, '#pal-setup-race .pal-warn')).resolves.toBe(false);
 
-      await page.locator('#pal-match-setup input[value="9"]').check();
+      await page.locator('#pal-match-setup input[name="pal-setup-game"][value="9"]').check();
+      await page.locator('#pal-match-setup input[name="pal-setup-break"][value="p2"]').check();
       await page.locator('#pal-match-setup [type=submit]').click();
       await page.locator('#pal-match-card').waitFor();
       expect(page.url()).toMatch(/#league\/tue\/matches\/new1$/);
       expect(await calls(page)).toEqual([
         {
           name: 'palaestraStartMatch',
-          payload: { leagueId: 'tue', playerIds: ['p1', 'p2'], gameType: 9 },
+          payload: { leagueId: 'tue', playerIds: ['p1', 'p2'], gameType: 9, firstBreak: 'p2' },
         },
       ]);
       await expect(text(page, '#pal-match-status')).resolves.toBe(
@@ -460,8 +470,11 @@ describe('starting a match', () => {
       await expect(text(page, '#pal-match-card .pal-race-line')).resolves.toBe(
         'Bob Marsh 6 : 2 Ann Lee'
       );
-      await expect(text(page, '#pal-match-card > .pal-hint')).resolves.toBe(
+      await expect(text(page, '#pal-match-card > .pal-hint:not(.pal-match-breaks)')).resolves.toBe(
         'Ann Lee’s chance 43.9%, locked when the match started.'
+      );
+      await expect(text(page, '.pal-match-breaks')).resolves.toBe(
+        'Bob Marsh broke first; after that, they take turns.'
       );
       // Pips toward each target, none won yet, and steppers for the result.
       await expect(page.locator('.pal-side[data-player="p2"] .pal-pip').count()).resolves.toBe(6);
@@ -496,6 +509,7 @@ describe('starting a match', () => {
     { hash: `${TUE}/new`, callError: 'Ann Lee and Bob Marsh have a match going already.' },
     async (page) => {
       await page.locator('#pal-setup-opponent').selectOption('p2');
+      await page.locator('#pal-match-setup input[name="pal-setup-break"][value="p1"]').check();
       await page.locator('#pal-match-setup [type=submit]').click();
       await page.locator('#pal-setup-error:not(.hidden)').waitFor();
       await expect(text(page, '#pal-setup-error')).resolves.toBe(
@@ -505,6 +519,102 @@ describe('starting a match', () => {
       await expect(page.locator('#pal-match-setup [type=submit]').isDisabled()).resolves.toBe(
         false
       );
+    }
+  );
+});
+
+describe('who breaks first (P-301)', () => {
+  const submit = '#pal-match-setup [type=submit]';
+  const breakers = (page) => page.locator('input[name="pal-setup-break"]');
+
+  run(
+    'Start waits until both players and who breaks are picked',
+    { hash: `${TUE}/new` },
+    async (page) => {
+      // No opponent yet: no choice of who breaks, a hint instead.
+      await expect(breakers(page).count()).resolves.toBe(0);
+      await expect(text(page, '#pal-setup-breaks')).resolves.toMatch(/Choose both players/);
+      await page.locator('#pal-setup-opponent').selectOption('p2');
+      await expect(page.locator('#pal-setup-breaks label').allInnerTexts()).resolves.toEqual([
+        'Ann Lee',
+        'Bob Marsh',
+      ]);
+      // Nobody is picked for them, and Start waits.
+      await expect(page.locator('input[name="pal-setup-break"]:checked').count()).resolves.toBe(0);
+      await expect(page.locator(submit).isDisabled()).resolves.toBe(true);
+      await breakers(page).nth(1).check();
+      await expect(page.locator(submit).isDisabled()).resolves.toBe(false);
+
+      // Another opponent keeps the choice only if it is still one of the two.
+      await page.locator('#pal-setup-opponent').selectOption('p3');
+      await expect(page.locator('#pal-setup-breaks label').allInnerTexts()).resolves.toEqual([
+        'Ann Lee',
+        'Cy Young',
+      ]);
+      await expect(page.locator('input[name="pal-setup-break"]:checked').count()).resolves.toBe(0);
+      await expect(page.locator(submit).isDisabled()).resolves.toBe(true);
+      await breakers(page).nth(0).check();
+      await page.locator('#pal-setup-opponent').selectOption('p2');
+      await expect(
+        page.locator('input[name="pal-setup-break"]:checked').inputValue()
+      ).resolves.toBe('p1');
+      await expect(page.locator(submit).isDisabled()).resolves.toBe(false);
+      expect(await calls(page)).toEqual([]);
+    }
+  );
+
+  run(
+    'the coin says heads or tails in words and records nothing',
+    { hash: `${TUE}/new` },
+    async (page) => {
+      await expect(text(page, '#pal-setup-coin')).resolves.toMatch(/Nothing is kept/);
+      for (const [bit, word, face] of [
+        [1, 'Heads', 'H'],
+        [0, 'Tails', 'T'],
+      ]) {
+        await page.evaluate((b) => {
+          window.crypto.getRandomValues = (array) => {
+            array[0] = b;
+            return array;
+          };
+        }, bit);
+        await page.locator('#pal-setup-flip').click();
+        await expect(text(page, '#pal-setup-coin')).resolves.toBe(word);
+        await expect(text(page, '.pal-coin')).resolves.toBe(face);
+      }
+      // A flip is a click on a button that is not the form's: nothing starts or is sent.
+      expect(await calls(page)).toEqual([]);
+      expect(page.url()).toMatch(/#league\/tue\/matches\/new$/);
+      await expect(page.locator('#pal-setup-error.hidden').count()).resolves.toBe(1);
+    }
+  );
+
+  run(
+    'a league that gives the break to the winner says so on the match',
+    { hash: '#league/win/matches/new' },
+    async (page) => {
+      await page.locator('#pal-setup-opponent').selectOption('p2');
+      await breakers(page).nth(1).check();
+      await page.locator(submit).click();
+      await page.locator('#pal-match-card').waitFor();
+      expect(await calls(page)).toEqual([
+        {
+          name: 'palaestraStartMatch',
+          payload: { leagueId: 'win', playerIds: ['p1', 'p2'], gameType: 8, firstBreak: 'p2' },
+        },
+      ]);
+      await expect(text(page, '.pal-match-breaks')).resolves.toBe(
+        'Bob Marsh broke first; after that, the winner of each rack breaks.'
+      );
+    }
+  );
+
+  run(
+    'a match started without it (before P-301) says nothing about it',
+    { uid: 'u-bob', hash: `${TUE}/m2` },
+    async (page) => {
+      await page.locator('.pal-scorer').waitFor();
+      await expect(page.locator('.pal-match-breaks').count()).resolves.toBe(0);
     }
   );
 });

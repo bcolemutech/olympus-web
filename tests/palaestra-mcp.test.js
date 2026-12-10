@@ -491,6 +491,35 @@ describe('a league of eight', () => {
     expect(toolSays).toEqual(callableSays);
   });
 
+  test('record_match keeps who broke first when told, and get_match shows it (P-301)', async () => {
+    const { leagueId } = await leagueOfEight();
+    const base = { league: leagueId, playerA: 'Eli Fox', playerB: 'Hal Ito', gamesA: 3, gamesB: 1 };
+
+    // Named by name or by id; not told, it is left unsaid, as before.
+    const told = await call(boss, 'record_match', { ...base, gameType: 8, firstBreak: 'Hal Ito' });
+    const hal = told.match.players.find((p) => p.name === 'Hal Ito').id;
+    expect(told.match.firstBreak).toEqual({ id: hal, name: 'Hal Ito' });
+    expect(told.match.breakFormat).toBe('alternate');
+    expect(await get('palaestra_matches', told.match.id)).toMatchObject({
+      firstBreak: hal,
+      breakFormat: 'alternate',
+    });
+    const got = await call(boss, 'get_match', { match: told.match.id });
+    expect(got.firstBreak).toEqual({ id: hal, name: 'Hal Ito' });
+    expect(got.breakFormat).toBe('alternate');
+
+    const silent = await call(boss, 'record_match', { ...base, gameType: 8, gamesB: 2 });
+    expect(silent.match.firstBreak).toBeNull();
+    expect((await get('palaestra_matches', silent.match.id)).firstBreak).toBeNull();
+
+    // Someone who isn't in the match can't have broken first; nothing is written.
+    const before = (await db.collection('palaestra_matches').get()).size;
+    await expect(
+      call(boss, 'record_match', { ...base, gamesB: 0, gameType: 8, firstBreak: 'Ann Lee' })
+    ).rejects.toThrow('The first break is one of the match’s two players.');
+    expect((await db.collection('palaestra_matches').get()).size).toBe(before);
+  });
+
   test('every write is audited as the connector’s', async () => {
     const { leagueId } = await leagueOfEight();
     const recorded = await call(boss, 'record_match', {
