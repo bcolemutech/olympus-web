@@ -1138,3 +1138,103 @@ describe('palaestraEditGames', () => {
     await edit({ matchId: other, score: { ann: 0, cy: race.cy } }, LEAGUE_ADMIN);
   });
 });
+
+// ── Bad Wi-Fi (P-304) ───────────────────────────────────
+// The phone queues its scorer calls and sends them in order, retrying one
+// whose answer was lost: each must do its work once, however often it comes.
+describe('scorer calls sent twice (P-304)', () => {
+  const match = (id) => get('palaestra_matches', id);
+  const startScored = async () =>
+    (
+      await start(
+        { leagueId: 'tue', playerIds: ['ann', 'bob'], gameType: 9, firstBreak: 'bob' },
+        ANN
+      )
+    ).data.match.id;
+  // What a match holds, without who sent it or when.
+  const shape = (m) => ({
+    status: m.status,
+    score: m.score,
+    winnerId: m.winnerId,
+    gamesVersion: m.gamesVersion,
+    games: m.games.map((g) => ({
+      rack: g.rack,
+      winnerId: g.winnerId,
+      flags: g.flags,
+      brokeId: g.brokeId || null,
+    })),
+  });
+  // A night's scoring: a flag, a breaker the table changed, an undo, Finish.
+  const night = (matchId) => [
+    [recordGame, { matchId, rack: 1, winnerId: 'bob', flags: ['breakAndRun'], requestId: 'a1' }],
+    [recordGame, { matchId, rack: 2, winnerId: 'ann', requestId: 'a2' }],
+    [recordGame, { matchId, rack: 3, winnerId: 'ann', brokeId: 'ann', requestId: 'a3' }],
+    [undoGame, { matchId, rack: 3, requestId: 'a3' }],
+    [recordGame, { matchId, rack: 3, winnerId: 'bob', flags: ['breakIn'], requestId: 'a3b' }],
+    [recordGame, { matchId, rack: 4, winnerId: 'ann', flags: ['moneyScratch'], requestId: 'a4' }],
+    [recordGame, { matchId, rack: 5, winnerId: 'bob', requestId: 'a5' }],
+    [recordGame, { matchId, rack: 6, winnerId: 'bob', requestId: 'a6' }],
+    [recordGame, { matchId, rack: 7, winnerId: 'bob', requestId: 'a7' }],
+    [record, { matchId, score: { ann: 2, bob: 5 }, requestId: 'fin' }],
+  ];
+
+  test('each scorer call with the same request ID twice does its work once', async () => {
+    const id = await startScored();
+    const first = await recordGame({ matchId: id, rack: 1, winnerId: 'bob', requestId: 'r1' }, ANN);
+    const again = await recordGame({ matchId: id, rack: 1, winnerId: 'bob', requestId: 'r1' }, ANN);
+    expect(first.data.done).toBeUndefined();
+    expect(again.data.done).toBe(true);
+    expect(await match(id)).toMatchObject({ gamesVersion: 1, score: { ann: 0, bob: 1 } });
+
+    await recordGame({ matchId: id, rack: 2, winnerId: 'ann', requestId: 'r2' }, ANN);
+    await undoGame({ matchId: id, rack: 2, requestId: 'r2' }, ANN);
+    const undoAgain = await undoGame({ matchId: id, rack: 2, requestId: 'r2' }, ANN);
+    expect(undoAgain.data.done).toBe(true);
+    expect(await match(id)).toMatchObject({ gamesVersion: 3, score: { ann: 0, bob: 1 } });
+
+    for (let n = 2; n <= 5; n++) {
+      await recordGame({ matchId: id, rack: n, winnerId: 'bob', requestId: `r${n}b` }, BOB);
+    }
+    const done = await record({ matchId: id, requestId: 'finish-1' }, ANN);
+    expect(done.message).toBe('Bob Marsh won 5–0 against Ann Lee.');
+    const pairBefore = await pair('ann_bob');
+    const doneAgain = await record({ matchId: id, requestId: 'finish-1' }, ANN);
+    expect(doneAgain).toMatchObject({
+      message: 'This match is recorded already.',
+      data: { done: true },
+    });
+    // Counted once: the pairing, the audit.
+    expect(await pair('ann_bob')).toEqual(pairBefore);
+    expect(pairBefore.played).toBe(1);
+    expect((await audits()).filter((e) => e.action === 'match.result')).toHaveLength(1);
+    expect((await match(id)).recordRequestId).toBe('finish-1');
+    // Another Finish (another phone, another request) is still refused.
+    await refused(
+      record({ matchId: id, requestId: 'finish-2' }, BOB),
+      'failed-precondition',
+      'This match is recorded already. An admin can edit its score.'
+    );
+    await refused(record({ matchId: id }, BOB), 'failed-precondition');
+    await refused(
+      record({ matchId: id, requestId: 'not valid!' }, BOB),
+      'invalid-argument',
+      'A request ID is up to 64 letters, digits, - or _.'
+    );
+  });
+
+  test('calls replayed in order after a gap, each sent twice, give the same match as sent live', async () => {
+    const live = await startScored();
+    for (const [fn, data] of night(live)) await fn(data, ANN);
+    const sentLive = shape(await match(live));
+    expect(sentLive).toMatchObject({ status: 'final', winnerId: 'bob', score: { ann: 2, bob: 5 } });
+
+    // The same night queued on a phone and sent later, every answer lost once.
+    const queued = await startScored();
+    for (const [fn, data] of night(queued)) {
+      await fn(data, BOB);
+      await fn(data, BOB);
+    }
+    expect(shape(await match(queued))).toEqual(sentLive);
+    expect(await pair('ann_bob')).toMatchObject({ played: 2, lastMatchId: queued });
+  });
+});

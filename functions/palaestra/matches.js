@@ -19,7 +19,7 @@ const { pairingId } = require('./players');
  *
  *   const matches = createMatchService({ db });
  *   matches.start(caller, { leagueId, playerIds: [a, b], gameType, firstBreak? })
- *   matches.record(caller, { matchId, score: { [a]: n, [b]: m } })
+ *   matches.record(caller, { matchId, score?: { [a]: n, [b]: m }, requestId? })
  *   matches.recordGame(caller, { matchId, rack, winnerId, flags?, brokeId?, requestId? })
  *   matches.undoGame(caller, { matchId, rack, requestId? })
  *   matches.edit(caller, { matchId, score })
@@ -60,6 +60,12 @@ const { pairingId } = require('./players');
  * Undo takes back the last rack only, and only the one named. The match's
  * `score` always follows its games, and `gamesVersion` counts every write to
  * them. Once a game is scored, the final score comes only from the games.
+ *
+ * **Bad Wi-Fi** (MA6, MA7; P-304 / #1017): the scorer queues its racks, undos
+ * and Finish on the phone and sends them in order when it can, retrying a
+ * call whose answer was lost. Each is safe to send twice: a rack by its
+ * request ID, an undo by its rack (gone already is done), and Finish by its
+ * own request ID, kept on the match as `recordRequestId`.
  *
  * **The games editor** (§6.2; MA5, P-303 / #1016): `editGames` replaces a
  * match's games whole (each rack's winner, flags and breaker; the racks
@@ -328,6 +334,7 @@ function createMatchService({ db, now = () => Timestamp.now() }) {
 
   // ── Record the final score ────────────────────────────
   async function record(caller, data) {
+    const requestId = cleanRequestId(data.requestId);
     return db.runTransaction(async (tx) => {
       const { ref, match } = await readMatch(tx, data.matchId);
       const { league, players, names } = await readSides(tx, match);
@@ -336,6 +343,14 @@ function createMatchService({ db, now = () => Timestamp.now() }) {
           'permission-denied',
           'Only one of the two players, an admin of the league, or an app admin may record this match.'
         );
+      }
+      // The same Finish again (a phone's retry, P-304): it was taken, so done.
+      if (requestId && match.status === 'final' && match.recordRequestId === requestId) {
+        return {
+          success: true,
+          message: 'This match is recorded already.',
+          data: { match: { id: ref.id, ...plain(match) }, done: true },
+        };
       }
       if (match.status !== 'live') {
         throw refused(
@@ -371,6 +386,7 @@ function createMatchService({ db, now = () => Timestamp.now() }) {
 
       const finalAt = now();
       const changes = { status: 'final', score, winnerId, recordedBy: caller.uid, finalAt };
+      if (requestId) changes.recordRequestId = requestId;
       tx.update(ref, changes);
       if (pairingSnap.exists) {
         const pairing = pairingSnap.data();

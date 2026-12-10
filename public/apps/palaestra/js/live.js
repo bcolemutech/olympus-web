@@ -2,9 +2,9 @@
   'use strict';
 
   // The live scorer (planning/the-palaestra-design.md §6.2, §13.1, §13.2;
-  // RA8, MA3, MA4, MA6; P-302 / #1015): two big halves, one per player, a tap
-  // awards that player the rack. Race pips across each half, who breaks this
-  // rack (breaks.js), the score in big digits.
+  // RA8, MA3, MA4, MA6, MA7; P-302 / #1015, P-304 / #1017): two big halves,
+  // one per player, a tap awards that player the rack. Race pips across each
+  // half, who breaks this rack (breaks.js), the score in big digits.
   //
   // A tap is held on the phone for five seconds, with a toast to undo it and
   // a sheet of the rack's stats (break-and-run, the money ball on the break, a
@@ -17,13 +17,19 @@
   // While it is open the scorer listens to the match, so the other phone's
   // racks show as they are scored. Undo last rack takes one back later
   // (`palaestraUndoGame`). Finish unlocks when someone reaches their race.
+  //
+  // Sending is the outbox's (outbox.js, P-304): racks, undos and Finish are
+  // queued on the phone, in order, and go when there is a connection, so the
+  // scorer scores on with none. Queued racks show as scored, their pips
+  // marked as waiting; a queued Finish holds the scorer at its result until
+  // it is sent. Undo last rack takes back a queued rack from the queue itself.
 
   var Palaestra = window.Palaestra;
   var state = Palaestra.state;
   var config = Palaestra.config;
   var breaks = Palaestra.breaks;
+  var outbox = Palaestra.outbox;
   var el = Palaestra.el;
-  var call = Palaestra.call;
 
   var HOLD_MS = 5000; // the toast's time, and how long a tap waits to be sent
   var FLAG_WORDS = {
@@ -61,11 +67,7 @@
     return score;
   }
 
-  function code(err) {
-    return String((err && err.code) || '').replace(/^functions\//, '');
-  }
-
-  // Stops listening, after sending a held rack (another screen is drawn).
+  // Stops listening, after queuing a held rack (another screen is drawn).
   function stop() {
     if (active) active();
     active = null;
@@ -78,9 +80,10 @@
    *   id, match            the match and its ID (live, the user may score it)
    *   nameOf(id), tierText(rating), strongFirst(match)
    *   say(text), fail(text) the match screen's status and error lines
-   *   finish(score)        asks, then records the final score
+   *   finish(score, queue) asks, then `queue()` queues Finish (a promise)
+   *   done(result)         Finish was sent: the callable's answer
    *   quick()              shows the quick result's steppers instead
-   editGames()          opens the games editor (games.js), once what is held is sent
+   *   editGames()          opens the games editor (games.js), once all is sent
    *   changed()            the match is no longer live: draw it again
    */
   function mount(body, ctx) {
@@ -89,9 +92,8 @@
     var match = ctx.match;
     var nameOf = ctx.nameOf;
     var held = null; // { rack, winnerId, flags, brokeId, requestId, touched }
-    var outgoing = []; // racks sent and not yet answered, in order
     var timer = null;
-    var sending = Promise.resolve();
+    var wantEdit = false; // Edit games pressed: open it once the queue is sent
 
     var wrap = el('div', 'pal-live');
     wrap.id = 'pal-live';
@@ -101,6 +103,9 @@
     wrap.appendChild(breakLine);
     var halves = el('div', 'pal-halves');
     wrap.appendChild(halves);
+    var waiting = el('p', 'pal-hint pal-live-waiting hidden');
+    waiting.id = 'pal-live-waiting';
+    wrap.appendChild(waiting);
 
     var sheet = el('div', 'pal-sheet hidden');
     sheet.id = 'pal-live-sheet';
@@ -133,13 +138,35 @@
     wrap.appendChild(actions);
     body.appendChild(wrap);
 
-    // The server's racks, then those on their way (shown as scored).
+    // The server's racks, with the queue's calls laid over them in order: a
+    // queued rack shows as scored (waiting), a queued undo takes one off. A
+    // queued rack the server already has (sent, or the other phone's) adds
+    // nothing; its answer decides.
     function basis() {
       var list = Array.isArray(match.games) ? match.games.slice() : [];
-      outgoing.forEach(function (g) {
-        if (g.rack > list.length) list.push(g);
+      outbox.items(id).forEach(function (item) {
+        var d = item.data;
+        if (item.name === 'palaestraRecordGame' && d.rack === list.length + 1) {
+          list.push({
+            rack: d.rack,
+            winnerId: d.winnerId,
+            flags: d.flags || [],
+            brokeId: d.brokeId || undefined,
+            requestId: d.requestId,
+            item: item.id,
+          });
+        } else if (item.name === 'palaestraUndoGame' && d.rack === list.length) {
+          list.pop();
+        }
       });
       return list;
+    }
+
+    // A Finish waiting in the queue, if any.
+    function finishing() {
+      return outbox.items(id).filter(function (item) {
+        return item.name === 'palaestraRecordResult';
+      })[0];
     }
 
     // And the rack held on the phone.
@@ -155,7 +182,7 @@
       })[0];
     }
 
-    function half(pid, score, done) {
+    function half(pid, score, queued, done) {
       var node = el('button', 'pal-half');
       node.type = 'button';
       node.dataset.player = pid;
@@ -173,8 +200,12 @@
       );
       node.appendChild(el('span', 'pal-half-score', String(score[pid])));
       var pips = el('span', 'pal-pips');
+      var sure = score[pid] - queued[pid]; // the wins the server has
       for (var i = 0; i < match.race[pid]; i++) {
-        pips.appendChild(el('span', 'pal-pip' + (i < score[pid] ? ' pal-pip-won' : '')));
+        var cls = 'pal-pip';
+        if (i < score[pid]) cls += ' pal-pip-won';
+        if (i >= sure && i < score[pid]) cls += ' pal-pip-waiting';
+        pips.appendChild(el('span', cls));
       }
       node.appendChild(pips);
       node.setAttribute(
@@ -186,6 +217,7 @@
           ' of ' +
           match.race[pid] +
           ' games' +
+          (queued[pid] ? ', ' + queued[pid] + ' waiting to be sent' : '') +
           (done ? '' : '. Tap to give them the rack.')
       );
       node.addEventListener('click', function () {
@@ -197,29 +229,67 @@
     function draw() {
       var list = games();
       var score = tally(match, list);
-      var done = over(score);
+      // The racks the server doesn't have yet: queued ones, and the held one.
+      var queued = tally(
+        match,
+        list.filter(function (g) {
+          return g.item;
+        })
+      );
+      if (held) queued[held.winnerId]++;
+      var ending = finishing();
+      var done = over(score) || (ending ? true : null);
       var next = breaks.next(match, list);
       halves.textContent = '';
       ctx.strongFirst(match).forEach(function (pid) {
-        halves.appendChild(half(pid, score, done));
+        halves.appendChild(half(pid, score, queued, done));
       });
-      breakLine.textContent = done
-        ? nameOf(done) + ' has reached their race. Finish the match.'
-        : next
-          ? nameOf(next) + ' breaks rack ' + (list.length + 1) + '.'
-          : 'Rack ' + (list.length + 1) + '.';
-      finish.setAttribute('aria-disabled', done ? 'false' : 'true');
-      var scored = (match.games || []).length;
-      Palaestra.show(undoLast, scored > 0 && !held);
-      Palaestra.show(editGames, scored > 0 && !held);
-      Palaestra.show(quick, scored === 0 && !held && outgoing.length === 0);
+      breakLine.textContent = ending
+        ? 'Finished. The result is waiting to be sent.'
+        : over(score)
+          ? nameOf(over(score)) + ' has reached their race. Finish the match.'
+          : next
+            ? nameOf(next) + ' breaks rack ' + (list.length + 1) + '.'
+            : 'Rack ' + (list.length + 1) + '.';
+
+      // What is on the phone and not yet with the server.
+      var racks = list.filter(function (g) {
+        return g.item;
+      }).length;
+      var parts = [];
+      if (racks) parts.push(racks === 1 ? '1 rack' : racks + ' racks');
+      if (ending) parts.push('the result');
+      var undos = outbox.items(id).filter(function (item) {
+        return item.name === 'palaestraUndoGame';
+      }).length;
+      if (undos) parts.push(undos === 1 ? 'an undo' : undos + ' undos');
+      Palaestra.say(
+        waiting,
+        parts.length
+          ? 'Waiting to be sent: ' +
+              parts.join(', ') +
+              (outbox.offline() ? '. They go when you are back online.' : '.')
+          : ''
+      );
+
+      finish.setAttribute('aria-disabled', over(score) && !ending ? 'false' : 'true');
+      Palaestra.show(finish, !ending);
+      var scored = list.length;
+      Palaestra.show(undoLast, scored > 0 && !held && !ending);
+      Palaestra.show(editGames, scored > 0 && !held && !ending);
+      editGames.disabled = wantEdit;
+      Palaestra.show(
+        quick,
+        (match.games || []).length === 0 && scored === 0 && !held && !outbox.items(id).length
+      );
     }
 
     // ── A tap, held five seconds ──
     function tap(pid) {
       var list = games();
-      if (over(tally(match, list))) return;
+      if (over(tally(match, list)) || finishing()) return;
       if (held) send();
+      list = games();
       held = {
         rack: list.length + 1,
         winnerId: pid,
@@ -327,15 +397,13 @@
       draw();
     });
 
-    // ── Sending ──
+    // ── Queuing ──
+    // The held rack goes to the outbox, which sends it when it can.
     function send() {
-      if (!held) return sending;
+      if (!held) return;
       var rack = held;
       held = null;
       hideHeld();
-      var game = { rack: rack.rack, winnerId: rack.winnerId, flags: rack.flags };
-      if (rack.brokeId) game.brokeId = rack.brokeId;
-      outgoing.push(game);
       var data = {
         matchId: id,
         rack: rack.rack,
@@ -344,35 +412,8 @@
         requestId: rack.requestId,
       };
       if (rack.brokeId) data.brokeId = rack.brokeId;
+      outbox.add('palaestraRecordGame', data);
       draw();
-      function settled() {
-        outgoing = outgoing.filter(function (g) {
-          return g !== game;
-        });
-      }
-      sending = sending
-        .then(function () {
-          return call('palaestraRecordGame', data);
-        })
-        .then(
-          function (result) {
-            settled();
-            var reply = result.data || {};
-            if (reply.data && reply.data.match) match = reply.data.match;
-          },
-          function (err) {
-            // Taken back from the page; the server's match is read again.
-            settled();
-            if (code(err) === 'already-exists') {
-              ctx.say((err.message || 'That rack is scored already.') + ' Yours was dropped.');
-            } else {
-              ctx.fail(err.message || 'That rack didn’t go through.');
-            }
-            return reread();
-          }
-        )
-        .then(draw);
-      return sending;
     }
 
     function reread() {
@@ -410,49 +451,88 @@
       draw();
     }
 
-    finish.addEventListener('click', function () {
-      send().then(function () {
-        var score = tally(match, basis());
-        if (!over(score)) {
-          ctx.say('Nobody has reached their race yet.');
+    // What the outbox says about this match's calls.
+    function heard(event) {
+      if (event.type === 'change') {
+        draw();
+        return;
+      }
+      if (!event.item || event.item.matchId !== id) return;
+      if (event.type === 'sent') {
+        var reply = (event.result && event.result.data) || {};
+        if (event.item.name === 'palaestraRecordResult') {
+          stop();
+          ctx.done(event.result);
           return;
         }
-        ctx.finish(score);
+        if (reply.data && reply.data.match && reply.data.match.status === 'live') {
+          match = reply.data.match;
+        }
+        if (event.item.name === 'palaestraUndoGame') {
+          ctx.say(reply.message || 'Took back rack ' + event.item.data.rack + '.');
+        }
+        draw();
+        if (wantEdit && !outbox.items(id).length) openEditor();
+        return;
+      }
+      if (event.type === 'refused') {
+        // Dropped, with what was queued on top of it: the server's match is read again.
+        event.heard = true;
+        wantEdit = false;
+        ctx.say(outbox.noticeOf(event.item, event.err, event.dropped));
+        reread().then(draw);
+      }
+    }
+
+    finish.addEventListener('click', function () {
+      send();
+      var score = tally(match, basis());
+      if (!over(score)) {
+        ctx.say('Nobody has reached their race yet.');
+        return;
+      }
+      ctx.finish(score, function () {
+        outbox.add('palaestraRecordResult', { matchId: id, score: score, requestId: requestId() });
+        if (outbox.offline()) {
+          ctx.say('The result is saved on this phone. It goes when you are back online.');
+        }
+        draw();
+        return Promise.resolve();
       });
     });
 
     undoLast.addEventListener('click', function () {
-      var last = (match.games || []).length;
+      var list = basis();
+      var last = list[list.length - 1];
       if (!last) return;
-      undoLast.disabled = true;
-      send()
-        .then(function () {
-          return call('palaestraUndoGame', { matchId: id, rack: last });
-        })
-        .then(
-          function (result) {
-            var reply = result.data || {};
-            if (reply.data && reply.data.match) match = reply.data.match;
-            ctx.say(reply.message || 'Took back rack ' + last + '.');
-          },
-          function (err) {
-            ctx.fail(err.message || 'That didn’t work.');
-            return reread();
-          }
-        )
-        .then(function () {
-          undoLast.disabled = false;
-          draw();
-        });
+      // A rack still in the queue is taken back from it; one sent is undone on the server.
+      if (last.item && outbox.cancel(last.item)) {
+        ctx.say('Took back rack ' + last.rack + '.');
+      } else {
+        outbox.add('palaestraUndoGame', { matchId: id, rack: list.length });
+      }
+      draw();
     });
 
-    // The editor starts from the server's racks, so what is held or on its way is sent first.
+    // The editor starts from the server's racks and needs a connection (MA7):
+    // what is held or queued is sent first.
+    function openEditor() {
+      wantEdit = false;
+      stop();
+      ctx.editGames();
+    }
     editGames.addEventListener('click', function () {
-      editGames.disabled = true;
-      send().then(function () {
-        stop();
-        ctx.editGames();
-      });
+      if (outbox.offline()) {
+        ctx.fail('Editing racks needs a connection. Try again when you are back online.');
+        return;
+      }
+      send();
+      if (!outbox.items(id).length) {
+        openEditor();
+        return;
+      }
+      wantEdit = true;
+      draw();
     });
 
     quick.addEventListener('click', function () {
@@ -463,15 +543,21 @@
     active = function () {
       send();
     };
+    var off = outbox.on(heard);
     var doc = state.db.collection(Palaestra.COLLECTIONS.matches).doc(id);
+    var unlisten = null;
     if (typeof doc.onSnapshot === 'function') {
-      unsubscribe = doc.onSnapshot(
+      unlisten = doc.onSnapshot(
         function (snap) {
           if (snap.exists) take(snap.data());
         },
         function () {}
       );
     }
+    unsubscribe = function () {
+      off();
+      if (unlisten) unlisten();
+    };
     draw();
   }
 

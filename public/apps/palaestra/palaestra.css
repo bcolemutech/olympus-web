@@ -965,6 +965,36 @@
   min-width: 5.5rem;
 }
 
+/* The scorer's queue (P-304): a small sign pinned top right while calls wait
+   or the connection is gone (taps pass through it), and the pips of racks
+   not yet sent, filled but dimmed and dashed. */
+.pal-sync {
+  position: fixed;
+  top: 0.5rem;
+  right: 0.75rem;
+  z-index: 50;
+  margin: 0;
+  padding: 0.3rem 0.75rem;
+  border: 1px solid var(--pal-accent);
+  border-radius: 999px;
+  background: #0b2a30;
+  color: var(--pal-accent-strong);
+  font-size: 0.875rem;
+  pointer-events: none;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.4);
+}
+
+.pal-sync-offline {
+  border-color: #f59e0b;
+  background: #2a1d05;
+  color: #fde68a;
+}
+
+.pal-pip-waiting {
+  opacity: 0.55;
+  border-style: dashed;
+}
+
 /* The games editor (P-303): the racks in a list, a winner each (two big
    toggles), its stats and breaker folded under it. */
 .pal-games-title {
