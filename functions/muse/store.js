@@ -104,6 +104,7 @@ function createMuseStore({ db, FieldValue, images = { get: async () => null } })
     versionStore,
     MuseError,
     iso,
+    checkLinks: (...args) => checkLinks(...args),
   });
 
   // ── Reading ─────────────────────────────────────
@@ -263,6 +264,19 @@ function createMuseStore({ db, FieldValue, images = { get: async () => null } })
 
   async function createProject(uid, input) {
     const checked = await checkProject(input, { creating: true });
+    const early = links.linksOf(checked.summary);
+    if (early.length) {
+      // A new project has nothing to link to yet.
+      throw invalid(
+        brokenLinks(
+          early.map(
+            (link) =>
+              `${links.linkMarkdown(link.label, link.id, link.kind === 'cl')}: ` +
+              'the project has no elements or classes yet'
+          )
+        )
+      );
+    }
     const ref = db.collection('muse_projects').doc();
     await ref.set({
       owner: uid,
@@ -292,11 +306,12 @@ function createMuseStore({ db, FieldValue, images = { get: async () => null } })
   }
 
   async function updateProject(uid, projectId, input) {
-    await project(uid, projectId);
+    const p = await project(uid, projectId);
     const checked = await checkProject(input);
     if (!Object.keys(checked).length) {
       throw invalid('Say what to change: title, short, summary or cover.');
     }
+    if (checked.summary !== undefined) await checkLinks(projectId, [checked.summary], [p.summary]);
     const version = await writeProject(projectId, checked);
     return { project: await getProject(uid, projectId), version };
   }
@@ -848,6 +863,57 @@ function createMuseStore({ db, FieldValue, images = { get: async () => null } })
   const linkedName = (index, tree) => (id) =>
     index.entries[id] ? index.entries[id].name : tree.classes[id] ? tree.classes[id].name : null;
 
+  // What is wrong with one link, or null when it leads somewhere: an element
+  // link to an element (live, or retired and so out of the index), a class
+  // link to a class.
+  async function linkProblem(projectId, index, tree, link) {
+    const shown = links.linkMarkdown(link.label, link.id, link.kind === 'cl');
+    if (link.kind === 'el') {
+      if (index.entries[link.id]) return null;
+      if (tree.classes[link.id]) {
+        return `${shown}: "${link.id}" is a class, so link it as muse:cl/${link.id}`;
+      }
+      const snap = await projectRef(projectId).collection('elements').doc(link.id).get();
+      return snap.exists ? null : `${shown}: no element has the id "${link.id}"`;
+    }
+    if (tree.classes[link.id]) return null;
+    if (index.entries[link.id]) {
+      return `${shown}: "${link.id}" is an element, so link it as muse:el/${link.id}`;
+    }
+    return `${shown}: no class has the id "${link.id}"`;
+  }
+
+  function brokenLinks(problems) {
+    const shown = problems.slice(0, 10).join('; ');
+    const more = problems.length > 10 ? `; and ${problems.length - 10} more` : '';
+    return (
+      `Nothing was saved: ${problems.length === 1 ? 'a link goes' : `${problems.length} links go`} ` +
+      `nowhere. ${shown}${more}. Find an element's id with find_elements or lookup and a ` +
+      "class's with list_classifications, or make it first (#1024)."
+    );
+  }
+
+  // Refuses a write whose texts add links that lead nowhere (#1024), naming
+  // each. Only links new to `texts` are checked, against those in `before`
+  // (what the texts were), so a link already there (to a class since
+  // deleted) doesn't block an unrelated change. `loaded` may carry the
+  // index and tree already read.
+  async function checkLinks(projectId, texts, before = [], loaded = {}) {
+    const had = new Set(links.linksOf(...before).map((link) => `${link.kind}/${link.id}`));
+    const added = links.linksOf(...texts).filter((link) => !had.has(`${link.kind}/${link.id}`));
+    if (!added.length) return;
+    const [index, tree] = await Promise.all([
+      loaded.index || loadIndex(projectId),
+      loaded.tree || loadTree(projectId),
+    ]);
+    const problems = [];
+    for (const link of added) {
+      const problem = await linkProblem(projectId, index, tree, link);
+      if (problem) problems.push(problem);
+    }
+    if (problems.length) throw invalid(brokenLinks(problems));
+  }
+
   // An element in full: its texts, its fields by label, its photos, its
   // relationships from its side, what it links to and what links to it.
   async function detail(p, index, el, tree) {
@@ -997,6 +1063,7 @@ function createMuseStore({ db, FieldValue, images = { get: async () => null } })
       parentOf: parentIn(index),
     });
     if (checked.error) throw invalid(checked.error);
+    await checkLinks(projectId, [input.bio, input.appearance], [], { index });
     let value = checked.value;
     if (input.photos && input.photos.length) {
       const photos = model.checkPhotos({ images: input.photos, primary: input.primary || null });
@@ -1074,6 +1141,12 @@ function createMuseStore({ db, FieldValue, images = { get: async () => null } })
         }
       );
       if (checked.error) throw invalid(checked.error);
+      await checkLinks(
+        projectId,
+        [input.bio, input.appearance],
+        [current.bio, current.appearance],
+        { index }
+      );
       return model.planUpdate(projectId, current, checked.value);
     });
   }
@@ -1341,6 +1414,7 @@ function createMuseStore({ db, FieldValue, images = { get: async () => null } })
     } else if (!parent) {
       throw invalid('Say which classification it is in, or its parent class.');
     }
+    await checkLinks(projectId, [input.description], [], { index, tree });
     const id = projectRef(projectId).collection('classes').doc().id;
     const plan = classes.planCreateClass(
       projectId,
@@ -1382,9 +1456,10 @@ function createMuseStore({ db, FieldValue, images = { get: async () => null } })
       if (input[key] !== undefined) changes[key] = input[key];
     });
     if (!Object.keys(changes).length) throw invalid('Say what to change: name or description.');
-    return changeClass(uid, projectId, ref, async (current, tree) =>
-      classes.planUpdateClass(projectId, tree, current.id, changes)
-    );
+    return changeClass(uid, projectId, ref, async (current, tree) => {
+      await checkLinks(projectId, [changes.description], [current.description], { tree });
+      return classes.planUpdateClass(projectId, tree, current.id, changes);
+    });
   }
 
   async function deleteClass(uid, projectId, ref) {
@@ -1633,10 +1708,12 @@ function createMuseStore({ db, FieldValue, images = { get: async () => null } })
       }
       const options = { elementType: typeIn(index) };
       if (input.point === undefined || input.point === null || input.point === '') {
+        await checkLinks(projectId, [fields.description], [], { index });
         return schematics.planAddPoint(projectId, current, fields, options);
       }
       const found = schematics.findPoint(current.points, input.point);
       if (found.error) return found;
+      await checkLinks(projectId, [fields.description], [found.value.description], { index });
       if (!Object.keys(fields).length) {
         return { error: 'Say what to change: name, description, x, y or link.' };
       }

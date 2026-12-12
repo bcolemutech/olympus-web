@@ -26,7 +26,15 @@ const bookmarks = require('./bookmarks');
 
 const CHAPTERS_READ = 2000; // the most of one manuscript's chapters read at once
 
-function createManuscriptStore({ projectRef, project, commit, versionStore, MuseError, iso }) {
+function createManuscriptStore({
+  projectRef,
+  project,
+  commit,
+  versionStore,
+  MuseError,
+  iso,
+  checkLinks,
+}) {
   const invalid = (message) => new MuseError('invalid-argument', message);
   const collection = (projectId, name) => projectRef(projectId).collection(name);
 
@@ -224,6 +232,7 @@ function createManuscriptStore({ projectRef, project, commit, versionStore, Muse
 
   async function createManuscript(uid, projectId, input = {}) {
     await project(uid, projectId);
+    await checkLinks(projectId, [input.peek]);
     const siblings = await allManuscripts(projectId);
     const id = collection(projectId, 'manuscripts').doc().id;
     const writes = planned(
@@ -265,7 +274,10 @@ function createManuscriptStore({ projectRef, project, commit, versionStore, Muse
     const writes = [];
     const changes = {};
     if (input.title !== undefined) changes.title = input.title;
-    if (input.peek !== undefined) changes.peek = input.peek;
+    if (input.peek !== undefined) {
+      await checkLinks(projectId, [input.peek], [m.peek]);
+      changes.peek = input.peek;
+    }
     if (Object.keys(changes).length) {
       writes.push(...planned(manuscripts.planUpdate(projectId, m, changes)));
     }
@@ -308,6 +320,7 @@ function createManuscriptStore({ projectRef, project, commit, versionStore, Muse
     const m = await manuscriptIn(projectId, manuscriptRef);
     const id = collection(projectId, 'chapters').doc().id;
     const act = actRef(m, input.act);
+    await checkLinks(projectId, [input.text, input.notes]);
     const writes = planned(
       manuscripts.planCreateChapter(projectId, m, id, {
         title: input.title,
@@ -356,6 +369,8 @@ function createManuscriptStore({ projectRef, project, commit, versionStore, Muse
       ['title', 'status', 'notes'].forEach((key) => {
         if (input[key] !== undefined) changes[key] = input[key];
       });
+      if (changes.notes !== undefined)
+        await checkLinks(projectId, [changes.notes], [chapter.notes]);
       if (Object.keys(changes).length) {
         const plan = manuscripts.planUpdateChapter(projectId, m, chapter, changes);
         if (plan.error) return plan;
@@ -391,9 +406,10 @@ function createManuscriptStore({ projectRef, project, commit, versionStore, Muse
   // The whole text, replaced (MS5).
   async function writeChapter(uid, projectId, manuscriptRef, chapterRef, text) {
     if (typeof text !== 'string') throw invalid('Give the chapter’s whole text.');
-    return changeChapter(uid, projectId, manuscriptRef, chapterRef, async (m, chapter) =>
-      manuscripts.planUpdateChapter(projectId, m, chapter, { text })
-    );
+    return changeChapter(uid, projectId, manuscriptRef, chapterRef, async (m, chapter) => {
+      await checkLinks(projectId, [text], [chapter.text]);
+      return manuscripts.planUpdateChapter(projectId, m, chapter, { text });
+    });
   }
 
   // An edit by lines or by an exact passage (MC3), refused when the chapter
@@ -402,6 +418,7 @@ function createManuscriptStore({ projectRef, project, commit, versionStore, Muse
     return changeChapter(uid, projectId, manuscriptRef, chapterRef, async (m, chapter) => {
       const done = manuscripts.planEdit(chapter.text, edit);
       if (done.error) return done;
+      await checkLinks(projectId, [done.value], [chapter.text]);
       const plan = manuscripts.planUpdateChapter(projectId, m, chapter, { text: done.value });
       if (plan.error) return plan;
       const shown = manuscripts.readLines(

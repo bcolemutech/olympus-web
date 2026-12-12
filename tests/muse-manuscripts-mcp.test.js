@@ -444,6 +444,52 @@ describe('manuscripts, acts and chapters', () => {
     ]);
   });
 
+  test('a chapter’s links must lead somewhere; one already there blocks nothing (#1024)', async () => {
+    const { pid, mid, mara, ch } = await novel();
+    const at = { projectId: pid, manuscript: mid };
+    await expect(
+      call(ann, 'add_chapter', { ...at, title: 'The Ford', text: 'At [the ford](muse:el/noford).' })
+    ).rejects.toThrow('[the ford](muse:el/noford): no element has the id "noford"');
+    await expect(
+      call(ann, 'add_chapter', { ...at, title: 'The Ford', notes: 'See [Tom](muse:el/notom).' })
+    ).rejects.toThrow('no element has the id "notom"');
+    expect((await call(ann, 'get_manuscript', at)).chapters).toBe(4);
+    await expect(
+      call(ann, 'write_chapter', { ...at, chapter: ch.one.id, text: '[Who](muse:el/who) waited.' })
+    ).rejects.toThrow('no element has the id "who"');
+    await expect(
+      call(ann, 'edit_chapter', {
+        ...at,
+        chapter: ch.two.id,
+        find: 'The fields were wide.',
+        replace: 'The fields were [wide](muse:el/wide).',
+      })
+    ).rejects.toThrow('no element has the id "wide"');
+    await expect(
+      call(ann, 'update_chapter', { ...at, chapter: ch.two.id, notes: '[N](muse:cl/none)' })
+    ).rejects.toThrow('no class has the id "none"');
+    await expect(
+      call(ann, 'update_manuscript', { ...at, peek: 'With [a ghost](muse:el/ghost).' })
+    ).rejects.toThrow('no element has the id "ghost"');
+    expect((await doc(`muse_projects/${pid}/chapters/${ch.one.id}`)).text).toBe(
+      'It was cold at the gate.'
+    );
+
+    // A broken link already in a chapter doesn't block an edit elsewhere in it.
+    await db
+      .doc(`muse_projects/${pid}/chapters/${ch.two.id}`)
+      .update({
+        text: `[Mara](muse:el/${mara}) walked with [a ghost](muse:el/ghost).\n\nThe fields were wide.`,
+      });
+    const done = await call(ann, 'edit_chapter', {
+      ...at,
+      chapter: ch.two.id,
+      find: 'The fields were wide.',
+      replace: 'The fields were very wide.',
+    });
+    expect(done.lines.around.map((l) => l.text)).toContain('The fields were very wide.');
+  });
+
   test('what is refused', async () => {
     const { pid, mid } = await novel();
     await expect(

@@ -191,9 +191,10 @@
     return '[' + label + '](muse:' + (isClass ? 'cl' : 'el') + '/' + id + ')';
   }
 
-  // The ids a Markdown text links to, as the page would show them: once
-  // each, in order, and none inside code (a fenced block or `inline`).
-  function mentionsOf() {
+  // The links in Markdown texts, as the page would draw them: each once, in
+  // order, as { kind: 'el' (an element) or 'cl' (a class), id, label }, and
+  // none inside code (a fenced block or `inline`).
+  function linksOf() {
     var seen = {};
     var out = [];
     for (var t = 0; t < arguments.length; t++) {
@@ -201,15 +202,30 @@
         .replace(/\r\n?/g, '\n')
         .replace(/^[ \t]*```[\s\S]*?(?:^[ \t]*```|$(?![\s\S]))/gm, '')
         .replace(/`[^`\n]+`/g, '');
-      var re = /\[[^\]\n]+\]\(muse:(?:el|cl)\/([A-Za-z0-9_-]{1,128})\)/g;
+      var re = /\[([^\]\n]+)\]\(muse:(el|cl)\/([A-Za-z0-9_-]{1,128})\)/g;
       var m;
       while ((m = re.exec(text))) {
-        if (!seen[m[1]]) {
-          seen[m[1]] = true;
-          out.push(m[1]);
+        var key = m[2] + '/' + m[3];
+        if (!seen[key]) {
+          seen[key] = true;
+          out.push({ kind: m[2], id: m[3], label: m[1] });
         }
       }
     }
+    return out;
+  }
+
+  // The ids a Markdown text links to, as the page would show them: once
+  // each, in order, and none inside code (a fenced block or `inline`).
+  function mentionsOf() {
+    var seen = {};
+    var out = [];
+    linksOf.apply(null, arguments).forEach(function (link) {
+      if (!seen[link.id]) {
+        seen[link.id] = true;
+        out.push(link.id);
+      }
+    });
     return out.slice(0, LIMITS.mentions);
   }
 
@@ -387,6 +403,7 @@
     planRelationshipUpdate: planRelationshipUpdate,
     planUnrelate: planUnrelate,
     linkMarkdown: linkMarkdown,
+    linksOf: linksOf,
     mentionsOf: mentionsOf,
     fold: fold,
     buildMatcher: buildMatcher,

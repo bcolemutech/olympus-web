@@ -415,6 +415,31 @@ describe('points', () => {
     expect(r.schematic.points[1].name).toBe('Spiral stair');
   });
 
+  test('a description’s links must lead somewhere (#1024)', async () => {
+    const { pid, ids, sc } = await keep();
+    const args = { projectId: pid, schematicId: sc };
+    await expect(
+      call(ann, 'set_point', {
+        ...args,
+        name: 'Door',
+        x: 0.1,
+        y: 0.1,
+        description: 'Kept by [the warden](muse:el/nowarden).',
+      })
+    ).rejects.toThrow('[the warden](muse:el/nowarden): no element has the id "nowarden"');
+    expect((await doc(`muse_projects/${pid}/schematics/${sc}`)).points).toEqual([]);
+    await call(ann, 'set_point', { ...args, name: 'Door', x: 0.1, y: 0.1 });
+    await expect(
+      call(ann, 'set_point', { ...args, point: 'Door', description: '[Gone](muse:el/gone).' })
+    ).rejects.toThrow('no element has the id "gone"');
+    const r = await call(ann, 'set_point', {
+      ...args,
+      point: 'Door',
+      description: `Kept by [Captain Vey](muse:el/${ids.vey}).`,
+    });
+    expect(r.schematic.points[0].description).toBe(`Kept by [Captain Vey](muse:el/${ids.vey}).`);
+  });
+
   test('removed; those after are numbered one less', async () => {
     const { pid, ids, sc } = await keep();
     const args = { projectId: pid, schematicId: sc };
