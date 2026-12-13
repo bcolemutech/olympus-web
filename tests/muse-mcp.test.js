@@ -344,6 +344,86 @@ describe('elements', () => {
     ).rejects.toThrow('related to itself');
   });
 
+  test('a link to an element that does not exist is refused, naming it, and nothing is saved (#1024)', async () => {
+    const { project, marta, peter } = await court();
+    const at = { projectId: project.id };
+    const before = await indexOf(project.id);
+    await expect(
+      call(ann, 'create_element', {
+        ...at,
+        type: 'character',
+        name: 'Osric',
+        bio: `Husband of [Marta](muse:el/${marta.id}), father of [Nobody](muse:el/doesnotexist).`,
+      })
+    ).rejects.toThrow(
+      'Nothing was saved: a link goes nowhere. [Nobody](muse:el/doesnotexist): no element has the id "doesnotexist".'
+    );
+    expect(Object.keys(await indexOf(project.id))).toEqual(Object.keys(before));
+    // Every broken link is named, in the bio and the appearance.
+    await expect(
+      call(ann, 'update_element', {
+        ...at,
+        elementId: peter.id,
+        bio: 'Built [The Seahorse](muse:el/0).',
+        appearance: 'Wears [the crown](muse:cl/nocrown).',
+      })
+    ).rejects.toThrow(
+      /2 links go nowhere\. \[The Seahorse\]\(muse:el\/0\): no element has the id "0"; \[the crown\]\(muse:cl\/nocrown\): no class has the id "nocrown"/
+    );
+    // An element link to a class's id, or the other way round, says which it is.
+    await expect(
+      call(ann, 'update_element', {
+        ...at,
+        elementId: peter.id,
+        bio: `Son of [Marta](muse:cl/${marta.id}).`,
+      })
+    ).rejects.toThrow(`"${marta.id}" is an element, so link it as muse:el/${marta.id}`);
+    const stored = await doc(`muse_projects/${project.id}/elements/${peter.id}`);
+    expect(stored.bio).toContain('Old Brass');
+    expect(
+      await versionsOf(project.id, `muse_projects/${project.id}/elements/${peter.id}`)
+    ).toHaveLength(0);
+
+    // A retired element is still there to link to.
+    await call(ann, 'retire_element', { ...at, elementId: marta.id });
+    const done = await call(ann, 'update_element', {
+      ...at,
+      elementId: peter.id,
+      bio: `Son of [Marta](muse:el/${marta.id}).`,
+    });
+    expect(done.element.bio).toBe(`Son of [Marta](muse:el/${marta.id}).`);
+
+    // A broken link already stored doesn't block a change that keeps it.
+    await db
+      .doc(`muse_projects/${project.id}/elements/${peter.id}`)
+      .update({ bio: 'Built [The Seahorse](muse:el/0).' });
+    const kept = await call(ann, 'update_element', {
+      ...at,
+      elementId: peter.id,
+      bio: 'Built [The Seahorse](muse:el/0), and feared.',
+    });
+    expect(kept.element.bio).toBe('Built [The Seahorse](muse:el/0), and feared.');
+    await call(ann, 'update_element', { ...at, elementId: peter.id, name: 'Peter the Drowned' });
+  });
+
+  test('a project’s summary is held to the same links (#1024)', async () => {
+    const { project, sea } = await court();
+    await expect(
+      call(ann, 'update_project', {
+        projectId: project.id,
+        summary: 'Of [Atlantis](muse:el/nope).',
+      })
+    ).rejects.toThrow('[Atlantis](muse:el/nope): no element has the id "nope"');
+    const done = await call(ann, 'update_project', {
+      projectId: project.id,
+      summary: `Of [Old Brass](muse:el/${sea.id}).`,
+    });
+    expect(done.project.summary).toBe(`Of [Old Brass](muse:el/${sea.id}).`);
+    await expect(
+      call(ann, 'create_project', { title: 'New', summary: 'Of [Old Brass](muse:el/x1).' })
+    ).rejects.toThrow('the project has no elements or classes yet');
+  });
+
   test('custom fields keep their keys, and a project change keeps a version', async () => {
     const { project, born } = await court();
     const key = born.fields[0].key;

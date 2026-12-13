@@ -163,6 +163,24 @@ describe('@-links', () => {
     expect(links.mentionsOf('', null, undefined)).toEqual([]);
   });
 
+  test('are listed with their kind and label, once each by kind and id (#1024)', () => {
+    expect(
+      links.linksOf(
+        'See [Peter](muse:el/el_peter), [Swords](muse:cl/cl_sword) and `[code](muse:el/el_code)`.',
+        'Again [the king](muse:el/el_peter), and [a sword](muse:el/cl_sword) linked as an element.'
+      )
+    ).toEqual([
+      { kind: 'el', id: 'el_peter', label: 'Peter' },
+      { kind: 'cl', id: 'cl_sword', label: 'Swords' },
+      { kind: 'el', id: 'cl_sword', label: 'a sword' },
+    ]);
+    // mentionsOf is the same links' ids, each once.
+    expect(links.mentionsOf('[Swords](muse:cl/cl_sword) and [a sword](muse:el/cl_sword).')).toEqual(
+      ['cl_sword']
+    );
+    expect(links.linksOf('', null, undefined)).toEqual([]);
+  });
+
   test('are kept as `mentions` through create, edit and edit again', () => {
     // A character's bio and appearance both link.
     const made = model.checkElement(
@@ -217,7 +235,11 @@ describe('@-links', () => {
       mentions: ['el_marta'],
       shard: '0',
     };
-    const value = model.checkElement('character', { name: 'King Peter' }, { current: stored }).value;
+    const value = model.checkElement(
+      'character',
+      { name: 'King Peter' },
+      { current: stored }
+    ).value;
     expect(value.mentions).toEqual(['el_marta']);
   });
 });
@@ -232,7 +254,12 @@ describe('names and aliases found in a text', () => {
   };
   // A stand-in for the Markdown renderer's hold: the html in braces.
   const link = (matcher, text, except) =>
-    matcher.link(text, (html) => '{' + html.replace(/<a[^>]*data-el="([^"]+)"[^>]*>/, '$1:') + '}', except)
+    matcher
+      .link(
+        text,
+        (html) => '{' + html.replace(/<a[^>]*data-el="([^"]+)"[^>]*>/, '$1:') + '}',
+        except
+      )
       .replace(/<\/a>/g, '');
 
   test('an alias becomes a link in a text that does not @-link it', () => {
@@ -241,9 +268,9 @@ describe('names and aliases found in a text', () => {
       'They sailed to {el_sea:Old Brass} at dawn.'
     );
     // The real anchor, as the page shows it.
-    expect(
-      matcher.link('Old Brass', (html) => html)
-    ).toBe('<a class="muse-el-link muse-auto" href="#" data-el="el_sea">Old Brass</a>');
+    expect(matcher.link('Old Brass', (html) => html)).toBe(
+      '<a class="muse-el-link muse-auto" href="#" data-el="el_sea">Old Brass</a>'
+    );
   });
 
   test('the longest name wins, and any case matches', () => {
@@ -310,7 +337,12 @@ describe('names and aliases found in a text', () => {
 
 describe('searching names and aliases', () => {
   const ENTRIES = {
-    el_peter: { type: 'character', name: 'King Peter', aliases: ['The Drowned King'], primary: null },
+    el_peter: {
+      type: 'character',
+      name: 'King Peter',
+      aliases: ['The Drowned King'],
+      primary: null,
+    },
     el_sea: { type: 'location', name: 'The Sunken City', aliases: ['Old Brass', 'Brasshold'] },
     el_brass: { type: 'object', name: 'Brass Key', aliases: [] },
     el_marta: { type: 'character', name: 'Márta', aliases: ['The Widow'] },

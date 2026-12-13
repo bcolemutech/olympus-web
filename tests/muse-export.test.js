@@ -195,13 +195,19 @@ async function court() {
   const marta = await make('character', 'Marta', { bio: 'Keeps the court.' });
   const peter = await make('character', 'King Peter', {
     aliases: ['The Drowned King'],
-    bio:
-      `Rules from [Old Brass](muse:el/${sea.id}). Squire to [Old Tom](muse:el/${tom.id}), ` +
-      'and to [a ghost](muse:el/el_gone).',
+    bio: `Rules from [Old Brass](muse:el/${sea.id}). Squire to [Old Tom](muse:el/${tom.id}).`,
     appearance: 'A crown of coral.',
     residence: sea.id,
     fields: { Born: { year: 1180 }, Title: 'King of the Deep' },
     photos: [IMG],
+  });
+  // A link that leads nowhere, stored as one from before #1024 would be (the
+  // connector now refuses to write it).
+  await db.doc(`muse_projects/${pid}/elements/${peter.id}`).update({
+    bio:
+      `Rules from [Old Brass](muse:el/${sea.id}). Squire to [Old Tom](muse:el/${tom.id}), ` +
+      'and to [a ghost](muse:el/el_gone).',
+    mentions: FieldValue.arrayUnion('el_gone'),
   });
   const twin = await make('character', 'King: Peter?');
   await make('faction', 'The Crows');

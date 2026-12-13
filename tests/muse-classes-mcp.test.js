@@ -451,6 +451,39 @@ describe('classifications', () => {
     );
   });
 
+  test('a class link that leads nowhere, or to an element, is refused; a class’s own description too (#1024)', async () => {
+    const a = await armoury();
+    await expect(
+      call(ann, 'create_element', {
+        projectId: a.pid,
+        type: 'character',
+        name: 'Hild',
+        bio: `Forges the [Longsword](muse:el/${a.longsword.id}).`,
+      })
+    ).rejects.toThrow(`"${a.longsword.id}" is a class, so link it as muse:cl/${a.longsword.id}`);
+    await expect(
+      call(ann, 'create_class', {
+        projectId: a.pid,
+        parent: 'Sword',
+        name: 'Sabre',
+        description: 'Kin to the [Spear](muse:cl/nospear).',
+      })
+    ).rejects.toThrow('[Spear](muse:cl/nospear): no class has the id "nospear"');
+    await expect(
+      call(ann, 'update_class', {
+        projectId: a.pid,
+        classId: a.axe.id,
+        description: `Kin to the [Kingsbrand](muse:cl/${a.brand.id}).`,
+      })
+    ).rejects.toThrow(`"${a.brand.id}" is an element, so link it as muse:el/${a.brand.id}`);
+    const done = await call(ann, 'update_class', {
+      projectId: a.pid,
+      classId: a.axe.id,
+      description: `Kin to [Kingsbrand](muse:el/${a.brand.id}).`,
+    });
+    expect(done.class.description).toBe(`Kin to [Kingsbrand](muse:el/${a.brand.id}).`);
+  });
+
   test('classes in get_element, outline, search and lookup; @-links to a class', async () => {
     const a = await armoury();
     const smith = await call(ann, 'create_element', {
