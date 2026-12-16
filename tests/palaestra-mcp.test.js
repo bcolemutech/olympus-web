@@ -343,7 +343,7 @@ describe('app admins only', () => {
     ).rejects.toThrow(/requires getClaims/);
   });
 
-  test('it offers the tools of §12 that P-200 ships', async () => {
+  test('it offers the tools of §12 that P-200 and P-401 ship', async () => {
     const { tools } = await boss.listTools();
     expect(tools.map((t) => t.name).sort()).toEqual(
       [
@@ -364,6 +364,7 @@ describe('app admins only', () => {
         'update_league_settings',
         'add_players_to_league',
         'remove_player_from_league',
+        'advance_cycle',
         'record_match',
         'edit_match',
         'edit_games',
@@ -435,6 +436,64 @@ describe('a league of eight', () => {
     expect(cyNow.history).toHaveLength(1);
     expect(cyNow.history[0].matchId).toBe(recorded.match.id);
     expect(cyNow.stats).toMatchObject({ matches: 1, matchesWon: 0 });
+  });
+
+  test('cycles: the cycle and behind read back, a pairing one ahead refused, advance_cycle (P-401)', async () => {
+    const { leagueId } = await leagueOfEight();
+    const play = (a, b) =>
+      call(boss, 'preview_race', { playerA: a, playerB: b, league: leagueId }).then((p) =>
+        call(boss, 'record_match', {
+          league: leagueId,
+          playerA: a,
+          playerB: b,
+          gamesA: p.race[p.players[0].id],
+          gamesB: 0,
+          gameType: 9,
+        })
+      );
+    let league = await call(boss, 'get_league', { league: leagueId });
+    expect(league.cycle).toMatchObject({ cycle: 1, settled: 0, total: 28, needed: 21 });
+    expect(league.cycle.says).toBe(
+      'Cycle 1: 0 of 28 pairings played (0%), moves on at 75% (21).'
+    );
+
+    await play('Bob Marsh', 'Cy Young');
+    let preview = await call(boss, 'preview_race', {
+      playerA: 'Bob Marsh',
+      playerB: 'Cy Young',
+      league: leagueId,
+    });
+    expect(preview.pairing).toMatchObject({ played: 1, state: 'ahead', playable: true });
+    await play('Bob Marsh', 'Cy Young'); // one ahead
+    preview = await call(boss, 'preview_race', {
+      playerA: 'Bob Marsh',
+      playerB: 'Cy Young',
+      league: leagueId,
+    });
+    expect(preview.pairing).toMatchObject({ played: 2, state: 'done', playable: false });
+    await expect(play('Bob Marsh', 'Cy Young')).rejects.toThrow(
+      /played a cycle ahead already: they can play again once the league reaches cycle 2/
+    );
+
+    const moved = await call(boss, 'advance_cycle', { league: 'Tuesday 8-ball' });
+    expect(moved.message).toBe(
+      'Tuesday 8-ball is in cycle 2 now, with 1 of 28 pairings played last cycle.'
+    );
+    const moved2 = await call(boss, 'advance_cycle', { league: leagueId });
+    expect(moved2.currentCycle).toBe(3);
+    league = await call(boss, 'get_league', { league: leagueId });
+    expect(league.currentCycle).toBe(3);
+    // Cycle 3: Bob and Cy owe none past; everyone else owes cycles 1 and 2.
+    const behind = Object.fromEntries(league.players.map((p) => [p.name, p.behind]));
+    expect(behind['Bob Marsh']).toBe(6);
+    expect(behind['Ann Lee']).toBe(7);
+    const table = await call(boss, 'get_standings', { league: leagueId });
+    expect(table.standings.find((r) => r.name === 'Cy Young').behind).toBe(6);
+    const logged = (await audits()).filter((e) => e.action === 'league.cycle');
+    expect(logged.map((e) => [e.actor, e.after.by])).toEqual([
+      ['mcp:boss', 'hand'],
+      ['mcp:boss', 'hand'],
+    ]);
   });
 
   test('a score that doesn’t fit the race is refused as the callable refuses it, and nothing is written', async () => {

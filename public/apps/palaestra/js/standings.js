@@ -7,8 +7,10 @@
   // %). A sticky header; rank, the player with their tier badge, match wins,
   // points, W–L, game W–L and rating. On a phone, game W–L and rating fold
   // into a row that a button under each player opens. Tiers and provisional
-  // ratings are said in words, never by colour alone. The behind column
-  // comes with P-400.
+  // ratings are said in words, never by colour alone. Behind (P-401) is each
+  // player's pairings owing a past cycle, written by the server with the
+  // table; on a phone it folds with games and rating, and a player behind
+  // says so under their name too, in words.
 
   var Palaestra = window.Palaestra;
   var state = Palaestra.state;
@@ -63,6 +65,7 @@
       ['Wins', 'pal-num'],
       ['Points', 'pal-num'],
       ['W–L', 'pal-num'],
+      ['Behind', 'pal-num pal-fold'],
       ['Games', 'pal-num pal-fold'],
       ['Rating', 'pal-num pal-fold'],
     ].forEach(function (c) {
@@ -83,6 +86,11 @@
       link.href = '#league/' + leagueId + '/players/' + row.id;
       name.appendChild(link);
       who.appendChild(name);
+      if (row.behind) {
+        who.appendChild(
+          el('span', 'pal-tag pal-tag-inline pal-tag-overdue', '⚠ ' + row.behind + ' overdue')
+        );
+      }
       // On a phone, games and rating fold under the player; this opens them.
       var more = el('button', 'pal-fold-toggle', 'More');
       more.type = 'button';
@@ -94,6 +102,7 @@
       line.appendChild(el('td', 'pal-num', String(row.mw || 0)));
       line.appendChild(el('td', 'pal-num', String(row.points || 0)));
       line.appendChild(el('td', 'pal-num', (row.mw || 0) + '–' + (row.ml || 0)));
+      line.appendChild(el('td', 'pal-num pal-fold', String(row.behind || 0)));
       line.appendChild(el('td', 'pal-num pal-fold', (row.gw || 0) + '–' + (row.gl || 0)));
       line.appendChild(el('td', 'pal-num pal-fold', ratingText(row)));
       body.appendChild(line);
@@ -111,6 +120,12 @@
         ],
         ['Rating', ratingText(row)],
         ['Hill losses', String(row.hillLosses || 0)],
+        [
+          'Behind',
+          row.behind
+            ? row.behind + (row.behind === 1 ? ' overdue pairing' : ' overdue pairings')
+            : 'Nothing overdue',
+        ],
       ].forEach(function (pair) {
         list.appendChild(el('dt', '', pair[0]));
         list.appendChild(el('dd', '', pair[1]));

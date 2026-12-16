@@ -7,6 +7,8 @@ const { addAudit, plain } = require('./audit');
 const { canManage, actorOf } = require('./access');
 const { pairingId } = require('./players');
 const { createStandingsService } = require('./standings');
+const cycles = require('./cycles');
+const { readPairings, advanceIn, advanceNow } = require('./advance');
 
 /**
  * The Palaestra's leagues and their pairings (planning/the-palaestra-design.md
@@ -28,6 +30,13 @@ const { createStandingsService } = require('./standings');
  * kept when one leaves, so a player added back carries on where they were.
  * Its `played` counts the cycles it is settled for, by a match or by a waiver;
  * `waived` counts the waivers among them.
+ *
+ * **Cycles** (§7.1; CY1, CY6, D8; P-401 / #1028): a league is in its
+ * `currentCycle`, from 1, and moves on by itself (./advance.js) when a change
+ * of players or settings settles enough pairings, or by hand (`advance`), one
+ * cycle at a time and never past its `cycleLimit`. A player added after
+ * cycle 1, new or coming back, owes only the cycle the league is in: their
+ * pairings are brought up to the cycle before by waivers (CY1).
  */
 
 const PLAYERS = 'palaestra_players';
@@ -296,63 +305,137 @@ function createLeagueService({ db, auth }) {
     const admins = data.admins === undefined ? undefined : await resolveAdmins(data.admins);
     const settingsChanges = data.settings;
 
-    return db.runTransaction(async (tx) => {
-      const ref = leaguesRef.doc(leagueId);
+    return db
+      .runTransaction(async (tx) => {
+        const ref = leaguesRef.doc(leagueId);
+        const snap = await tx.get(ref);
+        if (!snap.exists) throw new HttpsError('not-found', 'No such league.');
+        const league = snap.data();
+        if (!canManage(caller, [league])) {
+          throw new HttpsError(
+            'permission-denied',
+            `Only an admin of ${league.name}, or an app admin, may change it.`
+          );
+        }
+        // The settings there are now, over the defaults; one no longer used is
+        // dropped (P-204 replaced `raceScale`).
+        const current = { ...config.DEFAULT_LEAGUE_SETTINGS };
+        for (const key of SETTING_KEYS) {
+          if (league.settings && league.settings[key] !== undefined) {
+            current[key] = league.settings[key];
+          }
+        }
+        const settings = cleanSettings(current, settingsChanges);
+        const cycle = cycles.cycleOf(league);
+        if (settings.cycleLimit !== null && settings.cycleLimit < cycle) {
+          throw bad(`${league.name} is in cycle ${cycle}, so its cycle limit can’t be lower.`);
+        }
+        // The pairings, read before anything is written, in case the change
+        // moves the cycle on (a lower threshold, a later limit, made active).
+        const pairings =
+          settingsChanges !== undefined || status !== undefined ? await readPairings(tx, ref) : [];
+
+        const changes = {};
+        if (name !== undefined && name !== league.name) changes.name = name;
+        if (status !== undefined && status !== league.status) changes.status = status;
+        if (JSON.stringify(settings) !== JSON.stringify(league.settings))
+          changes.settings = settings;
+        if (
+          admins !== undefined &&
+          JSON.stringify([...admins].sort()) !== JSON.stringify([...(league.admins || [])].sort())
+        ) {
+          changes.admins = admins;
+        }
+        if (Object.keys(changes).length === 0) {
+          return {
+            success: true,
+            message: 'Nothing changed.',
+            data: { league: view(leagueId, league) },
+          };
+        }
+
+        tx.update(ref, changes);
+        const next = { ...league, ...changes };
+        // A league's name is shown with its standings and in its players' lists
+        // only by reading the league, so no other document carries it.
+        addAudit(tx, db, {
+          actor: actorOf(caller),
+          action: 'league.update',
+          leagueId,
+          target: { type: 'league', id: leagueId },
+          before: summary(league),
+          after: summary(next),
+        });
+        const moved =
+          changes.settings || changes.status
+            ? advanceIn(tx, db, { leagueRef: ref, league: next, pairings, actor: actorOf(caller) })
+            : null;
+        if (moved) next.currentCycle = moved.to;
+        return {
+          success: true,
+          message: `Updated ${next.name}.` + (moved ? ` It moves on to cycle ${moved.to}.` : ''),
+          data: { league: view(leagueId, next), moved },
+        };
+      })
+      .then(async (result) => {
+        // A new cycle changes everyone's behind count.
+        if (result.data && result.data.moved) await standings.rebuild([leagueId]);
+        return result;
+      });
+  }
+
+  // ── Advance by hand ───────────────────────────────────
+  // Moves the league on one cycle (D8), whatever share is settled: for a
+  // league that would rather not wait. Never past the cycle limit, never back.
+  async function advance(caller, data) {
+    const leagueId = cleanId(data.leagueId, 'A league');
+    const ref = leaguesRef.doc(leagueId);
+    const result = await db.runTransaction(async (tx) => {
       const snap = await tx.get(ref);
       if (!snap.exists) throw new HttpsError('not-found', 'No such league.');
       const league = snap.data();
       if (!canManage(caller, [league])) {
         throw new HttpsError(
           'permission-denied',
-          `Only an admin of ${league.name}, or an app admin, may change it.`
+          `Only an admin of ${league.name}, or an app admin, may move its cycle on.`
         );
       }
-      // The settings there are now, over the defaults; one no longer used is
-      // dropped (P-204 replaced `raceScale`).
-      const current = { ...config.DEFAULT_LEAGUE_SETTINGS };
-      for (const key of SETTING_KEYS) {
-        if (league.settings && league.settings[key] !== undefined) {
-          current[key] = league.settings[key];
-        }
+      if (league.status === 'archived') {
+        throw new HttpsError(
+          'failed-precondition',
+          `${league.name} is archived. Make it active again to move its cycle on.`
+        );
       }
-      const settings = cleanSettings(current, settingsChanges);
-
-      const changes = {};
-      if (name !== undefined && name !== league.name) changes.name = name;
-      if (status !== undefined && status !== league.status) changes.status = status;
-      if (JSON.stringify(settings) !== JSON.stringify(league.settings)) changes.settings = settings;
-      if (
-        admins !== undefined &&
-        JSON.stringify([...admins].sort()) !== JSON.stringify([...(league.admins || [])].sort())
-      ) {
-        changes.admins = admins;
+      const from = cycles.cycleOf(league);
+      const limit = cycles.limitOf(league);
+      if (limit !== null && from >= limit) {
+        throw new HttpsError(
+          'failed-precondition',
+          `${league.name} is in its last cycle (${limit}). Raise the cycle limit to play on.`
+        );
       }
-      if (Object.keys(changes).length === 0) {
-        return {
-          success: true,
-          message: 'Nothing changed.',
-          data: { league: view(leagueId, league) },
-        };
-      }
-
-      tx.update(ref, changes);
-      const next = { ...league, ...changes };
-      // A league's name is shown with its standings and in its players' lists
-      // only by reading the league, so no other document carries it.
+      const pairings = await readPairings(tx, ref);
+      const done = cycles.progress(league, pairings);
+      tx.update(ref, { currentCycle: from + 1 });
       addAudit(tx, db, {
         actor: actorOf(caller),
-        action: 'league.update',
+        action: 'league.cycle',
         leagueId,
         target: { type: 'league', id: leagueId },
-        before: summary(league),
-        after: summary(next),
+        before: { currentCycle: from },
+        after: { currentCycle: from + 1, by: 'hand', settled: done.settled, total: done.total },
       });
-      return {
-        success: true,
-        message: `Updated ${next.name}.`,
-        data: { league: view(leagueId, next) },
-      };
+      return { league, from, to: from + 1, done };
     });
+    await standings.rebuild([leagueId]);
+    const { league, to, done } = result;
+    return {
+      success: true,
+      message:
+        `${league.name} is in cycle ${to} now` +
+        (done.total ? `, with ${done.settled} of ${done.total} pairings played last cycle.` : '.'),
+      data: { leagueId, currentCycle: to },
+    };
   }
 
   // ── Players ───────────────────────────────────────────
@@ -429,36 +512,52 @@ function createLeagueService({ db, auth }) {
     const playerIds = [...after];
     const q = writeQueue(db);
     const ref = leaguesRef.doc(leagueId);
+    const cycle = cycles.cycleOf(league);
+    const pairings = await readPairings(null, ref);
     let created = 0;
     let waived = 0;
+    let caughtUp = 0;
 
     if (toAdd.length) {
-      // The pairings there are already, from an earlier stay: not overwritten.
-      const existing = new Set(
-        (await ref.collection('pairings').select().get()).docs.map((d) => d.id)
-      );
+      // The pairings there are already, from an earlier stay: not overwritten,
+      // but brought up to the cycle before the league's, as a new one is
+      // made (CY1): an added player owes only the cycle the league is in.
+      const existing = new Map(pairings.map((p) => [p.id, p]));
       const hasRow = new Set(
         (await ref.collection('standings').select().get()).docs.map((d) => d.id)
       );
-      const made = new Set(existing);
+      const owedFrom = cycle - 1;
+      const made = new Set();
       toAdd.forEach((id) => {
         for (const other of playerIds) {
           if (other === id) continue;
           const pid = pairingId(id, other);
           if (made.has(pid)) continue;
           made.add(pid);
+          const was = existing.get(pid);
+          if (was) {
+            const played = was.played || 0;
+            if (played < owedFrom) {
+              q.update(ref.collection('pairings').doc(pid), {
+                played: owedFrom,
+                waived: (was.waived || 0) + (owedFrom - played),
+              });
+              caughtUp += owedFrom - played;
+            }
+            continue;
+          }
           const [a, b] = id < other ? [id, other] : [other, id];
           q.set(ref.collection('pairings').doc(pid), {
             a,
             b,
-            played: 0,
-            waived: 0,
+            played: owedFrom,
+            waived: owedFrom,
             lastMatchId: null,
             liveMatchId: null,
             lastPlayedAt: null,
-            overdue: false,
           });
           created++;
+          caughtUp += owedFrom;
         }
         // A row for the standings table, which the rebuild below fills in
         // from the matches, so a returning player's results come back.
@@ -484,14 +583,15 @@ function createLeagueService({ db, auth }) {
 
     if (toRemove.length) {
       // Their pairings that no cycle has settled yet are waived: settled with
-      // no result and no points (§7.2), so adding them back carries on.
-      const cycle = league.currentCycle || 1;
-      const pairings = await ref.collection('pairings').get();
-      pairings.docs.forEach((doc) => {
-        const p = doc.data();
+      // no result and no points (§7.2). While they are out, their pairings
+      // count for nothing (CY1); adding them back carries on from there.
+      pairings.forEach((p) => {
         if (!toRemove.includes(p.a) && !toRemove.includes(p.b)) return;
         if ((p.played || 0) >= cycle) return;
-        q.update(doc.ref, { played: (p.played || 0) + 1, waived: (p.waived || 0) + 1 });
+        q.update(ref.collection('pairings').doc(p.id), {
+          played: (p.played || 0) + 1,
+          waived: (p.waived || 0) + 1,
+        });
         waived++;
       });
       toRemove.forEach((id) => q.delete(ref.collection('standings').doc(id)));
@@ -536,9 +636,18 @@ function createLeagueService({ db, auth }) {
       leagueId,
       target: { type: 'league', id: leagueId },
       before: { playerIds: league.playerIds || [] },
-      after: { playerIds, added: toAdd, removed: toRemove, pairingsMade: created, waived },
+      after: {
+        playerIds,
+        added: toAdd,
+        removed: toRemove,
+        pairingsMade: created,
+        waived,
+        ...(caughtUp ? { caughtUp } : {}),
+      },
     });
     await q.commit();
+    // With an overdue player gone, the rest may be enough to move on (D8).
+    const moved = await advanceNow(db, leagueId, actorOf(caller));
     // The table again: a player gone, the others' ranks close up.
     await standings.rebuild([leagueId]);
 
@@ -552,6 +661,7 @@ function createLeagueService({ db, auth }) {
           (waived ? `, waiving ${waived} unplayed ${waived === 1 ? 'pairing' : 'pairings'}` : '')
       );
     }
+    if (moved) parts.push(`it moves on to cycle ${moved.to}`);
     const message = `${league.name}: ${parts.join('; ')}.`;
     return {
       success: true,
@@ -564,11 +674,13 @@ function createLeagueService({ db, auth }) {
         skipped,
         pairingsMade: created,
         waived,
+        caughtUp,
+        currentCycle: moved ? moved.to : cycle,
       },
     };
   }
 
-  return { create, update, setPlayers };
+  return { create, update, setPlayers, advance };
 }
 
 module.exports = { createLeagueService, cleanSettings };

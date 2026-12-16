@@ -907,7 +907,6 @@ describe('palaestraMergePlayers', () => {
       b: 'x',
       played: 3,
       lastMatchId: 'm2',
-      overdue: true,
     });
     expect(pairs.k_y).toMatchObject({ a: 'k', b: 'y', played: 1, lastMatchId: 'm3' });
     // In Thursday, where the keeper wasn't, the pairing is just renamed.

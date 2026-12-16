@@ -1118,3 +1118,32 @@
     animation: none !important;
   }
 }
+
+/* ── Cycles (P-401) ── */
+
+.pal-cycle {
+  color: var(--pal-muted);
+  font-size: 0.9rem;
+  margin-top: 0.5rem;
+}
+
+.pal-cycle progress {
+  display: block;
+  width: 100%;
+  max-width: 20rem;
+  height: 0.4rem;
+  margin-top: 0.35rem;
+  accent-color: var(--pal-accent);
+}
+
+/* Overdue is said in words and with an icon, never by colour alone (§13.1). */
+.pal-tag-overdue {
+  border-color: var(--pal-danger);
+  color: var(--pal-danger);
+  font-weight: 600;
+}
+
+.pal-tag-quiet {
+  border-color: var(--pal-line);
+  color: var(--pal-muted);
+}
