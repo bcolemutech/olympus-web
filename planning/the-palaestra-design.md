@@ -1,6 +1,6 @@
 # The Palaestra — Design Document v0.1
 
-**Status:** P-100 Foundations shipped (P-101, P-102); P-200 The first league shipped 2026-12-07 (P-201 players and invites, P-202 leagues and pairings, P-203 the rating engine, P-204 races, P-205 matches, P-206 standings, home and profiles, P-207 the connector; P-208 checked by hand over the connector); P-300 At the table shipped 2026-12-16, refreshed 2026-12-10 (MA1–MA7) (P-301 who breaks first, P-302 the live scorer, P-303 the games editor, P-304 bad Wi-Fi, P-305 checked by hand; #1014–#1018). Gap sheet answered 2026-12-02 and open questions 2026-12-03 (§0). Epics P-100 to P-500 filed 2026-12-03 (#951–#955); stories for P-100 to P-300 filed (§16), the rest filed when next.
+**Status:** P-100 Foundations shipped (P-101, P-102); P-200 The first league shipped 2026-12-07 (P-201 players and invites, P-202 leagues and pairings, P-203 the rating engine, P-204 races, P-205 matches, P-206 standings, home and profiles, P-207 the connector; P-208 checked by hand over the connector); P-300 At the table shipped 2026-12-16, refreshed 2026-12-10 (MA1–MA7) (P-301 who breaks first, P-302 the live scorer, P-303 the games editor, P-304 bad Wi-Fi, P-305 checked by hand; #1014–#1018). P-400 The rolling round-robin refreshed 2026-12-16 (CY1–CY7, D7–D12), its stories P-401 to P-404 filed (§16). Gap sheet answered 2026-12-02 and open questions 2026-12-03 (§0). Epics P-100 to P-500 filed 2026-12-03 (#951–#955); stories for P-100 to P-300 filed (§16), the rest filed when next.
 **Project:** Olympus (`olympus-dfa00`)
 **Phase:** The Palaestra, its own app and phase, prefix **P-**, label `palaestra`, milestone #28 The Palaestra.
 **App:** `public/apps/palaestra/`, opened by a `palaestra` claim. **MCP connector:** `/mcp/palaestra`.
@@ -95,6 +95,27 @@ P-300's refresh, before its stories were filed. The lag and the flip settle only
 - **MA5** — **A games editor:** change any rack's winner and flags, add or remove racks, held to the race. The two players (and the admins) use it while the match is live; once it is final, the admins only (LG4 kept). An admin's edit of a final match scored game by game goes through the editor, its score following the games; the steppers edit only a match entered by its final score. An edit names the version of the games it was made from and is refused if they changed meanwhile.
 - **MA6** — **Two phones scoring one match:** each game is keyed by its rack number and the first write for a rack wins; the other phone shows it, dropping its own tap with a short notice. The same tap sent again (a retry) is taken as already done.
 - **MA7** — **Offline, only scoring works:** starting a match needs a connection, since the race is locked on the server. Game taps, their undo and Finish wait on the phone and are sent in order when it is back. The games editor needs a connection.
+
+### The rolling round-robin (answered 2026-12-16)
+
+P-400's refresh, before its stories were filed. §7 said how cycles work for a league whose players never change; a player joining late, a pairing many cycles behind, and a forfeit in the middle of a match needed rules of their own.
+
+- **CY1** — **A player added after cycle 1, new or coming back, owes only the current cycle.** Their pairings are brought up to `currentCycle − 1` by waivers (settled, no result), so they start due, not overdue. While a player is out of the league, their pairings are left out of the advance threshold and of everyone's behind count.
+- **CY2** — **A sweep row settles every past cycle the pairing owes,** leaving it due in the current cycle only. A forfeit writes one forfeit per cycle owed (a pairing three cycles behind gives three), as the opponent missed that many matches; a waiver raises `played` and `waived` by as many.
+- **CY3** — **A forfeit counts as a match won and lost, with no games.** The winner gets a match win and 2 points, the forfeiter a match loss and 0; game W–L and game win % are untouched. A double forfeit is a loss for both. Forfeits also show in their own column (`forfeitsFor`, `forfeitsAgainst`). Never ratings (LG7).
+- **CY4** — **Players concede; admins record either side.** A user linked to a player may forfeit only that player, a pairing or their live match; a league admin or an app admin may forfeit either player or both. No player claims a forfeit win.
+- **CY5** — **A live match conceded becomes the forfeit.** Its racks stay on it, shown for the record, but count for neither ratings nor game W–L.
+- **CY6** — **At the cycle limit the league stays open.** No pairing plays past `cycleLimit` (one ahead stops there too). Once every pairing is settled, the league says "All cycles played"; the admin sweeps what's left and archives it by hand.
+- **CY7** — **The audit log is an app screen and a league tab.** App admins get an Audit screen with every entry; a league's admins get an Audit tab with its entries (as the rules already allow, D1). Both filter by action, who and date (the app screen by league too), newest first; a match's per-rack entries fold under it. Read only.
+
+### Decided in design for P-400 (2026-12-16, not asked)
+
+- **D7** — **Owed, due and overdue.** A pairing's `owed` is `currentCycle − played`: 1 is **due**, 2 or more **overdue** (it owes a past cycle), 0 may be played **one ahead**, below 0 can't be played; nothing is playable past `cycleLimit` (CY6). A player's `behind` is their overdue pairings. The sweep lists pairings owing at least `overdueThreshold` past cycles (`owed − 1 ≥ overdueThreshold`). Only pairings between current players count (CY1). The rules are one pure shared file, `cycles.js`, the same bytes on the page and the server (D2).
+- **D8** — **Advancing.** After every write that settles or unsettles a pairing (a result, a forfeit, a waiver, a sweep, a void, a change of players or settings), the league advances while at least `advanceThreshold` of its current pairings have `played ≥ currentCycle`, never past `cycleLimit`; one write may advance it more than once, since pairings can be played ahead. By hand, `palaestraAdvanceCycle` moves it one step. A cycle never goes back, even when a void unsettles a pairing. Each advance is audited (`league.cycle`), as the write that caused it.
+- **D9** — **Leagues already running** need no migration: the only active league has two players, and the advance check runs on the next write to each league. An archived league never advances.
+- **D10** — **A forfeit is a match** with `status: 'forfeit'`, `forfeit{ byIds[], kind(explicit|sweep), cycle }` and no score (a conceded live match keeps its `games`, CY5). The admins void it like a final match, which gives the pairing its count back. A waiver is no match: the pairing's `played` and `waived` go up, audited (`pairing.waive`).
+- **D11** — **`behind` is stored on the standings rows,** written whenever the standings are rebuilt and on each advance, so home and the table read it. The pairing's stored `overdue` is dropped: the page works it out from `played` and the league's cycle.
+- **D12** — **The audit log is read by the page,** 50 entries at a time, with an index for each filter. An entry shows who (a user's linked player or name, `mcp:` as "Claude, by the connector"), what, the target, when, and the fields that changed between `before` and `after`.
 
 ### Decided in design (2026-12-03, not asked)
 
@@ -280,20 +301,21 @@ The game type is per match. Ratings are shared across game types.
 - The league has a `currentCycle` (starting at 1). A pairing is **due** when `played < currentCycle`.
 - Players can always play any due pairing, plus **one cycle ahead** (`played < currentCycle + 1`). Nobody waits on a slow player.
 - The league advances `currentCycle` automatically when `advanceThreshold` (default 75%) of pairings have `played ≥ currentCycle`. Admins can also advance it by hand.
-- Optional `cycleLimit`. Leave it empty for an open-ended league.
+- Optional `cycleLimit`. Leave it empty for an open-ended league. At the limit nothing plays past it, and the admin archives the league by hand (CY6).
+- Several advances can come from one write, and a cycle never goes back (D8). A player added late owes only the current cycle (CY1).
 
 ### 7.2 Falling behind
 
-- **Behind count** per player = their pairings with `played < currentCycle − 1`. These show as **overdue** on the player's home screen, sorted first. The more someone is behind, the more of their list is flagged.
-- **Admin maintenance sweep** (not automatic): lists overdue pairings past `overdueThreshold` (default 2 cycles behind). Each row is preselected by a rule (LG10): the player more behind forfeits; if they are equally behind, waive. The admin can change any row to:
-  - **Forfeit**: one player or both. The pairing counts as played.
-  - **Waive / reset**: counts as played, with no result and no points.
+- **Behind count** per player = their pairings with `played < currentCycle − 1` (owing a past cycle; D7), among current players only. These show as **overdue** on the player's home screen, sorted first, with an icon and a label. The more someone is behind, the more of their list is flagged.
+- **Admin maintenance sweep** (not automatic): lists pairings owing at least `overdueThreshold` past cycles (default 2; D7). Each row is preselected by a rule (LG10): the player more behind forfeits; if they are equally behind, waive. The admin can change any row to:
+  - **Forfeit**: one player or both. One forfeit for each past cycle owed (CY2).
+  - **Waive / reset**: settles each past cycle owed, with no result and no points.
   - **Leave**: do nothing.
 
 ### 7.3 Forfeits
 
-- Explicit (a player or admin records one) or the result of an admin sweep.
-- **They affect standings, never ratings.** The forfeit winner gets match-win points; the forfeiter gets 0. A double forfeit gives 0 to both.
+- Explicit (a player concedes, or an admin records either side or both; CY4) or the result of an admin sweep. A live match conceded becomes the forfeit, its racks kept but not counted (CY5).
+- **They affect standings, never ratings.** The forfeit winner gets a match win and 2 points; the forfeiter a match loss and 0; no games either way. A double forfeit is a loss for both (CY3).
 
 ### 7.4 Standings
 
@@ -302,7 +324,7 @@ The game type is per match. Ratings are shared across game types.
 | Match win                                      | 2      |
 | Hill loss (loser one game short of their race) | 1      |
 | Other loss                                     | 0      |
-| Forfeit win / loss                             | 2 / 0  |
+| Forfeit win / loss (a match won / lost, CY3)   | 2 / 0  |
 
 Ranked by match wins, then points, then game win % (LG9). Columns: rank, player (tier icon), match wins, points, W–L, game W–L, behind count, rating. Players can see everyone's rating.
 
@@ -367,7 +389,7 @@ palaestra_leagues/{leagueId}
   /standings/{playerId}  rank, points, mw, ml, gw, gl, hillLosses, forfeitsFor,
                          forfeitsAgainst, behind, name, tier, displayRating,
                          provisional, games, updatedAt
-  /pairings/{aId_bId}    a, b, played, waived, lastMatchId, liveMatchId, lastPlayedAt, overdue
+  /pairings/{aId_bId}    a, b, played, waived, lastMatchId, liveMatchId, lastPlayedAt   (overdue worked out, D11)
 
 palaestra_matches/{matchId}
   leagueId, tournamentId|null, round|null, playerIds[2],
@@ -376,7 +398,7 @@ palaestra_matches/{matchId}
   race{ [pid]: target, base, roundBonus, ratings{}, p, oddsWeaker },
   score{ [pid]: games }, winnerId,
   games[]?{ winnerId, breakerId, flags[] },
-  forfeit?{ byIds[], kind(explicit|sweep) },
+  forfeit?{ byIds[], kind(explicit|sweep), cycle },   (CY3–CY5, D10)
   startedBy, startedAt, recordedBy, finalAt, editedBy?, editedAt?,
   voidedBy?, voidedAt?, voidReason?
 
@@ -410,7 +432,7 @@ Static config (`public/apps/palaestra/js/config.js` and `functions/palaestra/con
 | `palaestraRecordGame` / `UndoGame` / `RecordResult`                                   | player in match | Live scoring, keyed by rack (MA6) / final score   |
 | `palaestraEditGames`                                                                  | player in match while live; admin | The games editor (MA5)                            |
 | `palaestraEditMatch` / `VoidMatch`                                                    | admin; void a live match: player in match | Corrections (audited)                             |
-| `palaestraForfeit`                                                                    | player or admin | Explicit forfeit                                  |
+| `palaestraForfeit`                                                                    | player conceding; admin either side (CY4) | Explicit forfeit, of a pairing or a live match (CY5) |
 | `palaestraOverdueReport` / `ApplySweep`                                               | admin           | Maintenance sweep                                 |
 | `palaestraCreateTournament` / `SetEntrants` / `StartTournament` / `TournamentForfeit` | admin           | Tournaments                                       |
 | `palaestraRecompute` (callable) / `palaestraOnMatchWrite` (trigger on match writes)  | system/admin    | Rating fit, then standings, tiers, history        |
@@ -431,6 +453,7 @@ A connector on the existing MCP host (OAuth scope, audit log and rate limits as 
 - `list_matches(filter: league, player, status, date range)`, `get_match(id)`
 - `preview_race(playerA, playerB, roundBonus?)`
 - `overdue_report(leagueId)`
+- `list_audit(filter: league, actor, action, date range)` (P-403)
 - `get_tournament(id)` (bracket, next matches)
 
 **Write**
@@ -549,78 +572,23 @@ Refreshed 2026-12-10 (MA1–MA7): the server's coin flip dropped for a coin on t
 - **P-303:** `palaestraEditGames`, held to the race and to the games' version; players while live, admins once final; the editor screen; connector `edit_games`.
 - **P-304:** Firestore offline persistence for reads; scorer calls queued on the phone and sent in order, idempotent on the server; a "syncing" sign; Start and the editor online only.
 
-### Later epics (planned; filed when next)
+### P-400 (filed 2026-12-16)
 
-**P-400 The rolling round-robin** (#954) | Cycles, due/overdue, forfeits, maintenance sweep, audit log screen, their connector tools                                                                           | Cycle auto-advances at threshold; sweep forfeits change standings but not ratings                                       |
-| **P-500 Tournaments** (#955)             | Setup, draw, byes, single/double elim, round bonuses, bracket UI, tournament forfeits, their connector tools                                                        | 11-player double-elim runs to completion with byes and one withdrawal                                                   |
+Refreshed 2026-12-16 (CY1–CY7, D7–D12): late joiners, how deep a sweep settles, how a forfeit counts, who forfeits, a live match conceded, the cycle limit and where the audit log lives.
 
----
+| ID    | Story                    | Issue | Depends on  | Model  |
+| ----- | ------------------------ | ----- | ----------- | ------ |
+| P-401 | Cycles and due pairings  | #1028 | P-200       | Opus   |
+| P-402 | Forfeits and the sweep   | #1029 | P-401       | Sonnet |
+| P-403 | The audit log            | #1030 | P-200       | Sonnet |
+| P-404 | Testing the epic by hand | #1031 | P-401–P-403 | Sonnet |
 
-## 15. Open questions (answered 2026-12-03)
-
-All answered; the decisions are in §0.
-
-1. **Weighted wins:** break-and-runs weigh 1.5 games (RA8).
-2. **Points vs. activity:** standings rank by match wins, then points, then game win % (LG9).
-3. **Who takes a sweep forfeit:** suggested by a rule, chosen by the admin (LG10).
-4. **Seed calibration:** default seed 400; tiers unchanged (RA10).
-5. **Decay half-life:** 365 days, in config (RA9).
-6. **Leaving a league:** unplayed pairings waived, results kept (LG11).
-7. **Notifications:** none in v1 (PL8); Idea #966.
-8. **`roles` claim:** the platform `roles` map (PL6).
-9. **Pool Powerups:** left separate (PL9); Idea #967.
-
----
-
-## 16. Sub-issues
-
-### P-100 (filed 2026-12-03)
-
-| ID    | Story                             | Issue | Depends on | Model  |
-| ----- | --------------------------------- | ----- | ---------- | ------ |
-| P-101 | The roles claim                   | #956  | —          | Sonnet |
-| P-102 | The app, its config and its rules | #957  | P-101      | Sonnet |
-
-### P-200 (filed 2026-12-03)
-
-| ID    | Story                        | Issue | Depends on   | Model  |
-| ----- | ---------------------------- | ----- | ------------ | ------ |
-| P-201 | Players and invites          | #958  | P-102        | Sonnet |
-| P-202 | Leagues and pairings         | #959  | P-201        | Sonnet |
-| P-203 | The rating engine            | #960  | P-201        | Opus   |
-| P-204 | Races                        | #961  | P-201, P-202 | Sonnet |
-| P-205 | Matches                      | #962  | P-202–P-204  | Opus   |
-| P-206 | Standings, home and profiles | #963  | P-205        | Opus   |
-| P-207 | The Palaestra connector      | #964  | P-201–P-206  | Opus   |
-| P-208 | Testing the epic by hand     | #965  | P-201–P-207  | Sonnet |
+- **P-401:** `cycles.js` shared by page and server (owed, due, overdue, one ahead, the limit, behind, advancing; D7, D8); `palaestraStartMatch` refuses an unplayable pairing; advancing inside the writes that settle pairings, audited; `palaestraAdvanceCycle`; late joiners waived up to the cycle before (CY1); `behind` on the standings (D11); the cycle and its progress on the league, overdue first in Play next, playable opponents only in the setup; connector `advance_cycle`.
+- **P-402:** `palaestraForfeit` (CY4, CY5), forfeits as matches (D10) and in the standings (CY3), never the ratings; `palaestraOverdueReport` / `palaestraApplySweep` with LG10's suggestions, each row settling every past cycle owed (CY2); Forfeit on the setup and the scorer; the Maintenance tab; connector `record_forfeit`, `overdue_report`, `apply_sweep`.
+- **P-403:** the app's Audit screen and the league's Audit tab (CY7), filterable by league, action, who and date, per-rack entries folded under their match, changed fields shown (D12); their indexes; connector `list_audit`.
+- **P-404:** the exit criterion by hand, in the app and from Claude.
 
 ### Later epics (planned; filed when next)
-
-**P-300 At the table** (#953)
-
-| ID    | Story                     | Depends on  | Model  |
-| ----- | ------------------------- | ----------- | ------ |
-| P-301 | The lag and the coin flip | P-200       | Sonnet |
-| P-302 | The live scorer           | P-301       | Opus   |
-| P-303 | Bad Wi-Fi                 | P-302       | Opus   |
-| P-304 | Testing the epic by hand  | P-301–P-303 | Sonnet |
-
-- **P-301:** `palaestraFlipCoin` (server RNG, kept on the match); the setup screen's Lag / Flip coin step; the winner chooses the game or the break; `breakFormat` (alternate or winner) sets who breaks after.
-- **P-302:** `palaestraRecordGame`; the two-halves scorer with race pips, the stat-flag sheet (break-and-run, on the break, scratch on the money ball, who broke), undo by toast, Finish at the race; per-game detail feeds RA8's weight and the profile's stats; `get_match` shows the games.
-- **P-303:** Firestore offline persistence for reads; scorer taps queued on the phone and retried in order, idempotent on the server; a "syncing" sign.
-
-**P-400 The rolling round-robin** (#954)
-
-| ID    | Story                    | Depends on  | Model  |
-| ----- | ------------------------ | ----------- | ------ |
-| P-401 | Cycles and due pairings  | P-200       | Opus   |
-| P-402 | Forfeits and the sweep   | P-401       | Sonnet |
-| P-403 | The audit log            | P-200       | Sonnet |
-| P-404 | Testing the epic by hand | P-401–P-403 | Sonnet |
-
-- **P-401:** `currentCycle`, due and one-cycle-ahead playability in `palaestraStartMatch`, auto-advance at `advanceThreshold`, `palaestraAdvanceCycle`, `cycleLimit`; behind counts in standings and overdue first on Home; connector `advance_cycle`.
-- **P-402:** `palaestraForfeit` (explicit), `palaestraOverdueReport` / `palaestraApplySweep` with LG10's suggestions; the Maintenance screen; forfeits in standings, never ratings; connector `record_forfeit`, `overdue_report`, `apply_sweep`.
-- **P-403:** the audit log screen, filterable by league, actor, action and date; connector `list_audit`.
 
 **P-500 Tournaments** (#955)
 
