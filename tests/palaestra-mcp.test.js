@@ -345,7 +345,7 @@ describe('app admins only', () => {
     ).rejects.toThrow(/requires getClaims/);
   });
 
-  test('it offers the tools of §12 that P-200, P-401 and P-402 ship', async () => {
+  test('it offers the tools of §12 that P-200, P-401, P-402 and P-403 ship', async () => {
     const { tools } = await boss.listTools();
     expect(tools.map((t) => t.name).sort()).toEqual(
       [
@@ -356,6 +356,7 @@ describe('app admins only', () => {
         'get_player',
         'list_matches',
         'get_match',
+        'list_audit',
         'preview_race',
         'create_player',
         'update_player',
@@ -571,6 +572,100 @@ describe('a league of eight', () => {
     expect(sweptMatches.count).toBe(3);
     expect(sweptMatches.matches.filter((m) => m.forfeit.kind === 'sweep')).toHaveLength(2);
     expect(sweptMatches.matches[0].forfeit.says).toMatch(/both forfeited: a loss for each/);
+  });
+
+  test('the change log, by league, action and who, paged by its cursor (P-403)', async () => {
+    const { leagueId } = await leagueOfEight();
+    // An account for Ann: the connector's changes are Claude's, for the admin's account.
+    await call(boss, 'link_player_account', { player: 'Ann Lee', uid: 'boss' });
+    await call(boss, 'record_forfeit', {
+      league: leagueId,
+      playerA: 'Ann Lee',
+      playerB: 'Bob Marsh',
+      forfeitedBy: ['Ann Lee'],
+    });
+    await call(boss, 'record_forfeit', {
+      league: leagueId,
+      playerA: 'Cy Young',
+      playerB: 'Dee Wu',
+      forfeitedBy: ['Cy Young', 'Dee Wu'],
+    });
+    await call(boss, 'advance_cycle', { league: leagueId });
+    // Another league, whose entries a league filter leaves out.
+    await call(boss, 'create_league', { name: 'Thursday 9-ball' });
+
+    const everything = await call(boss, 'list_audit', { limit: 100 });
+    expect(everything.next).toBeNull();
+    expect(everything.entries[0]).toMatchObject({
+      action: 'league.create',
+      league: { name: 'Thursday 9-ball' },
+      actor: 'mcp:boss',
+      viaConnector: true,
+      who: 'Ann Lee',
+    });
+    // Newest first.
+    const times = everything.entries.map((e) => Date.parse(e.at));
+    expect([...times].sort((x, y) => y - x)).toEqual(times);
+
+    // By league: its own entries only, the player records (no league) left out.
+    const tuesday = await call(boss, 'list_audit', { league: 'Tuesday 8-ball', limit: 100 });
+    expect(tuesday.entries.length).toBeGreaterThan(0);
+    expect(tuesday.entries.every((e) => e.league.id === leagueId)).toBe(true);
+    expect(tuesday.entries.map((e) => e.action)).toEqual(
+      expect.arrayContaining(['league.create', 'league.players', 'match.forfeit', 'league.cycle'])
+    );
+
+    // By league and action: the two forfeits, newest first, with what changed.
+    const forfeits = await call(boss, 'list_audit', {
+      league: leagueId,
+      action: 'match.forfeit',
+    });
+    expect(forfeits.entries).toHaveLength(2);
+    expect(forfeits.entries[0].after).toMatchObject({
+      status: 'forfeit',
+      byIds: expect.any(Array),
+    });
+    expect(forfeits.entries[0].target.type).toBe('match');
+    expect(forfeits.entries[0].after.byIds).toHaveLength(2);
+
+    // By who: Ann's account, which is the connector's account too; Bob has none.
+    const byAnn = await call(boss, 'list_audit', { actor: 'Ann Lee', limit: 100 });
+    expect(byAnn.entries.length).toBe(everything.entries.length);
+    await expect(call(boss, 'list_audit', { actor: 'Bob Marsh' })).rejects.toThrow(
+      'Bob Marsh has no account linked, so has made no changes of their own.'
+    );
+    const byUid = await call(boss, 'list_audit', { actor: 'boss', action: 'league.cycle' });
+    expect(byUid.entries).toHaveLength(1);
+    const nobody = await call(boss, 'list_audit', { actor: 'somebody-else' });
+    expect(nobody.entries).toEqual([]);
+
+    // By date: nothing before today, everything on it.
+    const day = new Date().toISOString().slice(0, 10);
+    const before = await call(boss, 'list_audit', { to: day });
+    expect(before.entries).toEqual([]);
+    const tomorrow = new Date(Date.now() + 36 * 3600 * 1000).toISOString().slice(0, 10);
+    const today = await call(boss, 'list_audit', { from: day, to: tomorrow, limit: 100 });
+    expect(today.entries.length).toBe(everything.entries.length);
+    await expect(call(boss, 'list_audit', { from: 'last week' })).rejects.toThrow(
+      'from is a date, like 2026-12-01.'
+    );
+
+    // Paged by the cursor: every entry once, in order.
+    const seen = [];
+    let cursor;
+    let pages = 0;
+    do {
+      const page = await call(boss, 'list_audit', { limit: 7, ...(cursor ? { cursor } : {}) });
+      expect(page.entries.length).toBeLessThanOrEqual(7);
+      seen.push(...page.entries.map((e) => e.id));
+      cursor = page.next || undefined;
+      pages++;
+    } while (cursor);
+    expect(pages).toBeGreaterThan(1);
+    expect(seen).toEqual(everything.entries.map((e) => e.id));
+    await expect(call(boss, 'list_audit', { cursor: 'nope' })).rejects.toThrow(
+      'That cursor is not from list_audit.'
+    );
   });
 
   test('a score that doesn’t fit the race is refused as the callable refuses it, and nothing is written', async () => {

@@ -75,7 +75,7 @@
         Palaestra.$('app-loading').classList.add('hidden');
         Palaestra.$('app-main').classList.remove('hidden');
         window.addEventListener('hashchange', Palaestra.route);
-        ['pal-players-back', 'pal-leagues-back'].forEach(function (id) {
+        ['pal-players-back', 'pal-leagues-back', 'pal-audit-back'].forEach(function (id) {
           Palaestra.$(id).addEventListener('click', function () {
             window.location.hash = '';
           });

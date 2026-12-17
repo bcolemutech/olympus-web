@@ -29,8 +29,8 @@
   var LIMITS = config.LEAGUE_LIMITS;
   var MEMBERS_LIMIT = 200;
   var PICKER_LIMIT = 500;
-  var TABS = ['standings', 'matches', 'players', 'tournaments', 'maintenance', 'settings'];
-  var ADMIN_TABS = ['maintenance', 'settings'];
+  var TABS = ['standings', 'matches', 'players', 'tournaments', 'maintenance', 'audit', 'settings'];
+  var ADMIN_TABS = ['maintenance', 'audit', 'settings'];
 
   var current = null; // { id, data, members, pairings, admin } while a league is shown
   var tab = 'standings';
@@ -258,6 +258,7 @@
     if (tab === 'standings') Palaestra.standings.show(current);
     if (tab === 'matches') Palaestra.matches.show(current, sub, extra);
     if (tab === 'maintenance') Palaestra.maintenance.show(current);
+    if (tab === 'audit') Palaestra.audit.showLeague(current);
     var profile = tab === 'players' && !!sub;
     Palaestra.show($('pal-members-view'), !profile);
     Palaestra.show($('pal-profile'), profile);

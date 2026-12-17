@@ -33,13 +33,15 @@ const { pairingId } = require('../../../palaestra/players');
 // rolling round-robin's (P-400: `advance_cycle`, and the cycle in
 // `get_league`, `get_standings` and `preview_race`, P-401; `record_forfeit`,
 // `overdue_report` and `apply_sweep`, with forfeits in `list_matches` and
-// `get_match`, P-402) and tournaments' (P-500).
+// `get_match`, P-402; `list_audit`, the change log, P-403) and tournaments' (P-500).
 
 const APP_ID = 'palaestra';
 const ID = /^[A-Za-z0-9_-]{1,128}$/;
 const PLAYERS = 'palaestra_players';
 const LEAGUES = 'palaestra_leagues';
 const MATCHES = 'palaestra_matches';
+const AUDIT = 'palaestra_audit';
+const AUDIT_MAX = 100;
 const LIST_MAX = 500;
 const HISTORY_MAX = 50;
 const MATCH_SCAN = 2000;
@@ -547,6 +549,133 @@ function palaestraApp({ db, services }) {
       return {
         matches: shown.map(({ id, m }) => matchView(id, m, names)),
         count: found.length,
+      };
+    },
+  };
+
+  // The change log (P-403): `palaestra_audit`, newest first, each filter a where
+  // clause with an index (firestore.indexes.json), paged by the id of the last
+  // entry read.
+  const listAudit = {
+    name: 'list_audit',
+    description:
+      'The Palaestra’s change log, newest first: every change the app and this connector make ' +
+      '(who, the action, what it was done to, when, and its before and after), in a league, ' +
+      'by an action (such as match.result, match.forfeit, match.void, match.edit, ' +
+      'league.update, league.cycle, league.sweep, pairing.waive, player.create, ' +
+      'player.merge, ratings.recompute), by who did it, or between two dates. A change made ' +
+      'through a connector has an actor that starts mcp:. When there are more entries, `next` ' +
+      'is a cursor to pass back for the following page.',
+    inputSchema: {
+      league: LEAGUE.optional(),
+      action: z.string().min(1).max(60).optional().describe('One action, such as match.result.'),
+      actor: z
+        .string()
+        .min(1)
+        .max(200)
+        .optional()
+        .describe(
+          'Who did it: a player with an account (their id or name), or an account’s uid. ' +
+            'Changes made through the connector for that account are included.'
+        ),
+      from: z.string().max(40).optional().describe('On or after (an ISO date).'),
+      to: z.string().max(40).optional().describe('Before (an ISO date).'),
+      limit: z
+        .number()
+        .int()
+        .min(1)
+        .max(AUDIT_MAX)
+        .optional()
+        .describe(`At most this many (50, at most ${AUDIT_MAX}).`),
+      cursor: z.string().max(200).optional().describe('`next` from the page before.'),
+    },
+    annotations: readOnly,
+    handler: async (ctx, args) => {
+      const when = (text, what) => {
+        if (text === undefined) return null;
+        const ms = Date.parse(text);
+        if (!Number.isFinite(ms)) throw new ToolError(`${what} is a date, like 2026-12-01.`);
+        return new Date(ms);
+      };
+      const from = when(args.from, 'from');
+      const to = when(args.to, 'to');
+      let leagueId = null;
+      if (args.league) leagueId = (await leagues()(args.league)).id;
+      let uid = null;
+      if (args.actor) {
+        try {
+          const player = await players()(args.actor);
+          uid = player.data.uid || null;
+          if (!uid) {
+            throw new ToolError(
+              `${player.data.name} has no account linked, so has made no changes of their own.`
+            );
+          }
+        } catch (err) {
+          const nobody = err instanceof ToolError && /^No player is called/.test(err.message);
+          if (!nobody || !ID.test(args.actor)) throw err;
+          uid = args.actor;
+        }
+      }
+      let q = db.collection(AUDIT);
+      if (leagueId) q = q.where('leagueId', '==', leagueId);
+      if (args.action) q = q.where('action', '==', args.action);
+      if (uid) q = q.where('actor', 'in', [uid, `mcp:${uid}`]);
+      if (from) q = q.where('at', '>=', from);
+      if (to) q = q.where('at', '<', to);
+      q = q.orderBy('at', 'desc');
+      if (args.cursor) {
+        if (!ID.test(args.cursor)) throw new ToolError('That cursor is not from list_audit.');
+        const after = await db.collection(AUDIT).doc(args.cursor).get();
+        if (!after.exists) throw new ToolError('That cursor is not from list_audit.');
+        q = q.startAfter(after);
+      }
+      const limit = args.limit || 50;
+      const snap = await q.limit(limit + 1).get();
+      const docs = snap.docs.slice(0, limit);
+      // Who: the players linked to the accounts that appear, and the leagues' names.
+      const uids = [
+        ...new Set(docs.map((d) => String(d.get('actor')).replace(/^mcp:/, ''))),
+      ].filter(Boolean);
+      const whoByUid = {};
+      for (let i = 0; i < uids.length; i += 30) {
+        const found = await db
+          .collection(PLAYERS)
+          .where('uid', 'in', uids.slice(i, i + 30))
+          .get();
+        found.forEach((d) => {
+          whoByUid[d.get('uid')] = d.get('name');
+        });
+      }
+      const leagueNames = {};
+      const leagueIds = [...new Set(docs.map((d) => d.get('leagueId')).filter(Boolean))];
+      if (leagueIds.length) {
+        const found = await db.getAll(...leagueIds.map((id) => db.collection(LEAGUES).doc(id)));
+        found.forEach((d) => {
+          leagueNames[d.id] = d.exists ? d.get('name') : d.id;
+        });
+      }
+      const iso = (t) => (t && typeof t.toDate === 'function' ? t.toDate().toISOString() : null);
+      return {
+        entries: docs.map((d) => {
+          const actor = d.get('actor');
+          const account = String(actor).replace(/^mcp:/, '');
+          return {
+            id: d.id,
+            at: iso(d.get('at')),
+            actor,
+            who: whoByUid[account] || null,
+            viaConnector: String(actor).startsWith('mcp:'),
+            action: d.get('action'),
+            league: d.get('leagueId')
+              ? { id: d.get('leagueId'), name: leagueNames[d.get('leagueId')] }
+              : null,
+            target: d.get('target') || null,
+            before: d.get('before') === undefined ? null : d.get('before'),
+            after: d.get('after') === undefined ? null : d.get('after'),
+          };
+        }),
+        next: snap.docs.length > limit && docs.length ? docs[docs.length - 1].id : null,
       };
     },
   };
@@ -1143,6 +1272,7 @@ function palaestraApp({ db, services }) {
       getPlayer,
       listMatches,
       getMatch,
+      listAudit,
       previewRace,
       createPlayer,
       updatePlayer,
