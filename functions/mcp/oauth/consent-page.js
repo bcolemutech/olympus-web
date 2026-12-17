@@ -2,9 +2,10 @@
 
 const { escapeHtml } = require('./respond');
 
-// The consent screen served by GET /authorize. It reuses Firebase Auth exactly
-// as the Grand Hall does (compat SDK from the Hosting-reserved /__/firebase/
-// path), so there is no parallel login system (design §4, §6). After the user
+// The consent screen served by GET /authorize. It signs in with the Grand
+// Hall's own module (/js/sign-in.js, S-401: the modular SDK vendored under
+// /vendor/firebase/, same origin through Hosting), so there is no parallel
+// login system (design §4, §6). After the user
 // signs in and approves, the page POSTs their Firebase ID token plus the
 // original OAuth parameters back to /authorize; the server verifies the token,
 // confirms app entitlement, and issues the authorization code.
@@ -51,9 +52,8 @@ function renderConsentPage({ appId, appName, clientName, redirectHost, oauthPara
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1" />
 <title>Connect ${safeAppName} — Olympus</title>
-<script defer src="/__/firebase/12.9.0/firebase-app-compat.js"></script>
-<script defer src="/__/firebase/12.9.0/firebase-auth-compat.js"></script>
 <script defer src="/__/firebase/init.js?useEmulator=true"></script>
+<script type="module" src="/js/sign-in.js"></script>
 <style>
   *,*::before,*::after{box-sizing:border-box;margin:0;padding:0}
   body{background:#0a0e1a;color:#e0e0e0;font-family:'Segoe UI',Roboto,Helvetica,Arial,sans-serif;
@@ -83,6 +83,10 @@ function renderConsentPage({ appId, appName, clientName, redirectHost, oauthPara
   .btn-primary:disabled{opacity:.6;cursor:not-allowed}
   .btn-google{width:100%;padding:.7rem;margin-top:.75rem;font-size:.9rem;color:#e0e0e0;
     background:transparent;border:1px solid rgba(255,255,255,.15)}
+  .btn-link{display:block;margin:.9rem auto 0;padding:0;font-size:.82rem;color:#90a4ae;
+    background:none;text-decoration:underline}
+  .notice{margin-top:1rem;padding:.7rem .9rem;font-size:.85rem;color:#a7f3d0;
+    background:rgba(16,185,129,.1);border:1px solid rgba(16,185,129,.2);border-radius:8px;font-style:italic}
   .row{display:flex;gap:.75rem;margin-top:.5rem}
   .row button{flex:1;padding:.8rem;font-size:.9rem;font-weight:600;text-transform:uppercase;letter-spacing:.05em}
   .btn-deny{background:transparent;border:1px solid rgba(255,255,255,.15);color:#90a4ae}
@@ -119,6 +123,7 @@ function renderConsentPage({ appId, appName, clientName, redirectHost, oauthPara
       <button class="btn-primary" id="signin-btn" type="submit">Sign in</button>
     </form>
     <button class="btn-google" id="google-btn" type="button">Continue with Google</button>
+    <button class="btn-link" id="forgot-btn" type="button">Forgot your password?</button>
   </div>
 
   <!-- Approval (shown when logged in) -->
@@ -131,6 +136,7 @@ function renderConsentPage({ appId, appName, clientName, redirectHost, oauthPara
   </div>
 
   <div class="error hidden" id="error" role="alert"></div>
+  <div class="notice hidden" id="notice" role="status"></div>
 </div>
 
 <script type="application/json" id="oauth-params">${paramsJson}</script>
@@ -143,13 +149,18 @@ function renderConsentPage({ appId, appName, clientName, redirectHost, oauthPara
     var approve = document.getElementById('approve');
     var whoEmail = document.getElementById('who-email');
     var errorBox = document.getElementById('error');
+    var noticeBox = document.getElementById('notice');
+    var signinBtn = document.getElementById('signin-btn');
 
     function showError(msg) {
+      noticeBox.classList.add('hidden');
       errorBox.textContent = msg;
       errorBox.classList.remove('hidden');
     }
 
-    firebase.auth().onAuthStateChanged(function (user) {
+    // Signed in: the shared sign-in reads who is here, and shows the approval.
+    var sign = window.OlympusSignIn;
+    sign.onAuthStateChanged(function (user) {
       if (user) {
         signin.classList.add('hidden');
         approve.classList.remove('hidden');
@@ -160,24 +171,29 @@ function renderConsentPage({ appId, appName, clientName, redirectHost, oauthPara
       }
     });
 
-    document.getElementById('login-form').addEventListener('submit', function (e) {
-      e.preventDefault();
-      errorBox.classList.add('hidden');
-      var email = document.getElementById('email').value.trim();
-      var password = document.getElementById('password').value;
-      document.getElementById('signin-btn').disabled = true;
-      firebase.auth().signInWithEmailAndPassword(email, password).catch(function (err) {
-        showError(err.message || 'Sign-in failed.');
-        document.getElementById('signin-btn').disabled = false;
-      });
-    });
-
-    document.getElementById('google-btn').addEventListener('click', function () {
-      errorBox.classList.add('hidden');
-      var provider = new firebase.auth.GoogleAuthProvider();
-      firebase.auth().signInWithPopup(provider).catch(function (err) {
-        showError(err.message || 'Google sign-in failed.');
-      });
+    sign.attach({
+      form: document.getElementById('login-form'),
+      emailInput: document.getElementById('email'),
+      passwordInput: document.getElementById('password'),
+      googleButton: document.getElementById('google-btn'),
+      forgotButton: document.getElementById('forgot-btn'),
+      ui: {
+        error: showError,
+        notice: function (text) {
+          errorBox.classList.add('hidden');
+          noticeBox.textContent = text;
+          noticeBox.classList.remove('hidden');
+        },
+        clear: function () {
+          errorBox.classList.add('hidden');
+          noticeBox.classList.add('hidden');
+        },
+        busy: function (on) {
+          signinBtn.disabled = on;
+        },
+      },
+      // The page's own state observer above shows the approval: no reload.
+      onSignedIn: function () { signinBtn.disabled = false; },
     });
 
     document.getElementById('deny-btn').addEventListener('click', function () {
@@ -191,15 +207,10 @@ function renderConsentPage({ appId, appName, clientName, redirectHost, oauthPara
       errorBox.classList.add('hidden');
       var btn = document.getElementById('approve-btn');
       btn.disabled = true;
-      var user = firebase.auth().currentUser;
-      if (!user) {
-        showError('Your session expired. Please sign in again.');
-        btn.disabled = false;
-        return;
-      }
       // Force a refresh: a cached ID token predates any app claim granted since
       // sign-in, and the server's entitlement check would wrongly refuse it.
-      user.getIdToken(true).then(function (idToken) {
+      sign.getIdToken(true).then(function (idToken) {
+        if (!idToken) throw new Error('Your session expired. Please sign in again.');
         var body = Object.assign({ idToken: idToken }, OAUTH);
         return fetch(window.location.pathname, {
           method: 'POST',

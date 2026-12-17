@@ -1,0 +1,18 @@
+{
+  "package": "firebase",
+  "version": "12.9.0",
+  "source": "https://www.gstatic.com/firebasejs/12.9.0/",
+  "note": "Each file is the upstream file byte for byte, except where 'replace' is given: that exact text is swapped for the 'with' text (the CDN address of firebase-app.js becomes a relative one). 'upstreamSha256' is the hash of the upstream file; 'sha256' is the hash of the file here. tests/vendor.test.js checks both.",
+  "files": {
+    "firebase-app.js": {
+      "upstreamSha256": "9d1506ac46c736e133afa49ceba8dff794c13898388cd91bbd1b8d2463f18315",
+      "sha256": "9d1506ac46c736e133afa49ceba8dff794c13898388cd91bbd1b8d2463f18315"
+    },
+    "firebase-auth.js": {
+      "upstreamSha256": "a44e3c26c183eab2ab6795af3c0f2ec6dad9adfe0057340e14df5324a4417356",
+      "sha256": "31f3354e4f449a1d9a74d0c9d67ab8f78f7caac73edac22edfad52f38556028a",
+      "replace": "https://www.gstatic.com/firebasejs/12.9.0/firebase-app.js",
+      "with": "./firebase-app.js"
+    }
+  }
+}

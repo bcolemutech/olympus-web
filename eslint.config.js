@@ -1,4 +1,6 @@
 export default [
+  // Vendored third-party files, byte-checked by tests/vendor.test.js, not linted.
+  { ignores: ["public/vendor/**"] },
   {
     files: ["functions/**/*.js"],
     languageOptions: {
@@ -44,6 +46,7 @@ export default [
         OlympusAnalytics: "readonly",
         setTimeout: "readonly",
         URLSearchParams: "readonly",
+        Event: "readonly",
         FileReader: "readonly"
       }
     },
