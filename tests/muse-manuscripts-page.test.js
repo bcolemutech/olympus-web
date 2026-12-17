@@ -340,6 +340,36 @@ describe('editing (MN2, MN3, MS1)', () => {
     await expect(page.locator('.muse-ch-break').count()).resolves.toBe(1);
   });
 
+  // The editor loads after Edit; typing begun in the title before it is ready
+  // stays in the title, and the editor doesn't take the focus from it.
+  each('typing in the title while the editor loads stays in the title', async (page) => {
+    let release;
+    const held = new Promise((resolve) => {
+      release = resolve;
+    });
+    await page.route('**/apps/muse/js/editor.js', async (route) => {
+      await held;
+      await route.continue();
+    });
+    await go(page, '#/p/p_book/ms/ms_road/ch_town', '#muse-chapter:not(.hidden)');
+    await chapterShown(page, 'The Town');
+    await edit(page);
+    await page.waitForSelector('#muse-ch-form:not(.hidden)');
+    await page.locator('#muse-ch-title-input').click();
+    await page.keyboard.press('Control+A');
+    await page.keyboard.type('The Loud');
+    release();
+    await page.waitForSelector('#muse-ch-editor .cm-content');
+    await page.keyboard.type(' Town');
+    await expect(page.inputValue('#muse-ch-title-input')).resolves.toBe('The Loud Town');
+    await expect(
+      page.evaluate(() => document.activeElement && document.activeElement.id)
+    ).resolves.toBe('muse-ch-title-input');
+    await expect(
+      page.evaluate(() => Muse.chapterPage.writer() && Muse.chapterPage.writer().text())
+    ).resolves.toBe('The town was loud.');
+  });
+
   each('chapters move and retire; an act, a chapter and a manuscript are made', async (page) => {
     await go(page, '#/p/p_book/ms/ms_road', '#muse-manuscript:not(.hidden)');
     await page.waitForSelector('.muse-ms-chapter');
