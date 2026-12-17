@@ -149,6 +149,9 @@
           <button type="button" role="tab" class="pal-tab" data-tab="tournaments">
             Tournaments
           </button>
+          <button type="button" role="tab" class="pal-tab hidden" data-tab="maintenance">
+            Maintenance
+          </button>
           <button type="button" role="tab" class="pal-tab hidden" data-tab="settings">
             Settings
           </button>
@@ -212,6 +215,11 @@
           </div>
         </div>
 
+        <div role="tabpanel" id="pal-tab-maintenance" class="hidden">
+          <!-- The overdue sweep (P-402) -->
+          <div id="pal-maintenance"></div>
+        </div>
+
         <div role="tabpanel" id="pal-tab-settings" class="hidden">
           <!-- Move the cycle on by hand (P-401) -->
           <section class="pal-card hidden" id="pal-cycle-admin" aria-label="Cycle"></section>
@@ -238,6 +246,7 @@
     <script src="/apps/palaestra/js/matches.js"></script>
     <script src="/apps/palaestra/js/standings.js"></script>
     <script src="/apps/palaestra/js/profile.js"></script>
+    <script src="/apps/palaestra/js/maintenance.js"></script>
     <script src="/apps/palaestra/js/league.js"></script>
     <script src="/apps/palaestra/js/app.js"></script>
 

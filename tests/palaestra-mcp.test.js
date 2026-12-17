@@ -48,6 +48,7 @@ const { base64UrlSha256 } = require('../functions/mcp/oauth/pkce');
 const { createPlayerService } = require('../functions/palaestra/players');
 const { createLeagueService } = require('../functions/palaestra/leagues');
 const { createMatchService } = require('../functions/palaestra/matches');
+const { createForfeitService } = require('../functions/palaestra/forfeits');
 const { createRacePreviewService } = require('../functions/palaestra/preview');
 const { createRecomputeService } = require('../functions/palaestra/recompute');
 
@@ -90,6 +91,7 @@ const built = {
   players: createPlayerService({ db, auth, sendSetupEmail: async () => {} }),
   leagues: createLeagueService({ db, auth }),
   matches: createMatchService({ db }),
+  forfeits: createForfeitService({ db }),
   preview: createRacePreviewService({ db }),
   ratings: createRecomputeService({ db }),
 };
@@ -343,7 +345,7 @@ describe('app admins only', () => {
     ).rejects.toThrow(/requires getClaims/);
   });
 
-  test('it offers the tools of §12 that P-200 and P-401 ship', async () => {
+  test('it offers the tools of §12 that P-200, P-401 and P-402 ship', async () => {
     const { tools } = await boss.listTools();
     expect(tools.map((t) => t.name).sort()).toEqual(
       [
@@ -365,6 +367,9 @@ describe('app admins only', () => {
         'add_players_to_league',
         'remove_player_from_league',
         'advance_cycle',
+        'record_forfeit',
+        'overdue_report',
+        'apply_sweep',
         'record_match',
         'edit_match',
         'edit_games',
@@ -453,9 +458,7 @@ describe('a league of eight', () => {
       );
     let league = await call(boss, 'get_league', { league: leagueId });
     expect(league.cycle).toMatchObject({ cycle: 1, settled: 0, total: 28, needed: 21 });
-    expect(league.cycle.says).toBe(
-      'Cycle 1: 0 of 28 pairings played (0%), moves on at 75% (21).'
-    );
+    expect(league.cycle.says).toBe('Cycle 1: 0 of 28 pairings played (0%), moves on at 75% (21).');
 
     await play('Bob Marsh', 'Cy Young');
     let preview = await call(boss, 'preview_race', {
@@ -494,6 +497,80 @@ describe('a league of eight', () => {
       ['mcp:boss', 'hand'],
       ['mcp:boss', 'hand'],
     ]);
+  });
+
+  test('forfeits, the overdue report and the sweep (P-402)', async () => {
+    const { leagueId } = await leagueOfEight();
+    const forfeited = await call(boss, 'record_forfeit', {
+      league: leagueId,
+      playerA: 'Ann Lee',
+      playerB: 'Bob Marsh',
+      forfeitedBy: ['Ann Lee'],
+    });
+    expect(forfeited.message).toBe(
+      'Ann Lee forfeited: Bob Marsh is given the match, with no games counted.'
+    );
+    const listed = await call(boss, 'list_matches', { league: leagueId, status: 'forfeit' });
+    expect(listed.count).toBe(1);
+    expect(listed.matches[0]).toMatchObject({
+      status: 'forfeit',
+      score: null,
+      winner: { name: 'Bob Marsh' },
+      forfeit: {
+        kind: 'explicit',
+        cycle: 1,
+        by: [{ name: 'Ann Lee' }],
+        says: 'Ann Lee forfeited: Bob Marsh is given the match, with no games counted.',
+      },
+    });
+    const one = await call(boss, 'get_match', { match: listed.matches[0].id });
+    expect(one.forfeit.by).toEqual([{ id: expect.any(String), name: 'Ann Lee' }]);
+    const table = await call(boss, 'get_standings', { league: leagueId });
+    expect(table.standings.find((r) => r.name === 'Bob Marsh')).toMatchObject({
+      points: 2,
+      rank: 1,
+    });
+
+    // Three cycles on: every pairing owes the past cycles, Ann and Bob's one less (they played).
+    for (let i = 0; i < 3; i++) await call(boss, 'advance_cycle', { league: leagueId });
+    const overdue = await call(boss, 'overdue_report', { league: leagueId });
+    expect(overdue.currentCycle).toBe(4);
+    expect(overdue.rows).toHaveLength(28);
+    const pair = (x, y) =>
+      overdue.rows.find((r) => [r.aName, r.bName].sort().join('|') === [x, y].sort().join('|'));
+    const annBob = pair('Ann Lee', 'Bob Marsh');
+    const cyDee = pair('Cy Young', 'Dee Wu');
+    expect(annBob).toMatchObject({ owed: 2, played: 1 });
+    expect(cyDee).toMatchObject({ owed: 3, suggest: 'waive' });
+    // Everyone is overdue on every pairing (7 each): equally behind, so waive.
+    expect(annBob.suggest).toBe('waive');
+
+    const swept = await call(boss, 'apply_sweep', {
+      league: 'Tuesday 8-ball',
+      rows: [
+        { pairingId: cyDee.pairingId, choice: 'waive', owed: cyDee.owed },
+        { pairingId: annBob.pairingId, choice: 'forfeitA', owed: 1 }, // moved
+        { pairingId: pair('Eli Fox', 'Fay Ng').pairingId, choice: 'leave', owed: 3 },
+      ],
+    });
+    expect(swept).toMatchObject({ applied: 1, refused: 1, left: 1, waivers: 3, forfeits: 0 });
+    expect(swept.rows.find((r) => r.pairingId === annBob.pairingId).reason).toBe(
+      'It owes 2 past cycles now, not 1: it has moved since the report.'
+    );
+    const pairing = await get(`palaestra_leagues/${leagueId}/pairings`, cyDee.pairingId);
+    expect(pairing).toMatchObject({ played: 3, waived: 3 });
+    const log = (await audits()).filter((e) => e.action === 'league.sweep');
+    expect(log.map((e) => e.actor)).toEqual(['mcp:boss']);
+
+    // A sweep that forfeits writes matches the list shows as the sweep's.
+    await call(boss, 'apply_sweep', {
+      league: leagueId,
+      rows: [{ pairingId: annBob.pairingId, choice: 'both', owed: 2 }],
+    });
+    const sweptMatches = await call(boss, 'list_matches', { league: leagueId, status: 'forfeit' });
+    expect(sweptMatches.count).toBe(3);
+    expect(sweptMatches.matches.filter((m) => m.forfeit.kind === 'sweep')).toHaveLength(2);
+    expect(sweptMatches.matches[0].forfeit.says).toMatch(/both forfeited: a loss for each/);
   });
 
   test('a score that doesn’t fit the race is refused as the callable refuses it, and nothing is written', async () => {

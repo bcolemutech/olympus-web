@@ -776,6 +776,34 @@ exports.palaestraEditMatch = onCall(async (request) =>
   palaestraMatches().edit(palaestraAccess.callerOf(request), request.data || {})
 );
 
+// Forfeit a pairing or its live match (P-402, CY4): a player for themselves, an
+// admin for either or both. Forfeits count for the standings, never the ratings.
+let _palaestraForfeits;
+function palaestraForfeits() {
+  if (!_palaestraForfeits) {
+    _palaestraForfeits = require('./palaestra/forfeits').createForfeitService({
+      db: getFirestore(),
+    });
+  }
+  return _palaestraForfeits;
+}
+
+exports.palaestraForfeit = onCall(async (request) =>
+  palaestraForfeits().forfeit(palaestraAccess.callerOf(request), request.data || {})
+);
+
+// The pairings owing the league's overdue-after past cycles, each with LG10's
+// suggested choice (league admins and app admins).
+exports.palaestraOverdueReport = onCall(async (request) =>
+  palaestraForfeits().report(palaestraAccess.callerOf(request), request.data || {})
+);
+
+// Apply the maintenance sweep's rows: every past cycle owed settled by a forfeit
+// per cycle or a waiver (CY2); a moved row is refused and the rest applied.
+exports.palaestraApplySweep = onCall({ timeoutSeconds: 240 }, async (request) =>
+  palaestraForfeits().sweep(palaestraAccess.callerOf(request), request.data || {})
+);
+
 // Void a live or final match (admins); its pairing gives the count back.
 exports.palaestraVoidMatch = onCall(async (request) =>
   palaestraMatches().void(palaestraAccess.callerOf(request), request.data || {})

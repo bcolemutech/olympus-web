@@ -7,7 +7,7 @@
   // %). A sticky header; rank, the player with their tier badge, match wins,
   // points, W–L, game W–L and rating. On a phone, game W–L and rating fold
   // into a row that a button under each player opens. Tiers and provisional
-  // ratings are said in words, never by colour alone. Behind (P-401) is each
+  // ratings are said in words, never by colour alone. Forfeits (P-402) are shown in the detail: matches won by a forfeit and matches forfeited. Behind (P-401) is each
   // player's pairings owing a past cycle, written by the server with the
   // table; on a phone it folds with games and rating, and a player behind
   // says so under their name too, in words.
@@ -125,6 +125,10 @@
           row.behind
             ? row.behind + (row.behind === 1 ? ' overdue pairing' : ' overdue pairings')
             : 'Nothing overdue',
+        ],
+        [
+          'Forfeits',
+          (row.forfeitsFor || 0) + ' won by forfeit, ' + (row.forfeitsAgainst || 0) + ' forfeited',
         ],
       ].forEach(function (pair) {
         list.appendChild(el('dt', '', pair[0]));

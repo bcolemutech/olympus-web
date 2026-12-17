@@ -105,6 +105,37 @@ const LEAGUES = {
   },
 };
 
+// The league in cycle 4, as the overdue report lists it (P-402): Ann is more
+// behind than Bob, so she forfeits; Bob and Cy are level, so it is waived.
+const OVERDUE = [
+  {
+    pairingId: 'p1_p2',
+    a: 'p1',
+    b: 'p2',
+    aName: 'Ann Lee',
+    bName: 'Bob Marsh',
+    played: 0,
+    owed: 3,
+    aBehind: 3,
+    bBehind: 1,
+    suggest: 'forfeitA',
+    liveMatchId: null,
+  },
+  {
+    pairingId: 'p2_p3',
+    a: 'p2',
+    b: 'p3',
+    aName: 'Bob Marsh',
+    bName: 'Cy Young',
+    played: 1,
+    owed: 2,
+    aBehind: 2,
+    bBehind: 2,
+    suggest: 'waive',
+    liveMatchId: null,
+  },
+];
+
 // Firebase, stubbed: a signed-in user with a token's claims; collections that
 // answer doc().get(), where(array-contains), orderBy and limit; and the three
 // league callables, which change the in-memory data as the server would and
@@ -125,7 +156,11 @@ function stub({ uid, claims, players, leagues, callError }) {
     ids.forEach((a, i) =>
       ids.slice(i + 1).forEach((b) => {
         const [x, y] = a < b ? [a, b] : [b, a];
-        rows[`${x}_${y}`] = { a: x, b: y, played: leagueId === 'tue' && x === 'p1' && y === 'p2' ? 1 : 0 };
+        rows[`${x}_${y}`] = {
+          a: x,
+          b: y,
+          played: leagueId === 'tue' && x === 'p1' && y === 'p2' ? 1 : 0,
+        };
       })
     );
     data[`palaestra_leagues/${leagueId}/pairings`] = rows;
@@ -211,6 +246,47 @@ function stub({ uid, claims, players, leagues, callError }) {
       });
       return { message: `${league.name}: changed.`, data: {} };
     },
+    // The overdue sweep (P-402): the report lists `window.__overdue`; applying
+    // takes the rows it can off it and says what it did, as the server does.
+    palaestraOverdueReport() {
+      const rows = window.__overdue.map((r) => ({ ...r }));
+      return {
+        message: `${rows.length} pairings owe 2 or more past cycles in Tuesday 8-ball.`,
+        data: {
+          leagueId: 'tue',
+          name: 'Tuesday 8-ball',
+          currentCycle: 4,
+          status: 'active',
+          threshold: 2,
+          rows,
+        },
+      };
+    },
+    palaestraApplySweep(payload) {
+      let forfeits = 0;
+      let waivers = 0;
+      const rows = payload.rows.map((r) => {
+        if (r.choice === 'leave') return { ...r, status: 'left' };
+        const row = window.__overdue.find((o) => o.pairingId === r.pairingId);
+        if (!row || row.owed !== r.owed) {
+          return { ...r, status: 'refused', reason: 'It has moved since the report.' };
+        }
+        window.__overdue = window.__overdue.filter((o) => o.pairingId !== r.pairingId);
+        if (r.choice === 'waive') waivers += r.owed;
+        else forfeits += r.owed;
+        return {
+          ...r,
+          status: 'applied',
+          forfeits: r.choice === 'waive' ? 0 : r.owed,
+          waivers: r.choice === 'waive' ? r.owed : 0,
+        };
+      });
+      const applied = rows.filter((r) => r.status === 'applied').length;
+      return {
+        message: `Swept ${applied} pairings in Tuesday 8-ball: ${forfeits} forfeits and ${waivers} waivers.`,
+        data: { leagueId: 'tue', applied, forfeits, waivers, rows },
+      };
+    },
     palaestraAdvanceCycle(payload) {
       const league = data.palaestra_leagues[payload.leagueId];
       league.currentCycle = (league.currentCycle || 1) + 1;
@@ -248,6 +324,7 @@ async function openPage({
   failReads,
   hash,
   callError,
+  overdue = OVERDUE,
 }) {
   const context = await browser.newContext(screen);
   const page = await context.newPage();
@@ -263,8 +340,9 @@ async function openPage({
     (options) => {
       window.__failReads = options.failReads;
       window.__defaults = options.defaults;
+      window.__overdue = options.overdue;
     },
-    { failReads, defaults: DEFAULTS }
+    { failReads, defaults: DEFAULTS, overdue }
   );
   await page.addInitScript(stub, {
     uid,
@@ -394,6 +472,7 @@ describe('a league’s page', () => {
         'Matches',
         'Players',
         'Tournaments',
+        'Maintenance',
         'Settings',
       ]);
       await expect(page.locator('#pal-league-tabs [aria-selected=true]').innerText()).resolves.toBe(
@@ -689,6 +768,126 @@ describe('cycles (P-401)', () => {
     async (page) => {
       await page.locator('#pal-league-cycle:not(.hidden)').waitFor();
       await expect(page.locator('#pal-cycle-admin').isHidden()).resolves.toBe(true);
+    }
+  );
+});
+
+describe('the Maintenance tab (P-402)', () => {
+  run(
+    'lists the overdue pairings with the rule’s choice preselected; one changed, applied after asking',
+    { hash: '#league/tue/maintenance' },
+    async (page) => {
+      await page.locator('.pal-sweep-row').first().waitFor();
+      expect((await calls(page))[0]).toEqual({
+        name: 'palaestraOverdueReport',
+        payload: { leagueId: 'tue' },
+      });
+      const titles = await page.locator('.pal-sweep-title').allInnerTexts();
+      expect(titles).toEqual([
+        'Ann Lee v Bob Marsh · owes 3 past cycles',
+        'Bob Marsh v Cy Young · owes 2 past cycles',
+      ]);
+      // The player more behind forfeits; equally behind, waive (LG10).
+      await expect(page.locator('#pal-sweep-p1_p2').inputValue()).resolves.toBe('forfeitA');
+      await expect(page.locator('#pal-sweep-p2_p3').inputValue()).resolves.toBe('waive');
+      // The choices, in words, and what the choice settles.
+      await expect(page.locator('#pal-sweep-p1_p2 option').allInnerTexts()).resolves.toEqual([
+        'Ann Lee forfeits',
+        'Bob Marsh forfeits',
+        'Both forfeit',
+        'Waive',
+        'Leave',
+      ]);
+      await expect(page.locator('.pal-sweep-says').first().innerText()).resolves.toBe(
+        '3 forfeits (one for each of 3 past cycles): Bob Marsh wins them.'
+      );
+      await expect(page.locator('.pal-sweep-says').nth(1).innerText()).resolves.toBe(
+        '2 past cycles settled with no match and no points.'
+      );
+
+      // Change one row: Bob forfeits that pairing instead.
+      await page.locator('#pal-sweep-p1_p2').selectOption('forfeitB');
+      await expect(page.locator('.pal-sweep-says').first().innerText()).resolves.toBe(
+        '3 forfeits (one for each of 3 past cycles): Ann Lee wins them.'
+      );
+
+      // Apply asks first, counting what it does; Not now sends nothing.
+      await page.locator('#pal-sweep-apply').click();
+      await expect(page.locator('.pal-confirm').innerText()).resolves.toMatch(
+        /Apply the sweep to 2 pairings: 3 forfeits and 2 waivers\?/
+      );
+      await page.locator('.pal-confirm button', { hasText: 'Not now' }).click();
+      expect(await calls(page)).toHaveLength(1);
+      await page.locator('#pal-sweep-apply').click();
+      await page.locator('#pal-sweep-confirm').click();
+      await page.locator('#pal-sweep-outcome').waitFor();
+      expect((await calls(page))[1]).toEqual({
+        name: 'palaestraApplySweep',
+        payload: {
+          leagueId: 'tue',
+          rows: [
+            { pairingId: 'p1_p2', choice: 'forfeitB', owed: 3 },
+            { pairingId: 'p2_p3', choice: 'waive', owed: 2 },
+          ],
+        },
+      });
+      const done = await page.locator('#pal-sweep-outcome').innerText();
+      expect(done).toContain('Swept 2 pairings in Tuesday 8-ball: 3 forfeits and 2 waivers.');
+      expect(done).toContain('Ann Lee v Bob Marsh: 3 forfeits.');
+      expect(done).toContain('Bob Marsh v Cy Young: 2 waivers.');
+      // The report is read again: nothing is overdue now.
+      await page.locator('#pal-sweep-empty').waitFor();
+      await expect(page.locator('#pal-sweep-empty').innerText()).resolves.toContain(
+        'Nothing is overdue.'
+      );
+    }
+  );
+
+  run(
+    'Leave on every row leaves Apply off; a row that moved is refused and said so',
+    { hash: '#league/tue/maintenance' },
+    async (page) => {
+      await page.locator('.pal-sweep-row').first().waitFor();
+      await page.locator('#pal-sweep-p1_p2').selectOption('leave');
+      await page.locator('#pal-sweep-p2_p3').selectOption('leave');
+      await expect(page.locator('#pal-sweep-apply').isDisabled()).resolves.toBe(true);
+      await page.locator('#pal-sweep-p1_p2').selectOption('both');
+      await expect(page.locator('#pal-sweep-apply').isDisabled()).resolves.toBe(false);
+      // Someone else played the pairing since the report.
+      await page.evaluate(() => {
+        window.__overdue.find((o) => o.pairingId === 'p1_p2').owed = 2;
+      });
+      await page.locator('#pal-sweep-apply').click();
+      await page.locator('#pal-sweep-confirm').click();
+      await page.locator('#pal-sweep-outcome').waitFor();
+      const text = await page.locator('#pal-sweep-outcome').innerText();
+      expect(text).toContain('Ann Lee v Bob Marsh: not applied. It has moved since the report.');
+      expect(text).toContain('Bob Marsh v Cy Young: left as it was.');
+      // The row stays on the list.
+      expect(await page.locator('.pal-sweep-row').count()).toBe(2);
+    }
+  );
+
+  run(
+    'is for the league’s admins: a player has no tab and the address shows Standings',
+    { uid: 'u-cy', claims: PLAYER, hash: '#league/tue/maintenance' },
+    async (page) => {
+      await page.locator('#pal-league-tabs:not(.hidden)').waitFor();
+      await expect(tabs(page)).resolves.toEqual(['Standings', 'Matches', 'Players', 'Tournaments']);
+      await expect(page.locator('#pal-tab-maintenance').isHidden()).resolves.toBe(true);
+      expect((await calls(page)).filter((c) => c.name === 'palaestraOverdueReport')).toEqual([]);
+    }
+  );
+
+  run(
+    'an archived league says to make it active again, and asks for no report',
+    { hash: '#league/thu/maintenance' },
+    async (page) => {
+      await page.locator('#pal-sweep-archived').waitFor();
+      await expect(page.locator('#pal-sweep-archived').innerText()).resolves.toBe(
+        'This league is archived. Make it active again in Settings to sweep it.'
+      );
+      expect(await calls(page)).toEqual([]);
     }
   );
 });

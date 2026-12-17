@@ -1147,3 +1147,54 @@
   border-color: var(--pal-line);
   color: var(--pal-muted);
 }
+
+/* Forfeits and the maintenance sweep (P-402) */
+.pal-forfeit {
+  margin-top: 1rem;
+}
+
+.pal-forfeit .pal-confirm {
+  margin-top: 0.5rem;
+}
+
+.pal-forfeit-says {
+  font-weight: 600;
+}
+
+.pal-racks-card {
+  margin-top: 0.75rem;
+}
+
+.pal-racks-kept {
+  margin: 0.25rem 0 0 1.25rem;
+  padding: 0;
+  opacity: 0.75;
+}
+
+.pal-sweep-rows,
+.pal-sweep-results {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.pal-sweep-row {
+  margin-bottom: 0.75rem;
+}
+
+.pal-sweep-title {
+  margin: 0 0 0.25rem;
+  font-size: 1rem;
+}
+
+.pal-sweep-bar {
+  margin-top: 0.75rem;
+}
+
+.pal-sweep-result {
+  padding: 0.25rem 0;
+}
+
+.pal-sweep-refused {
+  font-weight: 600;
+}
