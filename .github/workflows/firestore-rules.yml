@@ -29,7 +29,7 @@ jobs:
         uses: actions/setup-java@v4
         with:
           distribution: temurin
-          java-version: 21
+          java-version: 25
 
       - name: Setup Node.js
         uses: actions/setup-node@v4
@@ -40,10 +40,13 @@ jobs:
             functions/package-lock.json
             tests/package-lock.json
 
+      # Pinned: firebase-tools 16.0.0's Firestore emulator stores nested
+      # arrays, which production Firestore refuses (loom-map-geometry-load).
+      # Move to a new major on purpose, with the suite green on it.
       - name: Install Firebase CLI
         id: firebase-cli
         run: |
-          npm install -g firebase-tools
+          npm install -g firebase-tools@15.40.0
           echo "version=$(firebase --version)" >> "$GITHUB_OUTPUT"
 
       # Keyed on the CLI version, since each CLI release pins its own emulator
