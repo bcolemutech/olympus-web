@@ -38,7 +38,7 @@ npm run format
 
 ### Applications
 
-- **The Grand Hall** — `public/index.html`: Central launcher and auth portal
+- **The Grand Hall** — `public/index.html`: Central launcher and auth portal; its gate and the MCP consent page share one sign-in, `public/js/sign-in.js`, on the modular Firebase SDK vendored in `public/vendor/firebase/` (S-401; the apps keep the compat SDK; owner steps in [`docs/reference/security-owner-steps.md`](docs/reference/security-owner-steps.md))
 - **The Symposium** — `public/apps/symposium/`: Cocktail inventory management
 - **The Pantheon** — `public/apps/admin/`: Admin panel for user management
 - **JSX Runner** — `public/apps/jsx-runner/`: Dynamic React applet executor
