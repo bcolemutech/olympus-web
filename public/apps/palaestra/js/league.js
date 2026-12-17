@@ -9,6 +9,12 @@
   // their tier, each opening their profile (profile.js, P-206), and lets an
   // admin add and remove them. The page only reads; every change
   // is a callable's (§9), and the page says what came back, in words.
+  //
+  // Under the title, where the league is in its cycle (P-401 / #1028; §7.1):
+  // the cycle, how many of its pairings are played and when it moves on, or
+  // "All cycles played" at its limit (CY6), worked out by cycles.js from the
+  // pairings, which are read again each time a tab opens. Settings has
+  // **Advance cycle** for its admins, which asks first.
 
   var Palaestra = window.Palaestra;
   var state = Palaestra.state;
@@ -24,7 +30,7 @@
   var PICKER_LIMIT = 500;
   var TABS = ['standings', 'matches', 'players', 'tournaments', 'settings'];
 
-  var current = null; // { id, data, members, admin } while a league is shown
+  var current = null; // { id, data, members, pairings, admin } while a league is shown
   var tab = 'standings';
   var sub = ''; // Matches: '' the list, 'new' the setup, or a match ID; Players: a profile
   var extra = ''; // the opponent chosen in the setup (from Play next)
@@ -40,13 +46,15 @@
 
   // ── Loading ─────────────────────────────────────
   function load(id) {
-    var leagueRead = state.db.collection(Palaestra.COLLECTIONS.leagues).doc(id).get();
+    var leagueRef = state.db.collection(Palaestra.COLLECTIONS.leagues).doc(id);
+    var leagueRead = leagueRef.get();
     var membersRead = state.db
       .collection(Palaestra.COLLECTIONS.players)
       .where('leagueIds', 'array-contains', id)
       .limit(MEMBERS_LIMIT)
       .get();
-    return Promise.all([leagueRead, membersRead]).then(function (results) {
+    var pairingsRead = leagueRef.collection('pairings').get();
+    return Promise.all([leagueRead, membersRead, pairingsRead]).then(function (results) {
       var doc = results[0];
       if (!doc.exists) throw new Error('There is no such league.');
       var data = doc.data();
@@ -63,6 +71,7 @@
         id: id,
         data: data,
         members: members,
+        pairings: pairingsOf(results[2]),
         admin:
           state.roles.appAdmin ||
           (Array.isArray(data.admins) && data.admins.indexOf(state.uid) !== -1),
@@ -70,7 +79,155 @@
     });
   }
 
+  function pairingsOf(snapshot) {
+    var list = [];
+    snapshot.forEach(function (doc) {
+      var p = doc.data();
+      p.id = doc.id;
+      list.push(p);
+    });
+    return list;
+  }
+
+  // The league and its pairings read again, for the cycle line and the match
+  // setup: a result on the Matches tab moves them on.
+  function refresh() {
+    if (!current) return Promise.resolve();
+    var shown = current;
+    var leagueRef = state.db.collection(Palaestra.COLLECTIONS.leagues).doc(shown.id);
+    return Promise.all([leagueRef.get(), leagueRef.collection('pairings').get()]).then(
+      function (results) {
+        if (current !== shown) return;
+        if (results[0].exists) shown.data = results[0].data();
+        shown.pairings = pairingsOf(results[1]);
+        drawCycle();
+        drawCycleAdmin();
+      }
+    );
+  }
+
   // ── Drawing ─────────────────────────────────────
+  // Where the league is in its cycle, in words, with a bar for the share.
+  function drawCycle() {
+    var node = $('pal-league-cycle');
+    node.textContent = '';
+    var p = Palaestra.cycles.progress(current.data, current.pairings || []);
+    Palaestra.show(node, p.total > 0);
+    if (!p.total) return;
+    var pct = function (n) {
+      return Math.round(n * 100) + '%';
+    };
+    var text;
+    if (p.complete) {
+      text =
+        'All ' +
+        plural(p.limit, 'cycle') +
+        ' played.' +
+        (current.data.status === 'archived' ? '' : ' An admin can archive the league.');
+    } else {
+      text =
+        'Cycle ' +
+        p.cycle +
+        (p.limit !== null ? ' of ' + p.limit : '') +
+        ' · ' +
+        p.settled +
+        ' of ' +
+        plural(p.total, 'pairing') +
+        ' played (' +
+        pct(p.share) +
+        ')' +
+        (p.limit !== null && p.cycle >= p.limit
+          ? ' · the last cycle'
+          : ' · moves on at ' + pct(p.threshold));
+    }
+    node.appendChild(el('span', '', text));
+    if (!p.complete) {
+      var bar = el('progress');
+      bar.max = p.total;
+      bar.value = p.settled;
+      bar.setAttribute('aria-hidden', 'true'); // said in words above
+      node.appendChild(bar);
+    }
+  }
+
+  // Settings' card to move the cycle on by hand, for the league's admins:
+  // one cycle, asked first, never past the limit (D8, CY6).
+  function drawCycleAdmin() {
+    var node = $('pal-cycle-admin');
+    node.textContent = '';
+    var p = Palaestra.cycles.progress(current.data, current.pairings || []);
+    var atLimit = p.limit !== null && p.cycle >= p.limit;
+    var open = current.admin && current.data.status !== 'archived';
+    Palaestra.show(node, open);
+    if (!open) return;
+    node.appendChild(el('h2', 'pal-form-title', 'Cycle'));
+    node.appendChild(
+      el(
+        'p',
+        'pal-hint',
+        atLimit
+          ? 'The league is in its last cycle (' +
+              p.limit +
+              '). Raise the cycle limit below to play on.'
+          : 'The league is in cycle ' +
+              p.cycle +
+              ' and moves on by itself when ' +
+              Math.round(p.threshold * 100) +
+              '% of its pairings are played. Move it on now if you would rather not wait: every pairing then owes one more cycle.'
+      )
+    );
+    if (atLimit) return;
+    var actions = el('div', 'pal-actions');
+    var go = el('button', 'pal-btn', 'Advance to cycle ' + (p.cycle + 1));
+    go.type = 'button';
+    go.id = 'pal-cycle-advance';
+    go.addEventListener('click', function () {
+      actions.textContent = '';
+      actions.appendChild(
+        el(
+          'p',
+          'pal-hint',
+          'Move ' +
+            String(current.data.name || 'the league') +
+            ' on to cycle ' +
+            (p.cycle + 1) +
+            ' now, with ' +
+            p.settled +
+            ' of ' +
+            p.total +
+            ' pairings played? It can’t be moved back.'
+        )
+      );
+      var yes = el('button', 'pal-btn pal-btn-primary pal-btn-small', 'Advance');
+      yes.type = 'button';
+      yes.id = 'pal-cycle-confirm';
+      var no = el('button', 'pal-btn pal-btn-small', 'Not now');
+      no.type = 'button';
+      no.addEventListener('click', drawCycleAdmin);
+      yes.addEventListener('click', function () {
+        yes.disabled = no.disabled = true;
+        Palaestra.say($('pal-league-error'), '');
+        call('palaestraAdvanceCycle', { leagueId: current.id }).then(
+          function (result) {
+            var reply = result.data || {};
+            return reopen().then(function () {
+              Palaestra.say($('pal-league-status'), reply.message || 'Moved on.');
+            });
+          },
+          function (err) {
+            drawCycleAdmin();
+            Palaestra.say($('pal-league-error'), err.message || 'That didn’t work.');
+          }
+        );
+      });
+      actions.appendChild(yes);
+      actions.appendChild(no);
+      no.focus();
+    });
+    actions.appendChild(go);
+    node.appendChild(actions);
+  }
+
   function drawHead() {
     var data = current.data;
     $('pal-league-title').textContent = String(data.name || 'Unnamed league');
@@ -81,6 +238,7 @@
     tags.appendChild(el('span', 'pal-tag', data.status === 'archived' ? 'Archived' : 'Active'));
     tags.appendChild(el('span', 'pal-tag', plural(current.members.length, 'player')));
     $('pal-league-back').textContent = state.roles.appAdmin ? '← Leagues' : '← The Palaestra';
+    drawCycle();
   }
 
   function drawTabs() {
@@ -200,6 +358,7 @@
     drawTabs();
     drawMembers();
     drawSettings();
+    drawCycleAdmin();
     Palaestra.show($('pal-league-tabs'), true);
   }
 
@@ -470,12 +629,17 @@
         'pal-s-overdue',
         'Overdue after (cycles)',
         f.overdue,
-        'How far behind a pairing is overdue.'
+        'The past cycles a pairing owes before the maintenance sweep lists it.'
       )
     );
     f.cycleLimit = numberInput(s.cycleLimit, LIMITS.cycleLimit, 1);
     node.appendChild(
-      field('pal-s-limit', 'Cycle limit', f.cycleLimit, 'Leave it empty for a league with no end.')
+      field(
+        'pal-s-limit',
+        'Cycle limit',
+        f.cycleLimit,
+        'Leave it empty for a league with no end. Not below the cycle it is in.'
+      )
     );
 
     node.appendChild(el('h3', 'pal-subheading', 'Admins'));
@@ -678,6 +842,9 @@
     forget: function () {
       current = null;
     },
+    // The league and its pairings read again (the match setup, before it
+    // offers opponents).
+    refresh: refresh,
     show: function (id, wantedTab, wantedSub, wantedExtra) {
       wire();
       closePicker();
@@ -691,7 +858,8 @@
       if (current && current.id === id) {
         drawHead();
         drawTabs();
-        return Promise.resolve();
+        // The cycle may have moved since: read it again, quietly.
+        return refresh().catch(function () {});
       }
       current = null;
       $('pal-league-title').textContent = '';

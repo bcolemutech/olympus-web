@@ -240,8 +240,9 @@ describe('a player’s home screen', () => {
           ])
         );
       expect(rows).toEqual([
-        ['Thursday Eights', 'Player'],
-        ['Tuesday Nine-Ball', 'Player'],
+        // The cycle each league is in (P-401).
+        ['Thursday Eights', 'Player\nCycle 1'],
+        ['Tuesday Nine-Ball', 'Player\nCycle 1'],
       ]);
       await expect(page.locator('#pal-leagues-empty').isHidden()).resolves.toBe(true);
     }
@@ -260,7 +261,7 @@ describe('a player’s home screen', () => {
             li.querySelector('.pal-league-tags').innerText,
           ])
         );
-      expect(rows).toEqual([['Tuesday Nine-Ball', 'League admin']]);
+      expect(rows).toEqual([['Tuesday Nine-Ball', 'League admin\nCycle 1']]);
       await expect(page.locator('#pal-admin').isHidden()).resolves.toBe(true);
     }
   );

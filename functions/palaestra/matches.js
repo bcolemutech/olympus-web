@@ -8,10 +8,12 @@ const config = require('./config');
 const { addAudit, plain } = require('./audit');
 const { canManage, actorOf } = require('./access');
 const { pairingId } = require('./players');
+const cycles = require('./cycles');
+const { readPairings, withPairing, advanceIn } = require('./advance');
 
 /**
  * The Palaestra's matches (planning/the-palaestra-design.md §5.3, §6.2, §6.3,
- * §11; RA7, LG3, LG4, D3, D4, D6; P-205 / #962): start a match from a pairing
+ * §11; RA7, LG3, LG4, D3, D6; P-205 / #962): start a match from a pairing
  * with its race locked, record its final score, and, for admins, edit the
  * score or void the match. Every write is a transaction with its audit entry;
  * the ratings follow by themselves, through `palaestraOnMatchWrite` (P-203),
@@ -41,6 +43,13 @@ const { pairingId } = require('./players');
  * loser is under theirs; the pairing counts it (`played`, `lastMatchId`,
  * `lastPlayedAt`). Voiding makes it `void`: a final match's pairing gives the
  * count back and points at its last other final match.
+ *
+ * **Cycles** (§7.1; D7, D8, P-401 / #1028): a match starts only on a pairing
+ * that is due, overdue or may be played one ahead, never past the league's
+ * cycle limit (./cycles.js). The result that settles enough pairings moves
+ * the league on to its next cycle in the same transaction (./advance.js), so
+ * the standings the trigger rebuilds have the new cycle's behind counts. A
+ * void never moves the cycle back.
  *
  * **Who breaks** (§6.1; MA1–MA3, P-301 / #1014): the lag or the coin settled
  * it at the table and nothing about either is kept. The setup names who
@@ -274,6 +283,13 @@ function createMatchService({ db, now = () => Timestamp.now() }) {
         throw refused('These two have no pairing in this league.');
       }
       const pairing = pairingSnap.data();
+      // Due, overdue or one ahead, and never past the cycle limit (P-401).
+      const why = cycles.refusal(
+        pairing,
+        league,
+        [pairing.a, pairing.b].map((id) => nameOf(players[id === a ? 0 : 1], id))
+      );
+      if (why) throw refused(why);
       if (pairing.liveMatchId) {
         const liveSnap = await tx.get(matchesRef.doc(pairing.liveMatchId));
         if (liveSnap.exists && liveSnap.data().status === 'live') {
@@ -381,21 +397,34 @@ function createMatchService({ db, now = () => Timestamp.now() }) {
         given = counted;
       }
       const { score, winnerId } = checkScore(match, given, names);
-      const pairingRef = leaguesRef.doc(match.leagueId).collection('pairings').doc(pairingId(a, b));
+      const leagueRef = leaguesRef.doc(match.leagueId);
+      const pairingRef = leagueRef.collection('pairings').doc(pairingId(a, b));
       const pairingSnap = await tx.get(pairingRef);
+      // The league's pairings, to move its cycle on with this result (D8).
+      const pairings = league ? await readPairings(tx, leagueRef) : [];
 
       const finalAt = now();
       const changes = { status: 'final', score, winnerId, recordedBy: caller.uid, finalAt };
       if (requestId) changes.recordRequestId = requestId;
       tx.update(ref, changes);
+      let moved = null;
       if (pairingSnap.exists) {
         const pairing = pairingSnap.data();
-        tx.update(pairingRef, {
+        const counted = {
           played: (pairing.played || 0) + 1,
           lastMatchId: ref.id,
           lastPlayedAt: finalAt,
           liveMatchId: pairing.liveMatchId === ref.id ? null : pairing.liveMatchId || null,
-        });
+        };
+        tx.update(pairingRef, counted);
+        if (league) {
+          moved = advanceIn(tx, db, {
+            leagueRef,
+            league,
+            pairings: withPairing(pairings, pairingRef.id, counted),
+            actor: actorOf(caller),
+          });
+        }
       }
       addAudit(tx, db, {
         actor: actorOf(caller),
@@ -408,8 +437,13 @@ function createMatchService({ db, now = () => Timestamp.now() }) {
       const loser = winnerId === a ? b : a;
       return {
         success: true,
-        message: `${names[winnerId]} won ${score[winnerId]}–${score[loser]} against ${names[loser]}.`,
-        data: { match: { id: ref.id, ...plain({ ...match, ...changes }) } },
+        message:
+          `${names[winnerId]} won ${score[winnerId]}–${score[loser]} against ${names[loser]}.` +
+          (moved ? ` ${league.name} moves on to cycle ${moved.to}.` : ''),
+        data: {
+          match: { id: ref.id, ...plain({ ...match, ...changes }) },
+          ...(moved ? { cycle: moved.to } : {}),
+        },
       };
     });
   }

@@ -715,6 +715,11 @@ exports.palaestraSetLeaguePlayers = onCall({ timeoutSeconds: 120 }, async (reque
   palaestraLeagues().setPlayers(palaestraAccess.callerOf(request), request.data || {})
 );
 
+// Move a league on one cycle by hand (P-401; league admins and app admins).
+exports.palaestraAdvanceCycle = onCall(async (request) =>
+  palaestraLeagues().advance(palaestraAccess.callerOf(request), request.data || {})
+);
+
 let _palaestraRaces;
 function palaestraRaces() {
   if (!_palaestraRaces) {

@@ -154,13 +154,13 @@ const DATA = {
     m3: { ratingBefore: 452, ratingAfter: 455.2, at: NOW - 5 * DAY },
   },
   palaestra_leagues: {
-    tue: league('Tuesday 8-ball'),
+    tue: league('Tuesday 8-ball', { currentCycle: 3 }),
     old: league('Old league', { status: 'archived', playerIds: ['p1', 'p2'] }),
     empty: league('Fresh league', { playerIds: ['p1', 'p3'] }),
   },
   'palaestra_leagues/tue/standings': {
-    p2: row('p2', { rank: 1, mw: 2, ml: 0, points: 4, gw: 12, gl: 5 }),
-    p1: row('p1', { rank: 2, mw: 2, ml: 1, points: 5, gw: 9, gl: 7, hillLosses: 1 }),
+    p2: row('p2', { rank: 1, mw: 2, ml: 0, points: 4, gw: 12, gl: 5, behind: 1 }),
+    p1: row('p1', { rank: 2, mw: 2, ml: 1, points: 5, gw: 9, gl: 7, hillLosses: 1, behind: 1 }),
     p4: row('p4', { rank: 3, mw: 1, ml: 1, points: 2, gw: 6, gl: 6 }),
     p3: row('p3', { rank: 4, mw: 0, ml: 3, points: 0, gw: 2, gl: 11 }),
   },
@@ -172,8 +172,10 @@ const DATA = {
     p1: row('p1', { rank: 1 }),
     p3: row('p3', { rank: 1 }),
   },
+  // In cycle 3 (P-401): Ann and Bob one ahead, Ann and Cy due, Ann and Dee
+  // overdue, Bob and Cy overdue.
   'palaestra_leagues/tue/pairings': {
-    p1_p2: { a: 'p1', b: 'p2', played: 1 },
+    p1_p2: { a: 'p1', b: 'p2', played: 3 },
     p1_p3: { a: 'p1', b: 'p3', played: 2 },
     p1_p4: { a: 'p1', b: 'p4', played: 0 },
     p2_p3: { a: 'p2', b: 'p3', played: 1 },
@@ -321,7 +323,14 @@ describe('the Standings tab', () => {
         page
           .locator('tr.pal-standing[data-player="p1"] > *')
           .evaluateAll((n) => n.filter((c) => c.offsetParent !== null).map((c) => c.innerText))
-      ).resolves.toEqual(['2', expect.stringMatching(/^5\s*Tier 5, Barracuda:\s*Ann Lee\s*More$/), '2', '5', '2–1']);
+      ).resolves.toEqual([
+        '2',
+        // Behind on a pairing, in words under the name (P-401).
+        expect.stringMatching(/^5\s*Tier 5, Barracuda:\s*Ann Lee\s*⚠ 1 overdue\s*More$/),
+        '2',
+        '5',
+        '2–1',
+      ]);
       await expect(text(page, 'tr.pal-standing[data-player="p1"] .pal-sr')).resolves.toBe(
         'Tier 5, Barracuda:'
       );
@@ -333,7 +342,7 @@ describe('the Standings tab', () => {
       await more.click();
       await expect(more.getAttribute('aria-expanded')).resolves.toBe('true');
       await expect(text(page, '#pal-standing-more-p1')).resolves.toMatch(
-        /Games\s+9–7 \(56%\)\s+Rating\s+455 \(provisional\)\s+Hill losses\s+1/
+        /Games\s+9–7 \(56%\)\s+Rating\s+455 \(provisional\)\s+Hill losses\s+1\s+Behind\s+1 overdue pairing$/
       );
       await more.click();
       await expect(visible(page, '#pal-standing-more-p1')).resolves.toBe(false);
@@ -366,12 +375,13 @@ describe('the Standings tab', () => {
         'Wins',
         'Points',
         'W–L',
+        'Behind',
         'Games',
         'Rating',
       ]);
       await expect(
         page.locator('tr.pal-standing[data-player="p2"] td').allInnerTexts()
-      ).resolves.toEqual(['1', '2', '4', '2–0', '12–5', '650']);
+      ).resolves.toEqual(['1', '2', '4', '2–0', '1', '12–5', '650']);
       await expect(visible(page, '.pal-fold-toggle >> nth=0')).resolves.toBe(false);
     }
   );
@@ -398,7 +408,13 @@ describe('home', () => {
       await page.locator('#pal-play-next:not(.hidden)').waitFor();
       await expect(
         page.locator('.pal-league[data-id="tue"] .pal-tag').allInnerTexts()
-      ).resolves.toEqual(['Player', 'Rank 2 of 4', '5 points']);
+      ).resolves.toEqual([
+        'Player',
+        'Cycle 3',
+        'Rank 2 of 4',
+        '5 points',
+        '⚠ Behind on 1 pairing',
+      ]);
       await expect(
         page.locator('.pal-league[data-id="old"] .pal-tag').allInnerTexts()
       ).resolves.toEqual(['Player', 'Archived', 'Rank 1 of 2', '6 points']);
@@ -408,23 +424,32 @@ describe('home', () => {
       );
       await expect(visible(page, '.pal-league[data-id="tue"] .pal-hint')).resolves.toBe(false);
 
-      // Tuesday's opponents, the least played first; none from the archived league.
+      // Tuesday's opponents: overdue, then due, then one ahead (P-401), each
+      // said in words; none from the archived league.
       const tue = page.locator('.pal-next-group[data-league="tue"]');
       await expect(tue.locator('.pal-next-name').allInnerTexts()).resolves.toEqual([
         'Dee Wu',
-        'Bob Marsh',
         'Cy Young',
+        'Bob Marsh',
       ]);
+      await expect(tue.locator('.pal-next-head .pal-tag').allInnerTexts()).resolves.toEqual([
+        '⚠ Overdue · 2 cycles',
+        'Due',
+        'One ahead',
+      ]);
+      await expect(
+        tue.locator('.pal-next').evaluateAll((n) => n.map((e) => e.dataset.state))
+      ).resolves.toEqual(['overdue', 'due', 'ahead']);
       await expect(page.locator('.pal-next-group[data-league="old"]').count()).resolves.toBe(0);
       await expect(tue.locator('.pal-race-line').allInnerTexts()).resolves.toEqual([
         'Dee Wu 6 : 4 Ann Lee',
-        'Bob Marsh 6 : 2 Ann Lee',
         'Ann Lee 4 : 2 Cy Young',
+        'Bob Marsh 6 : 2 Ann Lee',
       ]);
       await expect(tue.locator('.pal-race-odds').allInnerTexts()).resolves.toEqual([
         'Your chance: 49.1%.',
-        'Your chance: 43.9%.',
         'Cy Young’s chance: 40.4%.',
+        'Your chance: 43.9%.',
       ]);
       await expect(tue.locator('.pal-next-head .pal-hint').first().innerText()).resolves.toBe(
         'Marlin, 520 · not played yet'
