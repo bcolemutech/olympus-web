@@ -1,6 +1,6 @@
 # Olympus Security — Design Document v0.1
 
-**Status:** Gap sheet (§0) answered 2026-12-17 (SE1–SE7); sign-in questions LG1–LG6 put to the owner 2026-12-17, S-400 refreshed. Epics S-100 to S-600 filed 2026-12-17; stories for S-100 to S-300 filed (§4), the rest filed when next.
+**Status:** Gap sheet (§0) answered 2026-12-17 (SE1–SE7); sign-in questions LG1–LG6 answered 2026-12-17, S-400 refreshed and first (LG1). Epics S-100 to S-600 filed 2026-12-17; stories for S-100 to S-400 filed (§4), the rest filed when next.
 **Project:** Olympus (`olympus-dfa00`)
 **Phase:** Olympus — Security, platform-wide, prefix **S-**, label `security`, milestone #29 Olympus — Security.
 **Depends on:** nothing; each epic stands alone.
@@ -36,21 +36,21 @@ Gaps found:
 ### Decisions (answered 2026-12-17: the recommendation on all seven)
 
 - **SE1 — Prefix and label.** (a) `S-x00` epics, `S-xxx` stories, label `security`; (b) fold into each app's own prefix. **Decided (a)**: the work is platform-wide.
-- **SE2 — Order.** Which epics, and which first. **Decided:** S-100 supply chain first (fixes known critical CVEs this week, small), then S-200 browser hardening, S-300 App Check and limits, S-400 accounts, S-500 uploads and rendering, S-600 recovery and monitoring.
+- **SE2 — Order** (S-400 moved first by LG1). Which epics, and which first. **Decided:** S-100 supply chain first (fixes known critical CVEs this week, small), then S-200 browser hardening, S-300 App Check and limits, S-400 accounts, S-500 uploads and rendering, S-600 recovery and monitoring.
 - **SE3 — CDN libraries.** (a) Keep unpkg, add SRI to every tag and a lint test that fails without it; (b) vendor the pinned files into `public/vendor/` and serve them ourselves. **Decided (b)**: no third party at run time, a CSP of `'self'` for scripts, and no build step is added. Unpkg is the only third-party script origin (the Firebase SDK already comes from Hosting's `/__/firebase/`). S-201 changes CLAUDE.md's "CDN via unpkg" lines.
 - **SE4 — MFA** (replaced by LG3). Needs the Identity Platform upgrade (free up to 50,000 monthly users; TOTP costs nothing, SMS costs per message). (a) TOTP required for admins, optional for everyone else; (b) required for everyone; (c) not now. **Decided (a).**
 - **SE5 — App Check.** reCAPTCHA Enterprise (free to 10,000 assessments a month). (a) Monitor two weeks, then enforce on callables, Firestore and Storage; (b) callables only; (c) not now. **Decided (a).** The MCP endpoints stay on OAuth; App Check doesn't apply to Claude.
 - **SE6 — CI credentials.** (a) Workload Identity Federation (GitHub OIDC, no stored key), least-privilege deploy account, actions pinned to SHAs with Dependabot bumping them; (b) keep the key, rotate it yearly. **Decided (a).**
 - **SE7 — Spend caps.** (a) Hard monthly cap on the studio (refuse jobs past it) plus a per-user daily turn limit on `loomPlayTurn` and GCP budget alerts; (b) alerts only. **Decided (a).** The figures are settings with defaults (the studio cap at today's $50 warning figure), changed by the owner without code.
 
-### Sign-in (put to the owner 2026-12-17)
+### Sign-in (answered 2026-12-17: the recommendation on all six)
 
-- **LG1 — Order.** (a) S-400 first, with S-101 (dependency patches) beside it; (b) S-400 alone first. **Recommend (a)**: S-101 is small and patches the MCP SDK behind the consent page's sign-in.
-- **LG2 — Password policy.** (a) At least 12 characters, no rules on character types, a breached-password check in the page (Have I Been Pwned's range API: only 5 characters of the password's hash leave the browser); (b) at least 12 with upper, lower, number and symbol required; (c) both. **Recommend (a)**, as NIST SP 800-63B advises: length and breach checks, no composition rules.
-- **LG3 — Who must use strong sign-in (passkey, or password and authenticator).** (a) Required for admins and app admins, offered to everyone with a prompt after sign-in; (b) required for everyone after a grace period; (c) optional for all. **Recommend (a).** Replaces SE4.
-- **LG4 — Passkeys.** (a) Build now on WebAuthn and custom tokens; (b) wait for Firebase's native passkeys (a preview targeted for H1 2027, not promised); (c) a community Firebase WebAuthn extension. **Recommend (a)**: a few hundred lines on a well-kept library, verified on our server; if native passkeys arrive, they are offered alongside and users move as they re-register.
-- **LG5 — Passwordless.** (a) A user with a passkey may remove their password; new invites may set up a passkey instead of a password; (b) passwords always kept as a fallback; (c) passkeys required for everyone. **Recommend (a).**
-- **LG6 — Recovery when every passkey and the authenticator are lost.** (a) An admin resets the user's factors in the Pantheon and they set up again from an email link; (b) printed recovery codes too; (c) the email link alone. **Recommend (a)**: few users, every one known to an admin; recovery codes add something to lose and to build.
+- **LG1 — Order.** (a) S-400 first, with S-101 (dependency patches) beside it; (b) S-400 alone first. **Decided (a)**: S-101 is small and patches the MCP SDK behind the consent page's sign-in.
+- **LG2 — Password policy.** (a) At least 12 characters, no rules on character types, a breached-password check in the page (Have I Been Pwned's range API: only 5 characters of the password's hash leave the browser); (b) at least 12 with upper, lower, number and symbol required; (c) both. **Decided (a)**, as NIST SP 800-63B advises: length and breach checks, no composition rules.
+- **LG3 — Who must use strong sign-in (passkey, or password and authenticator).** (a) Required for admins and app admins, offered to everyone with a prompt after sign-in; (b) required for everyone after a grace period; (c) optional for all. **Decided (a).** Replaces SE4.
+- **LG4 — Passkeys.** (a) Build now on WebAuthn and custom tokens; (b) wait for Firebase's native passkeys (a preview targeted for H1 2027, not promised); (c) a community Firebase WebAuthn extension. **Decided (a)**: a few hundred lines on a well-kept library, verified on our server; if native passkeys arrive, they are offered alongside and users move as they re-register.
+- **LG5 — Passwordless.** (a) A user with a passkey may remove their password; new invites may set up a passkey instead of a password; (b) passwords always kept as a fallback; (c) passkeys required for everyone. **Decided (a).**
+- **LG6 — Recovery when every passkey and the authenticator are lost.** (a) An admin resets the user's factors in the Pantheon and they set up again from an email link; (b) printed recovery codes too; (c) the email link alone. **Decided (a)**: few users, every one known to an admin; recovery codes add something to lose and to build.
 
 ---
 
@@ -70,7 +70,7 @@ Non-goals: a third-party audit or penetration test (later, once this phase is do
 
 ## 2. Proposed epics
 
-Numbers follow the decided order (SE2).
+Numbers are in the order planned. Built in the order of LG1: S-400 first, with S-101 beside it; then the rest of S-100, S-200, S-300, S-500 and S-600 (SE2).
 
 ### S-100 Supply chain and CI
 
@@ -109,7 +109,7 @@ The owner's first priority (LG1): self-service passwords, a password policy, MFA
 
 **Firebase has no passkeys yet** (a Firebase PM's comment targets a public preview of native passkeys in H1 2027). The common pattern, and ours unless LG4 says otherwise: run the WebAuthn ceremony against our own Cloud Functions (`@simplewebauthn/server`), and on success sign in with a Firebase custom token, so every app, rule and claim works unchanged.
 
-Proposed shape, stories filed once LG1–LG6 are answered:
+Stories S-401 to S-408 filed 2026-12-17 (§4).
 
 - **One sign-in module** on the modular SDK (vendored, S-201's pattern), used by the Grand Hall and the consent page alike: email and password, Google, passkey, and the second step for TOTP. The apps keep the compat SDK; they only read who is signed in, which both SDKs share.
 - **Passwords:** "Forgot password" on both forms; an **Account page** in the Grand Hall (also linked from every app's header menu) to change your password (after signing in again), see how you sign in, and manage your factors. Identity Platform's password policy enforced on Google's side (LG2), with sign-in forcing a change for passwords that fall short, and a strength meter and breached-password check in the page.
@@ -143,13 +143,13 @@ These epics add no content to the Loom, so the grading rubric is unchanged.
 
 ## 4. Epics and sub-issues
 
-Filed 2026-12-17. Stories for S-400 to S-600 are filed when each is next.
+Filed 2026-12-17. Stories for S-500 and S-600 are filed when each is next.
 
-| Epic                                    | Issue | Stories                                                                                                                                      | State      |
-| --------------------------------------- | ----- | -------------------------------------------------------------------------------------------------------------------------------------------- | ---------- |
-| S-100 Supply chain and CI               | #1034 | S-101 dependencies (#1040), S-102 scanning and branch protection (#1041), S-103 deploys without a key (#1042), S-104 pinned actions (#1043)  | 📋 Next    |
-| S-200 Browser hardening                 | #1035 | S-201 vendored libraries (#1044), S-202 headers (#1045), S-203 CSP report-only (#1046), S-204 CSP enforced (#1047), S-205 HTML sinks (#1048) | 📋 Planned |
-| S-300 App Check and abuse limits        | #1036 | S-301 App Check (#1049), S-302 rate limits (#1050), S-303 spending caps (#1051), S-304 App Check enforced (#1052)                            | 📋 Planned |
-| S-400 Sign-in and accounts              | #1037 | Refreshed 2026-12-17; filed once LG1–LG6 are answered                                                                                        | 📋 Planned |
-| S-500 Uploads and rendering             | #1038 | Filed when next                                                                                                                              | 📋 Planned |
-| S-600 Recovery, monitoring and response | #1039 | Filed when next                                                                                                                              | 📋 Planned |
+| Epic                                    | Issue | Stories                                                                                                                                                                                                                                                        | State                 |
+| --------------------------------------- | ----- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------- |
+| S-100 Supply chain and CI               | #1034 | S-101 dependencies (#1040), S-102 scanning and branch protection (#1041), S-103 deploys without a key (#1042), S-104 pinned actions (#1043)                                                                                                                    | 📋 S-101 beside S-400 |
+| S-200 Browser hardening                 | #1035 | S-201 vendored libraries (#1044), S-202 headers (#1045), S-203 CSP report-only (#1046), S-204 CSP enforced (#1047), S-205 HTML sinks (#1048)                                                                                                                   | 📋 Planned            |
+| S-300 App Check and abuse limits        | #1036 | S-301 App Check (#1049), S-302 rate limits (#1050), S-303 spending caps (#1051), S-304 App Check enforced (#1052)                                                                                                                                              | 📋 Planned            |
+| S-400 Sign-in and accounts              | #1037 | S-401 one sign-in (#1054), S-402 Account page and passwords (#1055), S-403 authenticator (#1056), S-404 passkeys (#1057), S-405 passwordless (#1058), S-406 strong sign-in for admins (#1059), S-407 Pantheon factors and audit (#1060), S-408 by hand (#1061) | 📋 Next               |
+| S-500 Uploads and rendering             | #1038 | Filed when next                                                                                                                                                                                                                                                | 📋 Planned            |
+| S-600 Recovery, monitoring and response | #1039 | Filed when next                                                                                                                                                                                                                                                | 📋 Planned            |
