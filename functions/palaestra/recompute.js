@@ -130,7 +130,8 @@ function createRecomputeService({ db, now = () => Date.now(), leaseMs = LEASE_MS
   async function round(pending) {
     const [playerSnap, matchSnap] = await Promise.all([
       playersRef.get(),
-      matchesRef.where('status', '==', 'final').get(),
+      // Forfeits are read for the standings only: they change no rating (LG7).
+      matchesRef.where('status', 'in', ['final', 'forfeit']).get(),
     ]);
     const players = {};
     const current = {};
@@ -139,7 +140,8 @@ function createRecomputeService({ db, now = () => Date.now(), leaseMs = LEASE_MS
       players[d.id] = { seedRating: data.seedRating };
       current[d.id] = data;
     });
-    const matches = matchSnap.docs.map((d) => d.data());
+    const everyMatch = matchSnap.docs.map((d) => d.data());
+    const matches = everyMatch.filter((m) => m.status === 'final');
     const result = fit({ players, matches, now: now() });
     const matchCounts = {};
     const blank = () => ({
@@ -232,7 +234,7 @@ function createRecomputeService({ db, now = () => Date.now(), leaseMs = LEASE_MS
     for (const id of Object.keys(current)) {
       shown[id] = { ...current[id], ...(result.ratings[id] || {}) };
     }
-    await standings.rebuild(null, { matches, players: shown });
+    await standings.rebuild(null, { matches: everyMatch, players: shown });
     return {
       players: Object.keys(result.ratings).length,
       changed,

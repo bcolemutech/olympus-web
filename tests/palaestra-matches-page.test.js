@@ -177,6 +177,46 @@ const MATCHES = {
     startedAt: T0 + 3 * DAY,
     finalAt: T0 + 3 * DAY + 3600000,
   }),
+  // A live match Ann conceded, with two racks played, in the winner-breaks
+  // league (P-402): the racks are kept and count for nothing.
+  mf: match({
+    leagueId: 'win',
+    status: 'forfeit',
+    gameType: 9,
+    playerIds: ['p1', 'p2'],
+    firstBreak: 'p2',
+    breakFormat: 'winner',
+    race: {
+      p1: 2,
+      p2: 3,
+      base: 3,
+      roundBonus: 0,
+      ratings: { p1: 455.2, p2: 650 },
+      oddsWeaker: 0.3,
+    },
+    games: [
+      { rack: 1, winnerId: 'p2', flags: [] },
+      { rack: 2, winnerId: 'p1', flags: [] },
+    ],
+    score: null,
+    winnerId: 'p2',
+    forfeit: { byIds: ['p1'], kind: 'explicit', cycle: 1 },
+    startedAt: T0 + 9 * DAY,
+    finalAt: T0 + 9 * DAY + 3600000,
+  }),
+  // Cy forfeited to Bob in the sweep: no race, no racks.
+  mg: match({
+    leagueId: 'win',
+    status: 'forfeit',
+    gameType: null,
+    playerIds: ['p2', 'p3'],
+    race: null,
+    score: null,
+    winnerId: 'p2',
+    forfeit: { byIds: ['p3'], kind: 'sweep', cycle: 1 },
+    startedAt: T0 + 10 * DAY,
+    finalAt: T0 + 10 * DAY,
+  }),
   // Ann beat Cy 4–1 a week ago; Old Timer, gone from the league, lost to Ann.
   m1: match({
     playerIds: ['p1', 'p3'],
@@ -474,6 +514,55 @@ function stub({ uid, claims, players, leagues, matches, pairings, callError }) {
       m.score = score;
       m.winnerId = m.playerIds.find((id) => score[id] === m.race[id]);
       return { message: 'The score is now changed.', data: {} };
+    },
+    // A forfeit (P-402): a live match between the two becomes it, else a new one.
+    palaestraForfeit({ leagueId, playerIds, byIds }) {
+      const liveId = Object.keys(data.palaestra_matches).find((id) => {
+        const m = data.palaestra_matches[id];
+        return (
+          m.leagueId === leagueId &&
+          m.status === 'live' &&
+          playerIds.every((p) => m.playerIds.includes(p))
+        );
+      });
+      const winnerId = byIds.length === 1 ? playerIds.find((id) => id !== byIds[0]) : null;
+      const forfeit = { byIds, kind: 'explicit', cycle: 1 };
+      let id = liveId;
+      if (liveId) {
+        Object.assign(data.palaestra_matches[liveId], {
+          status: 'forfeit',
+          score: null,
+          winnerId,
+          forfeit,
+          finalAt: Date.now(),
+        });
+      } else {
+        id = 'forf1';
+        data.palaestra_matches[id] = {
+          leagueId,
+          tournamentId: null,
+          round: null,
+          playerIds,
+          status: 'forfeit',
+          gameType: null,
+          race: null,
+          score: null,
+          winnerId,
+          forfeit,
+          startedBy: 'u-ann',
+          recordedBy: 'u-ann',
+          startedAt: Date.now(),
+          finalAt: Date.now(),
+        };
+      }
+      notify('palaestra_matches', id);
+      return {
+        message:
+          byIds.length === 1
+            ? `${name(byIds[0])} forfeited: ${name(winnerId)} is given the match, with no games counted.`
+            : `${name(byIds[0])} and ${name(byIds[1])} both forfeited: a loss for each, with no games counted.`,
+        data: { match: { id } },
+      };
     },
     palaestraVoidMatch({ matchId, reason }) {
       const m = data.palaestra_matches[matchId];
@@ -802,6 +891,161 @@ describe('due opponents (P-401)', () => {
         'Cy Young · ⚠ overdue',
         'Bob Marsh · one ahead',
       ]);
+    }
+  );
+});
+
+describe('forfeits (P-402)', () => {
+  const ASK = '.pal-forfeit-ask';
+
+  run(
+    'a player concedes from the setup: it asks, naming who forfeits, and then forfeits for them',
+    { hash: TUE + '/new' },
+    async (page) => {
+      await page.locator('#pal-match-setup:not(.hidden)').waitFor();
+      // Nothing to forfeit until an opponent is chosen.
+      expect(await page.locator('[data-action="forfeit"]').count()).toBe(0);
+      await page.locator('#pal-setup-opponent').selectOption('p2');
+      await page.locator('[data-action="forfeit"]').click();
+      await expect(text(page, ASK + ' .pal-hint')).resolves.toBe(
+        'Ann Lee forfeits to Bob Marsh. Bob Marsh is given the match (a win, 2 points) and Ann Lee a loss, with no games counted. Only an admin can void it.'
+      );
+      // Not now: nothing is sent.
+      await page.locator(`${ASK} button`, { hasText: 'Not now' }).click();
+      expect(await calls(page)).toEqual([]);
+      await page.locator('[data-action="forfeit"]').click();
+      await page.locator(`${ASK} [data-action="confirm"]`).click();
+      await page.locator('.pal-forfeit-says').waitFor();
+      const [call] = await calls(page);
+      expect(call.name).toBe('palaestraForfeit');
+      expect(call.payload).toMatchObject({
+        leagueId: 'tue',
+        playerIds: ['p1', 'p2'],
+        byIds: ['p1'],
+      });
+      expect(call.payload.requestId).toMatch(/^[0-9a-f]{24}$/);
+      await expect(text(page, '#pal-match-status')).resolves.toBe(
+        'Ann Lee forfeited: Bob Marsh is given the match, with no games counted.'
+      );
+      await expect(text(page, '#pal-match-card .pal-race-line')).resolves.toBe(
+        'Ann Lee v Bob Marsh'
+      );
+      await expect(text(page, '.pal-forfeit-says')).resolves.toBe(
+        'Ann Lee forfeited to Bob Marsh.'
+      );
+      // A player can't void a recorded forfeit.
+      expect(await page.locator('[data-action="void"]').count()).toBe(0);
+    }
+  );
+
+  run(
+    'an admin picks who forfeits, or both, and the wording follows',
+    { hash: TUE + '/new', claims: APP_ADMIN, uid: 'lea' },
+    async (page) => {
+      await page.locator('#pal-match-setup:not(.hidden)').waitFor();
+      await page.locator('#pal-setup-player').selectOption('p1');
+      await page.locator('#pal-setup-opponent').selectOption('p2');
+      await page.locator('[data-action="forfeit"]').click();
+      await expect(text(page, ASK + ' .pal-hint')).resolves.toBe('Choose who forfeits.');
+      expect(await page.locator(`${ASK} [data-action="confirm"]`).isDisabled()).toBe(true);
+      await page.locator('#pal-forfeit-by-p2').check();
+      await expect(text(page, ASK + ' .pal-hint')).resolves.toContain(
+        'Bob Marsh forfeits to Ann Lee. Ann Lee is given the match'
+      );
+      await page.locator('#pal-forfeit-by-p1').check();
+      await expect(text(page, ASK + ' .pal-hint')).resolves.toContain(
+        'Ann Lee and Bob Marsh both forfeit: a loss for each, with no games counted.'
+      );
+      await page.locator(`${ASK} [data-action="confirm"]`).click();
+      await page.locator('.pal-forfeit-says').waitFor();
+      expect((await calls(page))[0].payload).toMatchObject({
+        playerIds: ['p1', 'p2'],
+        byIds: ['p1', 'p2'],
+      });
+      await expect(text(page, '.pal-forfeit-says')).resolves.toBe(
+        'Ann Lee and Bob Marsh both forfeited.'
+      );
+      // An admin may void it.
+      await expect(text(page, '[data-action="void"]')).resolves.toBe('Void forfeit');
+    }
+  );
+
+  run(
+    'a player concedes their live match: it becomes the forfeit',
+    { hash: '#league/win/matches/m5' },
+    async (page) => {
+      await page.locator('[data-action="forfeit"]').click();
+      await expect(text(page, ASK + ' .pal-hint')).resolves.toContain(
+        'The match being played becomes the forfeit.'
+      );
+      await page.locator(`${ASK} [data-action="confirm"]`).click();
+      await page.locator('.pal-forfeit-says').waitFor();
+      expect((await calls(page))[0]).toMatchObject({
+        name: 'palaestraForfeit',
+        payload: { leagueId: 'win', playerIds: ['p1', 'p2'], byIds: ['p1'] },
+      });
+      expect(await page.locator('#pal-live').count()).toBe(0);
+    }
+  );
+
+  run(
+    'a forfeit shows in the list, and on its page with its racks marked as not counted',
+    { hash: '#league/win/matches', claims: APP_ADMIN, uid: 'lea' },
+    async (page) => {
+      await page.locator('#pal-matches-list .pal-match').first().waitFor();
+      const cards = await page.locator('#pal-matches-list .pal-match').allInnerTexts();
+      const swept = cards.find((c) => c.includes('Bob Marsh v Cy Young'));
+      expect(swept).toContain('Cy Young forfeited to Bob Marsh');
+      expect(swept).not.toContain('-ball');
+      const conceded = cards.find((c) => c.includes('Ann Lee v Bob Marsh'));
+      expect(conceded).toContain('Ann Lee forfeited to Bob Marsh');
+
+      await page.locator('.pal-match[data-id="mf"] a').click();
+      await page.locator('.pal-forfeit-says').waitFor();
+      await expect(text(page, '.pal-forfeit-says')).resolves.toBe(
+        'Ann Lee forfeited to Bob Marsh.'
+      );
+      await expect(text(page, '.pal-match-body > .pal-hint')).resolves.toBe(
+        'Bob Marsh is given a match win and 2 points, Ann Lee a loss, with no games counted and no change to the ratings. It settled cycle 1 of the pairing.'
+      );
+      await expect(text(page, '.pal-racks-card > .pal-hint')).resolves.toBe(
+        'Racks played before it was conceded: not counted.'
+      );
+      expect(await page.locator('.pal-racks-kept li').allInnerTexts()).toEqual([
+        'Rack 1: Bob Marsh',
+        'Rack 2: Ann Lee',
+      ]);
+      // No score, and nothing to score or edit.
+      expect(await page.locator('.pal-side').count()).toBe(0);
+      expect(await page.locator('[data-action="edit"], [data-action="edit-games"]').count()).toBe(
+        0
+      );
+
+      // The admin voids it, asked first.
+      await page.locator('[data-action="void"]').click();
+      await expect(text(page, '.pal-confirm > .pal-hint')).resolves.toBe(
+        'Void this forfeit? It stops counting in the standings, and the pairing gets its count back.'
+      );
+      await page.locator('.pal-confirm [data-action="confirm"]').click();
+      await page.locator('#pal-match-status:not(.hidden)').waitFor();
+      expect(await calls(page)).toEqual([
+        { name: 'palaestraVoidMatch', payload: { matchId: 'mf' } },
+      ]);
+    }
+  );
+
+  run(
+    'a sweep’s forfeit has no race or racks',
+    { hash: '#league/win/matches/mg' },
+    async (page) => {
+      await page.locator('.pal-forfeit-says').waitFor();
+      await expect(text(page, '.pal-forfeit-says')).resolves.toBe(
+        'Cy Young forfeited to Bob Marsh.'
+      );
+      await expect(text(page, '.pal-match-body > .pal-hint')).resolves.toContain(
+        'in the admin’s sweep.'
+      );
+      expect(await page.locator('.pal-racks-card').count()).toBe(0);
     }
   );
 });

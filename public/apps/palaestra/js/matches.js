@@ -18,6 +18,14 @@
   // words; one played a cycle ahead already, or at the cycle limit, isn't
   // offered, and a line says how many aren't and why.
   //
+  // Forfeits (P-402 / #1029; CY3–CY5, D10): a player concedes a pairing, or
+  // their live match, from the setup or the match; an admin picks who forfeits
+  // (either or both). It asks first, naming who forfeits and what it does, and
+  // is `palaestraForfeit`'s. A forfeit is a match with no score: it shows in
+  // the list and on its own page, its racks (if a live match was conceded)
+  // marked as not counted, and an admin may void it to give the pairing its
+  // count back.
+  //
   // Addresses: `#league/<id>/matches` the list, `.../matches/new` the setup,
   // `.../matches/<matchId>` one match.
 
@@ -111,6 +119,21 @@
     );
   }
 
+  // `Ann Lee v Bob Marsh`: a match with no race (a forfeit).
+  function versus(match) {
+    return nameOf(match.playerIds[0]) + ' v ' + nameOf(match.playerIds[1]);
+  }
+
+  // Who forfeited, in words (P-402): one player, or both.
+  function forfeitSays(match) {
+    var by = (match.forfeit && match.forfeit.byIds) || [];
+    if (by.length === 1) {
+      var other = match.playerIds[0] === by[0] ? match.playerIds[1] : match.playerIds[0];
+      return nameOf(by[0]) + ' forfeited to ' + nameOf(other);
+    }
+    return by.map(nameOf).join(' and ') + ' both forfeited';
+  }
+
   // The two players, the one with the longer race first (A's first if equal).
   function strongFirst(match) {
     var a = match.playerIds[0];
@@ -159,11 +182,20 @@
     item.dataset.id = id;
     var link = el('a', 'pal-match-link');
     link.href = '#league/' + league.id + '/matches/' + id;
-    link.appendChild(el('span', 'pal-match-title', raceLine(match)));
+    link.appendChild(
+      el(
+        'span',
+        'pal-match-title',
+        match.race && match.status !== 'forfeit' ? raceLine(match) : versus(match)
+      )
+    );
     item.appendChild(link);
     var tags = el('p', 'pal-league-tags');
     tags.appendChild(el('span', 'pal-tag', STATUS[match.status] || match.status));
-    tags.appendChild(el('span', 'pal-tag', match.gameType + '-ball'));
+    if (match.gameType) tags.appendChild(el('span', 'pal-tag', match.gameType + '-ball'));
+    if (match.status === 'forfeit') {
+      tags.appendChild(el('span', 'pal-tag', forfeitSays(match)));
+    }
     if (match.status === 'final' || (match.status === 'void' && match.winnerId)) {
       var w = match.winnerId;
       var l = match.playerIds[0] === w ? match.playerIds[1] : match.playerIds[0];
@@ -324,6 +356,20 @@
     actions.appendChild(cancel);
     form.appendChild(actions);
 
+    // Instead of playing: concede the pairing (P-402). It names the two chosen.
+    var forfeitHost = el('div', 'pal-forfeit-host');
+    form.appendChild(forfeitHost);
+    function drawForfeit(a, b) {
+      forfeitHost.textContent = '';
+      if (!(a && b)) return;
+      forfeitHost.appendChild(
+        forfeitPanel([a, b], false, function (message, matchId) {
+          notice = message;
+          go(matchId);
+        })
+      );
+    }
+
     function current() {
       return playerSelect ? playerSelect.value : playerId;
     }
@@ -424,6 +470,7 @@
       var b = opponent.value;
       drawBreakers();
       ready();
+      drawForfeit(a, b);
       if (!(a && b)) {
         preview.appendChild(
           el('p', 'pal-hint', 'Choose both players to see the race: the games each must win.')
@@ -692,6 +739,151 @@
     yes.focus();
   }
 
+  // ── Forfeit (P-402; CY4, CY5) ───────────────────
+  // A button that asks, naming who forfeits and what it does, then calls
+  // palaestraForfeit. A player forfeits only for themselves; an admin picks
+  // either player or both. `live` says it is a live match being conceded.
+  // `done(message, matchId)` runs once it is recorded.
+  function forfeitPanel(playerIds, live, done) {
+    var wrap = el('div', 'pal-forfeit');
+    wrap.dataset.pal = 'forfeit';
+    var mine = me();
+    var open = button('Forfeit…', 'pal-btn-danger');
+    open.dataset.action = 'forfeit';
+    var error = el('p', 'pal-error hidden');
+    error.setAttribute('role', 'alert');
+    var asking = null;
+
+    function requestId() {
+      var bytes = window.crypto.getRandomValues(new Uint8Array(12));
+      return Array.prototype.map
+        .call(bytes, function (n) {
+          return ('0' + n.toString(16)).slice(-2);
+        })
+        .join('');
+    }
+
+    // What it does, in words, for those chosen.
+    function sentence(by) {
+      if (by.length === 2) {
+        return (
+          nameOf(by[0]) +
+          ' and ' +
+          nameOf(by[1]) +
+          ' both forfeit: a loss for each, with no games counted.'
+        );
+      }
+      var other = playerIds[0] === by[0] ? playerIds[1] : playerIds[0];
+      return (
+        nameOf(by[0]) +
+        ' forfeits to ' +
+        nameOf(other) +
+        '. ' +
+        nameOf(other) +
+        ' is given the match (a win, 2 points) and ' +
+        nameOf(by[0]) +
+        ' a loss, with no games counted.'
+      );
+    }
+
+    open.addEventListener('click', function () {
+      if (asking) return;
+      Palaestra.say(error, '');
+      var picks = {};
+      var ask = el('div', 'pal-confirm pal-forfeit-ask');
+      ask.setAttribute('role', 'group');
+      asking = ask;
+      var text = el('p', 'pal-hint');
+      ask.appendChild(text);
+      var chosen = [];
+      if (league.admin) {
+        // An admin records either side, or both (CY4).
+        var boxes = el('fieldset', 'pal-checks');
+        boxes.appendChild(el('legend', 'pal-label', 'Who forfeits'));
+        playerIds.forEach(function (pid) {
+          var wrapBox = el('label', 'pal-check');
+          var box = el('input');
+          box.type = 'checkbox';
+          box.value = pid;
+          box.id = 'pal-forfeit-by-' + pid;
+          box.addEventListener('change', draw);
+          picks[pid] = box;
+          wrapBox.appendChild(box);
+          wrapBox.appendChild(el('span', '', nameOf(pid)));
+          boxes.appendChild(wrapBox);
+        });
+        ask.appendChild(boxes);
+      } else {
+        chosen = [mine.id];
+      }
+      var buttons = el('div', 'pal-actions');
+      var yes = button('Forfeit', 'pal-btn-danger');
+      yes.dataset.action = 'confirm';
+      var no = button('Not now');
+      buttons.appendChild(yes);
+      buttons.appendChild(no);
+      ask.appendChild(buttons);
+
+      function by() {
+        return league.admin
+          ? playerIds.filter(function (pid) {
+              return picks[pid].checked;
+            })
+          : chosen;
+      }
+      function draw() {
+        var who = by();
+        text.textContent = who.length
+          ? sentence(who) +
+            (live ? ' The match being played becomes the forfeit.' : '') +
+            ' Only an admin can void it.'
+          : 'Choose who forfeits.';
+        yes.disabled = !who.length;
+      }
+      no.addEventListener('click', function () {
+        ask.remove();
+        asking = null;
+      });
+      yes.addEventListener('click', function () {
+        if (Palaestra.offline()) {
+          Palaestra.say(
+            error,
+            'Forfeiting needs a connection. Try again when you are back online.'
+          );
+          return;
+        }
+        Palaestra.say(error, '');
+        yes.disabled = no.disabled = true;
+        call('palaestraForfeit', {
+          leagueId: league.id,
+          playerIds: playerIds.slice(),
+          byIds: by(),
+          requestId: requestId(),
+        }).then(
+          function (result) {
+            var reply = result.data || {};
+            done(
+              reply.message || 'Forfeited.',
+              reply.data && reply.data.match ? reply.data.match.id : ''
+            );
+          },
+          function (err) {
+            yes.disabled = no.disabled = false;
+            draw();
+            Palaestra.say(error, err.message || 'That didn’t work.');
+          }
+        );
+      });
+      draw();
+      wrap.insertBefore(ask, error);
+      (league.admin ? picks[playerIds[0]] : yes).focus();
+    });
+
+    wrap.appendChild(open);
+    wrap.appendChild(error);
+    return wrap;
+  }
+
   function showMatch(id) {
     var view = $('pal-match-view');
     view.textContent = '';
@@ -732,26 +924,29 @@
     view.appendChild(backButton());
     var card = el('div', 'pal-card pal-match-card');
     card.id = 'pal-match-card';
-    card.appendChild(el('h2', 'pal-race-line', raceLine(match)));
+    var forfeited = match.status === 'forfeit';
+    card.appendChild(el('h2', 'pal-race-line', forfeited ? versus(match) : raceLine(match)));
     var tags = el('p', 'pal-league-tags');
     tags.appendChild(el('span', 'pal-tag', STATUS[match.status] || match.status));
-    tags.appendChild(el('span', 'pal-tag', match.gameType + '-ball'));
+    if (match.gameType) tags.appendChild(el('span', 'pal-tag', match.gameType + '-ball'));
     var date = when(match.finalAt || match.startedAt);
     if (date) tags.appendChild(el('span', 'pal-tag', date));
     card.appendChild(tags);
 
-    var weak = weakerOf(match);
-    card.appendChild(
-      el(
-        'p',
-        'pal-hint',
-        (weak === null
-          ? 'Even odds'
-          : nameOf(weak) + '’s chance ' + races.percent(match.race.oddsWeaker)) +
-          ', locked when the match started.'
-      )
-    );
-    if (match.firstBreak) {
+    var weak = forfeited ? null : weakerOf(match);
+    if (!forfeited) {
+      card.appendChild(
+        el(
+          'p',
+          'pal-hint',
+          (weak === null
+            ? 'Even odds'
+            : nameOf(weak) + '’s chance ' + races.percent(match.race.oddsWeaker)) +
+            ', locked when the match started.'
+        )
+      );
+    }
+    if (match.firstBreak && !forfeited) {
       var breakLine = el(
         'p',
         'pal-hint pal-match-breaks',
@@ -800,7 +995,44 @@
       return showMatch(id);
     }
 
+    // A forfeit has no score: who forfeited and what it did, and any racks
+    // the live match had, kept for the record and counted for nothing.
+    function drawForfeit() {
+      body.textContent = '';
+      var by = (match.forfeit && match.forfeit.byIds) || [];
+      var says = el('p', 'pal-result pal-forfeit-says', forfeitSays(match) + '.');
+      body.appendChild(says);
+      body.appendChild(
+        el(
+          'p',
+          'pal-hint',
+          (by.length === 1
+            ? nameOf(match.winnerId) +
+              ' is given a match win and 2 points, ' +
+              nameOf(by[0]) +
+              ' a loss'
+            : 'Each has a match loss') +
+            ', with no games counted and no change to the ratings. It settled cycle ' +
+            ((match.forfeit && match.forfeit.cycle) || '?') +
+            ' of the pairing' +
+            (match.forfeit && match.forfeit.kind === 'sweep' ? ', in the admin’s sweep.' : '.')
+        )
+      );
+      var racks = Array.isArray(match.games) ? match.games : [];
+      if (racks.length) {
+        var list = el('ol', 'pal-racks-kept');
+        racks.forEach(function (g) {
+          list.appendChild(el('li', '', 'Rack ' + g.rack + ': ' + nameOf(g.winnerId)));
+        });
+        var kept = el('div', 'pal-card pal-racks-card');
+        kept.appendChild(el('p', 'pal-hint', 'Racks played before it was conceded: not counted.'));
+        kept.appendChild(list);
+        body.appendChild(kept);
+      }
+    }
+
     function drawScore() {
+      if (match.status === 'forfeit') return drawForfeit();
       body.textContent = '';
       var sides = el('div', 'pal-sides');
       strongFirst(match).forEach(function (pid) {
@@ -867,9 +1099,9 @@
       var mayVoid =
         match.status === 'live'
           ? mayPlay(match.playerIds)
-          : match.status === 'final' && league.admin;
+          : (match.status === 'final' || match.status === 'forfeit') && league.admin;
       if (mayVoid) {
-        var voidButton = button('Void match');
+        var voidButton = button(match.status === 'forfeit' ? 'Void forfeit' : 'Void match');
         voidButton.dataset.action = 'void';
         voidButton.addEventListener('click', function () {
           var reason = Palaestra.input('text', '', { maxlength: 200, autocomplete: 'off' });
@@ -877,8 +1109,10 @@
             card,
             match.status === 'final'
               ? 'Void this match? It stops counting for the ratings and the pairing, and the ratings are refitted.'
-              : 'Void this match? Nothing has counted yet, and the pairing can be played again.',
-            'Void match',
+              : match.status === 'forfeit'
+                ? 'Void this forfeit? It stops counting in the standings, and the pairing gets its count back.'
+                : 'Void this match? Nothing has counted yet, and the pairing can be played again.',
+            match.status === 'forfeit' ? 'Void forfeit' : 'Void match',
             function () {
               var data = { matchId: id };
               if (reason.value.trim()) data.reason = reason.value.trim();
@@ -893,6 +1127,15 @@
         actions.appendChild(voidButton);
       }
       if (actions.children.length) body.appendChild(actions);
+      // A live match is conceded by one of its players, or by an admin for either (CY4, CY5).
+      if (match.status === 'live' && mayPlay(match.playerIds)) {
+        body.appendChild(
+          forfeitPanel(match.playerIds, true, function (message, matchId) {
+            notice = message;
+            showMatch(matchId || id);
+          })
+        );
+      }
     }
 
     // Asks, then records the final score: the scorer's through its queue

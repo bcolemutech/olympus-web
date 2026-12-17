@@ -842,10 +842,7 @@ describe('palaestraSetLeaguePlayers: removing (LG11)', () => {
     await fourPlayers();
     // Every pairing settled but one would move the league on (P-401), and a
     // new cycle would leave the pairings unplayed again: stay in cycle 1.
-    await db
-      .collection('palaestra_leagues')
-      .doc('tue')
-      .update({ 'settings.advanceThreshold': 1 });
+    await db.collection('palaestra_leagues').doc('tue').update({ 'settings.advanceThreshold': 1 });
     await call(
       functions.palaestraSetLeaguePlayers,
       { leagueId: 'tue', remove: ['p01'] },

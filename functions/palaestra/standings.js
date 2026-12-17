@@ -12,9 +12,13 @@ const cycles = require('./cycles');
  *     of their race), 0 for any other loss (LG6);
  *   - ranked by match wins, then points, then game win % (LG9), equal on all
  *     three sharing a rank, listed by name;
- *   - only the league's own final matches count (not a tournament's, nor a
- *     live, void or forfeit one: forfeits come with P-402, which fills in
- *     `forfeitsFor` and `forfeitsAgainst`, kept here as they are);
+ *   - only the league's own final and forfeit matches count (not a
+ *     tournament's, nor a live or void one);
+ *   - a forfeit (CY3; P-402 / #1029) is a match won and a match lost with no
+ *     games: the player who didn't forfeit gets a match win and 2 points
+ *     (`forfeitsFor` counts them), the one who did a match loss and 0
+ *     (`forfeitsAgainst`); if both forfeited, each has a loss. Game W–L, game
+ *     win % and hill losses are untouched;
  *   - `behind` is each player's overdue pairings in the league's cycle
  *     (./cycles.js; D7, D11, P-401), from its pairings as they are now;
  *   - a player who has left (LG11) has no row; their results stay in their
@@ -34,16 +38,25 @@ const MATCHES = 'palaestra_matches';
 const PLAYERS = 'palaestra_players';
 const CHUNK = 400;
 
-const COUNTED = ['points', 'mw', 'ml', 'gw', 'gl', 'hillLosses'];
+const COUNTED = ['points', 'mw', 'ml', 'gw', 'gl', 'hillLosses', 'forfeitsFor', 'forfeitsAgainst'];
 const SHOWN = ['name', 'tier', 'displayRating', 'provisional', 'games'];
 
-const zero = () => ({ points: 0, mw: 0, ml: 0, gw: 0, gl: 0, hillLosses: 0 });
+const zero = () => ({
+  points: 0,
+  mw: 0,
+  ml: 0,
+  gw: 0,
+  gl: 0,
+  hillLosses: 0,
+  forfeitsFor: 0,
+  forfeitsAgainst: 0,
+});
 
 // Whether a match counts toward a league's table.
 function counts(match, leagueId) {
   return (
     match.leagueId === leagueId &&
-    match.status === 'final' &&
+    (match.status === 'final' || match.status === 'forfeit') &&
     !match.tournamentId &&
     Array.isArray(match.playerIds) &&
     match.playerIds.length === 2
@@ -65,6 +78,23 @@ function tally(leagueId, playerIds, matches) {
   playerIds.forEach((id) => (rows[id] = zero()));
   for (const match of matches) {
     if (!counts(match, leagueId)) continue;
+    if (match.status === 'forfeit') {
+      // Those who forfeited lose; the other player, if there is one, wins.
+      const by = (match.forfeit && match.forfeit.byIds) || [];
+      for (const id of match.playerIds) {
+        const row = rows[id];
+        if (!row) continue;
+        if (by.includes(id)) {
+          row.ml += 1;
+          row.forfeitsAgainst += 1;
+        } else {
+          row.mw += 1;
+          row.points += 2;
+          row.forfeitsFor += 1;
+        }
+      }
+      continue;
+    }
     const winner = winnerOf(match);
     if (!winner) continue;
     const score = match.score || {};
@@ -182,12 +212,7 @@ function createStandingsService({ db }) {
         [...COUNTED, ...SHOWN].forEach((k) => (next[k] = row[k]));
         const changed = Object.keys(next).some((k) => old[k] !== next[k]);
         if (!changed && was.has(row.id)) continue;
-        const doc = {
-          ...next,
-          forfeitsFor: old.forfeitsFor || 0,
-          forfeitsAgainst: old.forfeitsAgainst || 0,
-          updatedAt: FieldValue.serverTimestamp(),
-        };
+        const doc = { ...next, updatedAt: FieldValue.serverTimestamp() };
         ops.push((b) => b.set(ref.collection('standings').doc(row.id), doc, { merge: true }));
         written++;
       }

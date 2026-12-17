@@ -86,7 +86,10 @@ beforeEach(async () => {
   batch.set(db.collection('palaestra_players').doc('bob'), player('Bob Marsh', 520));
   batch.set(db.collection('palaestra_players').doc('cy'), player('Cy Young', 480));
   batch.set(db.collection('palaestra_players').doc('dee'), player('Dee Holt', 450));
-  batch.set(db.collection('palaestra_players').doc('eve'), player('Eve Ross', 470, { leagueIds: [] }));
+  batch.set(
+    db.collection('palaestra_players').doc('eve'),
+    player('Eve Ross', 470, { leagueIds: [] })
+  );
   batch.set(db.collection('palaestra_leagues').doc('tue'), {
     name: 'Tuesday',
     status: 'active',
@@ -119,10 +122,7 @@ afterAll(() => functionsTest.cleanup());
 async function play(a, b, auth = APP_ADMIN) {
   const started = await start({ leagueId: 'tue', playerIds: [a, b], gameType: 8 }, auth);
   const match = started.data.match;
-  const result = await record(
-    { matchId: match.id, score: { [a]: match.race[a], [b]: 0 } },
-    auth
-  );
+  const result = await record({ matchId: match.id, score: { [a]: match.race[a], [b]: 0 } }, auth);
   return { id: match.id, result };
 }
 
@@ -139,10 +139,7 @@ describe('due pairings', () => {
   });
 
   test('nothing is played past the cycle limit', async () => {
-    await db
-      .collection('palaestra_leagues')
-      .doc('tue')
-      .update({ 'settings.cycleLimit': 1 });
+    await db.collection('palaestra_leagues').doc('tue').update({ 'settings.cycleLimit': 1 });
     await play('ann', 'bob');
     await refused(
       start({ leagueId: 'tue', playerIds: ['ann', 'bob'], gameType: 8 }, APP_ADMIN),
