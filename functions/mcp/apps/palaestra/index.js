@@ -31,8 +31,9 @@ const { pairingId } = require('../../../palaestra/players');
 //
 // Later epics add their tools here (PL10): the live scorer's (P-300), the
 // rolling round-robin's (P-400: `advance_cycle`, and the cycle in
-// `get_league`, `get_standings` and `preview_race`, P-401) and tournaments'
-// (P-500).
+// `get_league`, `get_standings` and `preview_race`, P-401; `record_forfeit`,
+// `overdue_report` and `apply_sweep`, with forfeits in `list_matches` and
+// `get_match`, P-402) and tournaments' (P-500).
 
 const APP_ID = 'palaestra';
 const ID = /^[A-Za-z0-9_-]{1,128}$/;
@@ -192,6 +193,25 @@ function scoreLine(match, names) {
   return `${names[a] || a} ${s[a] ?? 0} : ${s[b] ?? 0} ${names[b] || b}`;
 }
 
+// A forfeit's who, how and which cycle (P-402), null for any other match. Its
+// racks, if it was a live match conceded, are listed but count for nothing.
+function forfeitView(m, names) {
+  if (m.status !== 'forfeit' || !m.forfeit) return null;
+  const by = (m.forfeit.byIds || []).map((id) => ({ id, name: names[id] || id }));
+  return {
+    by,
+    kind: m.forfeit.kind || 'explicit',
+    cycle: m.forfeit.cycle || null,
+    says:
+      by.length === 1
+        ? `${by[0].name} forfeited` +
+          (m.winnerId ? `: ${names[m.winnerId] || m.winnerId} is given the match` : '') +
+          ', with no games counted.'
+        : `${by.map((p) => p.name).join(' and ')} both forfeited: a loss for each, with no games counted.`,
+    racksNotCounted: Array.isArray(m.games) ? m.games.length : 0,
+  };
+}
+
 function matchView(id, m, names) {
   const [a, b] = m.playerIds || [];
   return out({
@@ -206,7 +226,7 @@ function matchView(id, m, names) {
       raceTo: m.race ? m.race[pid] : null,
       games: m.score ? m.score[pid] : null,
     })),
-    score: scoreLine(m, names),
+    score: m.status === 'forfeit' ? null : scoreLine(m, names),
     winner: m.winnerId ? { id: m.winnerId, name: names[m.winnerId] || m.winnerId } : null,
     oddsWeaker: m.race ? m.race.oddsWeaker : null,
     firstBreak: m.firstBreak
@@ -216,6 +236,7 @@ function matchView(id, m, names) {
     startedAt: m.startedAt || null,
     finalAt: m.finalAt || null,
     voidReason: m.voidReason || null,
+    forfeit: forfeitView(m, names),
     page: page(`league/${m.leagueId}/matches/${id}`),
   });
 }
@@ -245,7 +266,7 @@ function gamesView(m, names) {
 /**
  *   palaestraApp({ db, services })
  *     db: firebase-admin's Firestore
- *     services(): { players, leagues, matches, preview, ratings }, the
+ *     services(): { players, leagues, matches, forfeits, preview, ratings }, the
  *       callables' services (functions/palaestra/*.js), built on first use
  */
 function palaestraApp({ db, services }) {
@@ -484,12 +505,13 @@ function palaestraApp({ db, services }) {
   const listMatches = {
     name: 'list_matches',
     description:
-      'List matches, newest first: in a league, of a player, in a state (live, final, void), ' +
-      'or started between two dates. Each with its players, race, score and winner.',
+      'List matches, newest first: in a league, of a player, in a state (live, final, void, ' +
+      'forfeit), or started between two dates. Each with its players, race, score and winner; ' +
+      'a forfeit says who forfeited, how (explicit or by the sweep) and for which cycle.',
     inputSchema: {
       league: LEAGUE.optional(),
       player: PLAYER.optional(),
-      status: z.enum(['live', 'final', 'void']).optional(),
+      status: z.enum(['live', 'final', 'void', 'forfeit']).optional(),
       from: z.string().max(40).optional().describe('Started on or after (an ISO date).'),
       to: z.string().max(40).optional().describe('Started before (an ISO date).'),
       limit: z.number().int().min(1).max(200).optional().describe('At most this many (50).'),
@@ -532,7 +554,7 @@ function palaestraApp({ db, services }) {
   const getMatch = {
     name: 'get_match',
     description:
-      'A match: its players, locked race and odds, who broke first and the break format, score, winner, state and times, and its racks one by one if they were scored that way.',
+      'A match: its players, locked race and odds, who broke first and the break format, score, winner, state and times, and its racks one by one if they were scored that way. A forfeit says who forfeited and which cycle it settled; any racks it keeps count for nothing.',
     inputSchema: { match: MATCH },
     annotations: readOnly,
     handler: async (ctx, args) => {
@@ -814,6 +836,94 @@ function palaestraApp({ db, services }) {
     },
   };
 
+  // ── Write: forfeits and the sweep (P-402) ─────────────
+  const recordForfeit = {
+    name: 'record_forfeit',
+    description:
+      'Record a forfeit of a pairing in a league, by one player or both: the pairing counts it ' +
+      'for the cycle, the other player is given a match win (2 points) and the forfeiter a ' +
+      'loss, with no games counted; ratings never change. A live match between the two ' +
+      'becomes the forfeit, its racks kept but counted for nothing. Void it with void_match ' +
+      'to give the pairing its count back.',
+    inputSchema: {
+      league: LEAGUE,
+      playerA: PLAYER,
+      playerB: PLAYER,
+      forfeitedBy: z
+        .array(PLAYER)
+        .min(1)
+        .max(2)
+        .describe('Who forfeits: playerA, playerB, or both of them.'),
+    },
+    annotations: writes,
+    handler: async (ctx, args) => {
+      const [league, a, b] = await Promise.all([
+        leagues()(args.league),
+        players()(args.playerA),
+        players()(args.playerB),
+      ]);
+      const by = await Promise.all(args.forfeitedBy.map((name) => players()(name)));
+      return run(async () =>
+        answer(
+          await services().forfeits.forfeit(callerOf(ctx), {
+            leagueId: league.id,
+            playerIds: [a.id, b.id],
+            byIds: by.map((p) => p.id),
+          })
+        )
+      );
+    },
+  };
+
+  const overdueReport = {
+    name: 'overdue_report',
+    description:
+      'The maintenance sweep’s list: the pairings between current players owing at least the ' +
+      'league’s overdue-after past cycles, most owed first. Each row has the cycles it owes ' +
+      '(`owed`), both players’ behind counts and the suggested choice: the player more behind ' +
+      'forfeits (forfeitA, forfeitB, A being the first named), and equally behind, waive. ' +
+      'Read it, then apply_sweep with the choices you want.',
+    inputSchema: { league: LEAGUE },
+    annotations: readOnly,
+    handler: async (ctx, args) => {
+      const { id } = await leagues()(args.league);
+      return run(async () =>
+        answer(await services().forfeits.report(callerOf(ctx), { leagueId: id }))
+      );
+    },
+  };
+
+  const applySweep = {
+    name: 'apply_sweep',
+    description:
+      'Apply the maintenance sweep: each row a pairing (its `pairingId` from overdue_report), ' +
+      'a choice and the past cycles `owed` the report said. Every past cycle owed is settled: ' +
+      'forfeitA or forfeitB, one forfeit per cycle by that player; both, a double forfeit per ' +
+      'cycle; waive, no match and no points; leave, nothing. A row whose pairing has moved ' +
+      'since the report (its `owed` differs) is refused and the rest applied. Standings ' +
+      'change; ratings never do.',
+    inputSchema: {
+      league: LEAGUE,
+      rows: z
+        .array(
+          z.object({
+            pairingId: z.string().regex(ID, 'a pairing id, from overdue_report'),
+            choice: z.enum(['forfeitA', 'forfeitB', 'both', 'waive', 'leave']),
+            owed: z.number().int().min(1).max(100).describe('The past cycles the report said.'),
+          })
+        )
+        .min(1)
+        .max(1000),
+    },
+    annotations: destructive,
+    handler: async (ctx, args) => {
+      const { id } = await leagues()(args.league);
+      return run(async () =>
+        answer(await services().forfeits.sweep(callerOf(ctx), { leagueId: id, rows: args.rows }))
+      );
+    },
+  };
+
   // ── Write: matches ────────────────────────────────────
   const recordMatch = {
     name: 'record_match',
@@ -1044,6 +1154,9 @@ function palaestraApp({ db, services }) {
       addPlayersToLeague,
       removePlayerFromLeague,
       advanceCycle,
+      recordForfeit,
+      overdueReport,
+      applySweep,
       recordMatch,
       editMatch,
       editGames,
@@ -1072,6 +1185,7 @@ function register(registry) {
         }),
         leagues: require('../../../palaestra/leagues').createLeagueService({ db, auth }),
         matches: require('../../../palaestra/matches').createMatchService({ db }),
+        forfeits: require('../../../palaestra/forfeits').createForfeitService({ db }),
         preview: require('../../../palaestra/preview').createRacePreviewService({ db }),
         ratings: require('../../../palaestra/recompute').createRecomputeService({ db }),
       };

@@ -342,7 +342,7 @@ describe('the Standings tab', () => {
       await more.click();
       await expect(more.getAttribute('aria-expanded')).resolves.toBe('true');
       await expect(text(page, '#pal-standing-more-p1')).resolves.toMatch(
-        /Games\s+9–7 \(56%\)\s+Rating\s+455 \(provisional\)\s+Hill losses\s+1\s+Behind\s+1 overdue pairing$/
+        /Games\s+9–7 \(56%\)\s+Rating\s+455 \(provisional\)\s+Hill losses\s+1\s+Behind\s+1 overdue pairing\s+Forfeits\s+0 won by forfeit, 0 forfeited$/
       );
       await more.click();
       await expect(visible(page, '#pal-standing-more-p1')).resolves.toBe(false);
@@ -408,13 +408,7 @@ describe('home', () => {
       await page.locator('#pal-play-next:not(.hidden)').waitFor();
       await expect(
         page.locator('.pal-league[data-id="tue"] .pal-tag').allInnerTexts()
-      ).resolves.toEqual([
-        'Player',
-        'Cycle 3',
-        'Rank 2 of 4',
-        '5 points',
-        '⚠ Behind on 1 pairing',
-      ]);
+      ).resolves.toEqual(['Player', 'Cycle 3', 'Rank 2 of 4', '5 points', '⚠ Behind on 1 pairing']);
       await expect(
         page.locator('.pal-league[data-id="old"] .pal-tag').allInnerTexts()
       ).resolves.toEqual(['Player', 'Archived', 'Rank 1 of 2', '6 points']);

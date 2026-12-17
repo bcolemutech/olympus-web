@@ -10,6 +10,7 @@ const { canManage, actorOf } = require('./access');
 const { pairingId } = require('./players');
 const cycles = require('./cycles');
 const { readPairings, withPairing, advanceIn } = require('./advance');
+const { createStandingsService } = require('./standings');
 
 /**
  * The Palaestra's matches (planning/the-palaestra-design.md §5.3, §6.2, §6.3,
@@ -50,6 +51,12 @@ const { readPairings, withPairing, advanceIn } = require('./advance');
  * the league on to its next cycle in the same transaction (./advance.js), so
  * the standings the trigger rebuilds have the new cycle's behind counts. A
  * void never moves the cycle back.
+ *
+ * **Forfeits** (§7.3; CY3–CY5, D10, P-402 / #1029) are `forfeits.js`'s. A
+ * forfeit is a match (`status: 'forfeit'`) that counts its pairing and the
+ * standings, never the ratings, and it can't be scored or edited. Voiding one
+ * (the admins, as a final match) gives the pairing its count back, and the
+ * league's standings are rebuilt, since no rating refit does it.
  *
  * **Who breaks** (§6.1; MA1–MA3, P-301 / #1014): the lag or the coin settled
  * it at the table and nothing about either is kept. The setup names who
@@ -208,6 +215,7 @@ function createMatchService({ db, now = () => Timestamp.now() }) {
   const playersRef = db.collection(PLAYERS);
   const leaguesRef = db.collection(LEAGUES);
   const matchesRef = db.collection(MATCHES);
+  const standings = createStandingsService({ db });
 
   // Whether the caller may start or record a match between these players (D6).
   function mayPlay(caller, league, players) {
@@ -372,7 +380,9 @@ function createMatchService({ db, now = () => Timestamp.now() }) {
         throw refused(
           match.status === 'final'
             ? 'This match is recorded already. An admin can edit its score.'
-            : 'This match was voided.'
+            : match.status === 'forfeit'
+              ? 'This match was forfeited.'
+              : 'This match was voided.'
         );
       }
       const [a, b] = match.playerIds;
@@ -482,7 +492,11 @@ function createMatchService({ db, now = () => Timestamp.now() }) {
     }
     if (match.status !== 'live') {
       throw refused(
-        match.status === 'final' ? 'This match is recorded already.' : 'This match was voided.'
+        match.status === 'final'
+          ? 'This match is recorded already.'
+          : match.status === 'forfeit'
+            ? 'This match was forfeited.'
+            : 'This match was voided.'
       );
     }
     return { ref, match, names, games: Array.isArray(match.games) ? match.games : [] };
@@ -634,6 +648,9 @@ function createMatchService({ db, now = () => Timestamp.now() }) {
       const { league, players, names } = await readSides(tx, match);
       const [a, b] = match.playerIds;
       if (match.status === 'void') throw refused('This match was voided.');
+      if (match.status === 'forfeit') {
+        throw refused('This match was forfeited: its racks count for nothing and can’t be edited.');
+      }
       if (match.status === 'live') {
         if (!mayPlay(caller, league, players)) {
           throw new HttpsError(
@@ -758,7 +775,9 @@ function createMatchService({ db, now = () => Timestamp.now() }) {
         throw refused(
           match.status === 'live'
             ? 'This match has no result yet: record it instead.'
-            : 'A voided match can’t be edited.'
+            : match.status === 'forfeit'
+              ? 'A forfeit has no score to edit. Void it to give the pairing its count back.'
+              : 'A voided match can’t be edited.'
         );
       }
       if (Array.isArray(match.games) && match.games.length) {
@@ -792,7 +811,8 @@ function createMatchService({ db, now = () => Timestamp.now() }) {
   // ── Void (a live match: its players too; a final one: admins) ──
   async function voidMatch(caller, data) {
     const reason = cleanReason(data.reason);
-    return db.runTransaction(async (tx) => {
+    let forfeited = null;
+    const result = await db.runTransaction(async (tx) => {
       const { ref, match } = await readMatch(tx, data.matchId);
       const { league, players, names } = await readSides(tx, match);
       if (match.status === 'live') {
@@ -804,8 +824,12 @@ function createMatchService({ db, now = () => Timestamp.now() }) {
         }
       } else {
         requireAdmin(caller, league, 'void a recorded');
-        if (match.status !== 'final') throw refused('This match is voided already.');
+        if (match.status !== 'final' && match.status !== 'forfeit') {
+          throw refused('This match is voided already.');
+        }
       }
+      // A forfeit counts its pairing like a result, but isn't one its last (P-402).
+      forfeited = match.status === 'forfeit' ? match.leagueId : null;
       const [a, b] = match.playerIds;
       const pairingRef = leaguesRef.doc(match.leagueId).collection('pairings').doc(pairingId(a, b));
       const pairingSnap = await tx.get(pairingRef);
@@ -829,7 +853,7 @@ function createMatchService({ db, now = () => Timestamp.now() }) {
         const pairing = pairingSnap.data();
         const update = {};
         if (pairing.liveMatchId === ref.id) update.liveMatchId = null;
-        if (match.status === 'final') {
+        if (match.status === 'final' || match.status === 'forfeit') {
           update.played = Math.max(0, (pairing.played || 0) - 1);
           if (pairing.lastMatchId === ref.id) {
             const millis = (t) => (t && t.toMillis ? t.toMillis() : 0);
@@ -852,10 +876,16 @@ function createMatchService({ db, now = () => Timestamp.now() }) {
       });
       return {
         success: true,
-        message: `Voided ${names[a]} v ${names[b]}.`,
+        message:
+          match.status === 'forfeit'
+            ? `Voided the forfeit between ${names[a]} and ${names[b]}.`
+            : `Voided ${names[a]} v ${names[b]}.`,
         data: { match: { id: ref.id, ...plain({ ...match, ...changes }) } },
       };
     });
+    // A forfeit is in the standings, which no refit follows: build them again.
+    if (forfeited) await standings.rebuild([forfeited]);
+    return result;
   }
 
   return { start, record, edit, void: voidMatch, recordGame, undoGame, editGames };

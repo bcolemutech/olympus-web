@@ -390,13 +390,15 @@ describe('palaestraUpdatePlayer', () => {
   });
 
   test('keeps a league’s standings in step with the name and rating', async () => {
-    await seed([
+    await seed(
       [
-        'palaestra_leagues/tue/standings',
-        'p1',
-        { name: 'Pat', tier: 4, displayRating: 400, points: 6 },
-      ],
-    ].map(([c, id, d]) => [c, id, d]));
+        [
+          'palaestra_leagues/tue/standings',
+          'p1',
+          { name: 'Pat', tier: 4, displayRating: 400, points: 6 },
+        ],
+      ].map(([c, id, d]) => [c, id, d])
+    );
     await call(
       functions.palaestraUpdatePlayer,
       { playerId: 'p1', name: 'Patricia', seedRating: 610 },
@@ -556,7 +558,11 @@ describe('palaestraLinkPlayerAccount', () => {
   });
 
   test('a league admin links a player in their league, and each change is logged', async () => {
-    await call(functions.palaestraLinkPlayerAccount, { playerId: 'p1', uid: 'u-ann' }, LEAGUE_ADMIN);
+    await call(
+      functions.palaestraLinkPlayerAccount,
+      { playerId: 'p1', uid: 'u-ann' },
+      LEAGUE_ADMIN
+    );
     await call(functions.palaestraLinkPlayerAccount, { playerId: 'p1', uid: null }, LEAGUE_ADMIN);
     const entries = (await audits()).sort((a, b) => a.action.localeCompare(b.action));
     expect(entries.map((e) => [e.actor, e.action])).toEqual([
@@ -673,7 +679,11 @@ describe('palaestraInvitePlayer', () => {
     mockEmailFails = true;
     jest.spyOn(console, 'error').mockImplementation(() => {});
     await refused(
-      call(functions.palaestraInvitePlayer, { playerId: 'p1', email: 'new@example.com' }, APP_ADMIN),
+      call(
+        functions.palaestraInvitePlayer,
+        { playerId: 'p1', email: 'new@example.com' },
+        APP_ADMIN
+      ),
       'internal'
     );
     expect(mockUsers.size).toBe(0);
@@ -940,8 +950,14 @@ describe('palaestraMergePlayers', () => {
   test('the keeper takes the duplicate’s account when they have none, and the leagues’ members follow', async () => {
     mockUsers.set('u-d', { email: 'd@example.com', claims: { apps: ['palaestra'] } });
     await db.collection('palaestra_players').doc('d').update({ uid: 'u-d' });
-    await db.collection('palaestra_leagues').doc('tue').update({ memberUids: ['u-d'] });
-    await db.collection('palaestra_leagues').doc('thu').update({ memberUids: ['u-d'] });
+    await db
+      .collection('palaestra_leagues')
+      .doc('tue')
+      .update({ memberUids: ['u-d'] });
+    await db
+      .collection('palaestra_leagues')
+      .doc('thu')
+      .update({ memberUids: ['u-d'] });
     await merge();
     expect((await get('palaestra_players', 'k')).uid).toBe('u-d');
     expect((await get('palaestra_leagues', 'tue')).memberUids).toEqual(['u-d']);
@@ -951,7 +967,10 @@ describe('palaestraMergePlayers', () => {
   test('the keeper keeps their own account, and the duplicate’s uid leaves the members', async () => {
     await db.collection('palaestra_players').doc('k').update({ uid: 'u-k' });
     await db.collection('palaestra_players').doc('d').update({ uid: null });
-    await db.collection('palaestra_leagues').doc('tue').update({ memberUids: ['u-k'] });
+    await db
+      .collection('palaestra_leagues')
+      .doc('tue')
+      .update({ memberUids: ['u-k'] });
     await merge();
     expect((await get('palaestra_players', 'k')).uid).toBe('u-k');
     // The keeper's account is now a member of Thursday too.
@@ -971,14 +990,21 @@ describe('palaestraMergePlayers', () => {
       .collection('palaestra_matches')
       .doc('m9')
       .set({ leagueId: 'tue', playerIds: ['k', 'd'], score: { k: 5, d: 1 }, winnerId: 'k' });
-    await refused(merge(), 'failed-precondition', 'They have played each other. Void those matches first, then merge.');
+    await refused(
+      merge(),
+      'failed-precondition',
+      'They have played each other. Void those matches first, then merge.'
+    );
     expect((await db.collection('palaestra_players').doc('d').get()).exists).toBe(true);
     expect((await get('palaestra_matches', 'm2')).playerIds).toEqual(['d', 'x']);
     expect(await audits()).toEqual([]);
   });
 
   test('refuses when both are entered in the same tournament', async () => {
-    await db.collection('palaestra_tournaments').doc('t1').update({ entrantIds: ['k', 'd', 'x'] });
+    await db
+      .collection('palaestra_tournaments')
+      .doc('t1')
+      .update({ entrantIds: ['k', 'd', 'x'] });
     await refused(merge(), 'failed-precondition');
   });
 
@@ -989,9 +1015,15 @@ describe('palaestraMergePlayers', () => {
   });
 
   test('a league admin may merge two players whose leagues they all run, and not otherwise', async () => {
-    await db.collection('palaestra_leagues').doc('thu').update({ admins: ['eve'] });
+    await db
+      .collection('palaestra_leagues')
+      .doc('thu')
+      .update({ admins: ['eve'] });
     await refused(merge(LEAGUE_ADMIN), 'permission-denied'); // Thursday isn't theirs
-    await db.collection('palaestra_leagues').doc('thu').update({ admins: ['lea'] });
+    await db
+      .collection('palaestra_leagues')
+      .doc('thu')
+      .update({ admins: ['lea'] });
     await merge(LEAGUE_ADMIN);
     expect((await db.collection('palaestra_players').doc('d').get()).exists).toBe(false);
   });

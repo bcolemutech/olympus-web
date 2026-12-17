@@ -14,7 +14,8 @@
   // the cycle, how many of its pairings are played and when it moves on, or
   // "All cycles played" at its limit (CY6), worked out by cycles.js from the
   // pairings, which are read again each time a tab opens. Settings has
-  // **Advance cycle** for its admins, which asks first.
+  // **Advance cycle** for its admins, which asks first. Its admins also have a
+  // Maintenance tab (maintenance.js, P-402 / #1029): the overdue sweep.
 
   var Palaestra = window.Palaestra;
   var state = Palaestra.state;
@@ -28,7 +29,8 @@
   var LIMITS = config.LEAGUE_LIMITS;
   var MEMBERS_LIMIT = 200;
   var PICKER_LIMIT = 500;
-  var TABS = ['standings', 'matches', 'players', 'tournaments', 'settings'];
+  var TABS = ['standings', 'matches', 'players', 'tournaments', 'maintenance', 'settings'];
+  var ADMIN_TABS = ['maintenance', 'settings'];
 
   var current = null; // { id, data, members, pairings, admin } while a league is shown
   var tab = 'standings';
@@ -242,11 +244,11 @@
   }
 
   function drawTabs() {
-    var shown = TABS.indexOf(tab) !== -1 && (tab !== 'settings' || current.admin);
+    var shown = TABS.indexOf(tab) !== -1 && (ADMIN_TABS.indexOf(tab) === -1 || current.admin);
     if (!shown) tab = 'standings';
     document.querySelectorAll('#pal-league-tabs [data-tab]').forEach(function (button) {
       var name = button.dataset.tab;
-      var visible = name !== 'settings' || current.admin;
+      var visible = ADMIN_TABS.indexOf(name) === -1 || current.admin;
       Palaestra.show(button, visible);
       var selected = name === tab;
       button.setAttribute('aria-selected', selected ? 'true' : 'false');
@@ -255,6 +257,7 @@
     });
     if (tab === 'standings') Palaestra.standings.show(current);
     if (tab === 'matches') Palaestra.matches.show(current, sub, extra);
+    if (tab === 'maintenance') Palaestra.maintenance.show(current);
     var profile = tab === 'players' && !!sub;
     Palaestra.show($('pal-members-view'), !profile);
     Palaestra.show($('pal-profile'), profile);

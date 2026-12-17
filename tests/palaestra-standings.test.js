@@ -82,10 +82,46 @@ describe('the tally and the ranking, by hand', () => {
 
   test('points, wins and losses, games and hill losses, from the league’s final matches only', () => {
     expect(standings.tally('tue', IDS, all)).toEqual({
-      ann: { points: 2, mw: 1, ml: 1, gw: 6, gl: 7, hillLosses: 0 },
-      bob: { points: 3, mw: 1, ml: 1, gw: 8, gl: 5, hillLosses: 1 },
-      cy: { points: 2, mw: 1, ml: 1, gw: 4, gl: 4, hillLosses: 0 },
-      dee: { points: 2, mw: 1, ml: 1, gw: 3, gl: 5, hillLosses: 0 },
+      ann: {
+        points: 2,
+        mw: 1,
+        ml: 1,
+        gw: 6,
+        gl: 7,
+        hillLosses: 0,
+        forfeitsFor: 0,
+        forfeitsAgainst: 0,
+      },
+      bob: {
+        points: 3,
+        mw: 1,
+        ml: 1,
+        gw: 8,
+        gl: 5,
+        hillLosses: 1,
+        forfeitsFor: 0,
+        forfeitsAgainst: 0,
+      },
+      cy: {
+        points: 2,
+        mw: 1,
+        ml: 1,
+        gw: 4,
+        gl: 4,
+        hillLosses: 0,
+        forfeitsFor: 0,
+        forfeitsAgainst: 0,
+      },
+      dee: {
+        points: 2,
+        mw: 1,
+        ml: 1,
+        gw: 3,
+        gl: 5,
+        hillLosses: 0,
+        forfeitsFor: 0,
+        forfeitsAgainst: 0,
+      },
     });
   });
 
@@ -210,6 +246,79 @@ beforeEach(async () => {
 });
 
 afterAll(() => functionsTest.cleanup());
+
+describe('forfeits in the tally (CY3, LG7; P-402 / #1029)', () => {
+  // A forfeit: no score, who forfeited in `forfeit.byIds`.
+  const forfeited = (a, b, byIds, over = {}) => ({
+    leagueId: 'tue',
+    tournamentId: null,
+    round: null,
+    playerIds: [a, b],
+    status: 'forfeit',
+    gameType: null,
+    race: null,
+    score: null,
+    winnerId: byIds.length === 1 ? (byIds[0] === a ? b : a) : null,
+    forfeit: { byIds, kind: 'explicit', cycle: 1 },
+    ...over,
+  });
+  const zero = { points: 0, mw: 0, ml: 0, gw: 0, gl: 0, hillLosses: 0 };
+
+  test('a forfeit is a match won (2 points) and a match lost (0), with no games', () => {
+    const rows = standings.tally('tue', IDS, [forfeited('ann', 'bob', ['ann'])]);
+    expect(rows.bob).toEqual({ ...zero, mw: 1, points: 2, forfeitsFor: 1, forfeitsAgainst: 0 });
+    expect(rows.ann).toEqual({ ...zero, ml: 1, forfeitsFor: 0, forfeitsAgainst: 1 });
+    expect(rows.cy).toEqual({ ...zero, forfeitsFor: 0, forfeitsAgainst: 0 });
+  });
+
+  test('a double forfeit is a loss for both, and a win for nobody', () => {
+    const rows = standings.tally('tue', IDS, [forfeited('cy', 'dee', ['cy', 'dee'])]);
+    for (const id of ['cy', 'dee']) {
+      expect(rows[id]).toEqual({ ...zero, ml: 1, forfeitsFor: 0, forfeitsAgainst: 1 });
+    }
+  });
+
+  test('it leaves game W–L, hill losses and game win % as they were', () => {
+    const rows = standings.tally('tue', IDS, [
+      ...Object.values(LEAGUE),
+      forfeited('ann', 'bob', ['bob']),
+    ]);
+    const plain = standings.tally('tue', IDS, Object.values(LEAGUE));
+    for (const id of IDS) {
+      expect({ gw: rows[id].gw, gl: rows[id].gl, hillLosses: rows[id].hillLosses }).toEqual({
+        gw: plain[id].gw,
+        gl: plain[id].gl,
+        hillLosses: plain[id].hillLosses,
+      });
+    }
+    expect(rows.ann).toMatchObject({ mw: plain.ann.mw + 1, points: plain.ann.points + 2 });
+    expect(rows.bob).toMatchObject({ ml: plain.bob.ml + 1, points: plain.bob.points });
+  });
+
+  test('a tournament’s, a void and another league’s forfeit count for nothing', () => {
+    const rows = standings.tally('tue', IDS, [
+      forfeited('ann', 'bob', ['ann'], { tournamentId: 'cup', round: 1 }),
+      forfeited('ann', 'bob', ['ann'], { status: 'void' }),
+      forfeited('ann', 'bob', ['ann'], { leagueId: 'thu' }),
+    ]);
+    for (const id of IDS) expect(rows[id]).toEqual({ ...zero, forfeitsFor: 0, forfeitsAgainst: 0 });
+  });
+
+  test('a player who forfeits more is ranked below one who wins by it', () => {
+    const table = standings.build(
+      'tue',
+      IDS,
+      [forfeited('ann', 'bob', ['ann']), forfeited('cy', 'dee', ['cy', 'dee'])],
+      {}
+    );
+    expect(table.map((r) => [r.id, r.rank])).toEqual([
+      ['bob', 1],
+      ['ann', 2],
+      ['cy', 2],
+      ['dee', 2],
+    ]);
+  });
+});
 
 describe('the table in Firestore', () => {
   test('a result rebuilds every league’s table, with ranks, ratings and tiers', async () => {
