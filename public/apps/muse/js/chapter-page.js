@@ -511,6 +511,10 @@
     var host = Muse.$('muse-ch-editor');
     Muse.show(host, true);
     Muse.show(Muse.$('muse-ch-text-input'), false);
+    // Where focus is as writing opens: the editor takes it once loaded only
+    // if it is still there, so typing begun in the title or notes while the
+    // editor loads stays where it was typed.
+    var focusedAtOpen = document.activeElement;
     loadEditor()
       .then(function (editor) {
         if (!writing || !chapter || chapter.id !== cid) return;
@@ -523,7 +527,10 @@
         });
         plain = false;
         writer.goToLine(line);
-        writer.focus();
+        var focusedNow = document.activeElement;
+        if (!focusedNow || focusedNow === focusedAtOpen || focusedNow === document.body) {
+          writer.focus();
+        }
       })
       .catch(function () {
         if (!writing) return;
