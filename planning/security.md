@@ -1,8 +1,8 @@
 # Olympus Security — Design Document v0.1
 
-**Status:** Draft. Gap sheet (§0) put to the owner 2026-12-17; no epics filed yet.
+**Status:** Gap sheet (§0) answered 2026-12-17 (SE1–SE7). Epics S-100 to S-600 filed 2026-12-17; stories for S-100 to S-300 filed (§4), the rest filed when next.
 **Project:** Olympus (`olympus-dfa00`)
-**Phase:** Olympus — Security, platform-wide, proposed prefix **S-**, proposed label `security`, milestone #29 Olympus — Security.
+**Phase:** Olympus — Security, platform-wide, prefix **S-**, label `security`, milestone #29 Olympus — Security.
 **Depends on:** nothing; each epic stands alone.
 
 Olympus has grown from one app to eight, with an MCP OAuth server, paid image and text models, user uploads and a public sign-up path. Its code is careful (rules tested against the emulators, PKCE S256 only, hashed refresh tokens, audited MCP calls), but the layers around the code have not kept up: the browser is told nothing about how to protect pages, nothing proves a call comes from our own pages, dependencies are not watched, and CI deploys with a long-lived key. This phase hardens those layers without changing how any app works.
@@ -33,15 +33,15 @@ Gaps found:
 - **User SVGs in Storage.** Town art and studio uploads accept `image/svg+xml` as uploaded; an SVG with script runs if opened directly from its Storage link.
 - **No disaster recovery written down.** No Firestore point-in-time recovery or scheduled export is configured in the repo, and no `SECURITY.md` or incident runbook exists.
 
-### Open questions (put to the owner 2026-12-17)
+### Decisions (answered 2026-12-17: the recommendation on all seven)
 
-- **SE1 — Prefix and label.** (a) `S-x00` epics, `S-xxx` stories, label `security`; (b) fold into each app's own prefix. **Recommend (a)**: the work is platform-wide.
-- **SE2 — Order.** Which epics, and which first. **Recommend** S-100 supply chain first (fixes known critical CVEs this week, small), then S-200 browser hardening, S-300 App Check and limits, S-400 accounts, S-500 uploads and rendering, S-600 recovery and monitoring.
-- **SE3 — CDN libraries.** (a) Keep unpkg, add SRI to every tag and a lint test that fails without it; (b) vendor the pinned files into `public/vendor/` and serve them ourselves. **Recommend (b)**: no third party at run time, a CSP of `'self'` for scripts, and no build step is added. Departs from the "CDN via unpkg" line in CLAUDE.md, so it needs the owner.
-- **SE4 — MFA.** Needs the Identity Platform upgrade (free up to 50,000 monthly users; TOTP costs nothing, SMS costs per message). (a) TOTP required for admins, optional for everyone else; (b) required for everyone; (c) not now. **Recommend (a).**
-- **SE5 — App Check.** reCAPTCHA Enterprise (free to 10,000 assessments a month). (a) Monitor two weeks, then enforce on callables, Firestore and Storage; (b) callables only; (c) not now. **Recommend (a).** The MCP endpoints stay on OAuth; App Check doesn't apply to Claude.
-- **SE6 — CI credentials.** (a) Workload Identity Federation (GitHub OIDC, no stored key), least-privilege deploy account, actions pinned to SHAs with Dependabot bumping them; (b) keep the key, rotate it yearly. **Recommend (a).**
-- **SE7 — Spend caps.** (a) Hard monthly cap on the studio (refuse jobs past it) plus a per-user daily turn limit on `loomPlayTurn` and GCP budget alerts; (b) alerts only. **Recommend (a)**, the figures set by the owner.
+- **SE1 — Prefix and label.** (a) `S-x00` epics, `S-xxx` stories, label `security`; (b) fold into each app's own prefix. **Decided (a)**: the work is platform-wide.
+- **SE2 — Order.** Which epics, and which first. **Decided:** S-100 supply chain first (fixes known critical CVEs this week, small), then S-200 browser hardening, S-300 App Check and limits, S-400 accounts, S-500 uploads and rendering, S-600 recovery and monitoring.
+- **SE3 — CDN libraries.** (a) Keep unpkg, add SRI to every tag and a lint test that fails without it; (b) vendor the pinned files into `public/vendor/` and serve them ourselves. **Decided (b)**: no third party at run time, a CSP of `'self'` for scripts, and no build step is added. Unpkg is the only third-party script origin (the Firebase SDK already comes from Hosting's `/__/firebase/`). S-201 changes CLAUDE.md's "CDN via unpkg" lines.
+- **SE4 — MFA.** Needs the Identity Platform upgrade (free up to 50,000 monthly users; TOTP costs nothing, SMS costs per message). (a) TOTP required for admins, optional for everyone else; (b) required for everyone; (c) not now. **Decided (a).**
+- **SE5 — App Check.** reCAPTCHA Enterprise (free to 10,000 assessments a month). (a) Monitor two weeks, then enforce on callables, Firestore and Storage; (b) callables only; (c) not now. **Decided (a).** The MCP endpoints stay on OAuth; App Check doesn't apply to Claude.
+- **SE6 — CI credentials.** (a) Workload Identity Federation (GitHub OIDC, no stored key), least-privilege deploy account, actions pinned to SHAs with Dependabot bumping them; (b) keep the key, rotate it yearly. **Decided (a).**
+- **SE7 — Spend caps.** (a) Hard monthly cap on the studio (refuse jobs past it) plus a per-user daily turn limit on `loomPlayTurn` and GCP budget alerts; (b) alerts only. **Decided (a).** The figures are settings with defaults (the studio cap at today's $50 warning figure), changed by the owner without code.
 
 ---
 
@@ -61,7 +61,7 @@ Non-goals: a third-party audit or penetration test (later, once this phase is do
 
 ## 2. Proposed epics
 
-Numbers follow the recommended order (SE2) and are provisional until the gap sheet is answered.
+Numbers follow the decided order (SE2).
 
 ### S-100 Supply chain and CI
 
@@ -120,7 +120,13 @@ These epics add no content to the Loom, so the grading rubric is unchanged.
 
 ## 4. Epics and sub-issues
 
-Filed once the gap sheet is answered.
+Filed 2026-12-17. Stories for S-400 to S-600 are filed when each is next.
 
-| Epic | Issue | Stories | State |
-| ---- | ----- | ------- | ----- |
+| Epic                                    | Issue | Stories                                                                                                                                      | State      |
+| --------------------------------------- | ----- | -------------------------------------------------------------------------------------------------------------------------------------------- | ---------- |
+| S-100 Supply chain and CI               | #1034 | S-101 dependencies (#1040), S-102 scanning and branch protection (#1041), S-103 deploys without a key (#1042), S-104 pinned actions (#1043)  | 📋 Next    |
+| S-200 Browser hardening                 | #1035 | S-201 vendored libraries (#1044), S-202 headers (#1045), S-203 CSP report-only (#1046), S-204 CSP enforced (#1047), S-205 HTML sinks (#1048) | 📋 Planned |
+| S-300 App Check and abuse limits        | #1036 | S-301 App Check (#1049), S-302 rate limits (#1050), S-303 spending caps (#1051), S-304 App Check enforced (#1052)                            | 📋 Planned |
+| S-400 Accounts and admin                | #1037 | Filed when next                                                                                                                              | 📋 Planned |
+| S-500 Uploads and rendering             | #1038 | Filed when next                                                                                                                              | 📋 Planned |
+| S-600 Recovery, monitoring and response | #1039 | Filed when next                                                                                                                              | 📋 Planned |
