@@ -473,6 +473,7 @@ describe('a league’s page', () => {
         'Players',
         'Tournaments',
         'Maintenance',
+        'Audit',
         'Settings',
       ]);
       await expect(page.locator('#pal-league-tabs [aria-selected=true]').innerText()).resolves.toBe(

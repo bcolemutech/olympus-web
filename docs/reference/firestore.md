@@ -100,7 +100,7 @@ A league holds its `name`, `status` (`active` or `archived`), settings, `admins[
 
 **Access:** App admins, and a league's admins for the entries that name their league (`leagueId`, null for an entry outside any league); every client write denied (P-102)
 
-The Palaestra's change log: `actor`, `action`, `leagueId`, `target`, `before`, `after` and `at`. A league admin lists theirs by `where('leagueId', '==', id)`.
+The Palaestra's change log: `actor`, `action`, `leagueId`, `target`, `before`, `after` and `at`. A league admin lists theirs by `where('leagueId', '==', id)`. The Audit screen and tab (P-403) read it newest first, 50 at a time, filtered by league (`== id`, or `== null` for entries outside any league), `action`, `actor` (`in [uid, 'mcp:' + uid]`, so the connector's changes for an account come with its own) and a range of `at`, each combination served by a composite index ending in `at` descending (`leagueId`, `action`, `actor` and every pair of them, in `firestore.indexes.json`). The rules are unchanged: a league admin's query must name its league.
 
 ## `palaestra_meta/ratings`
 

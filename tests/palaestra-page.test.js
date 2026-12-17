@@ -222,7 +222,7 @@ describe('a player’s home screen', () => {
   run('shows no admin entry points', { claims: PLAYER, uid: 'zed' }, async (page) => {
     await page.locator('#pal-leagues-empty:not(.hidden)').waitFor();
     await expect(page.locator('#pal-admin').isHidden()).resolves.toBe(true);
-    await expect(page.locator('[data-entry]').count()).resolves.toBe(2);
+    await expect(page.locator('[data-entry]').count()).resolves.toBe(3);
     await expect(page.locator('[data-entry]').first().isVisible()).resolves.toBe(false);
   });
 
@@ -321,9 +321,13 @@ describe('an app admin’s home screen', () => {
     await page.locator('#pal-admin:not(.hidden)').waitFor();
     await expect(page.locator('#pal-admin h2').innerText()).resolves.toMatch(/Admin/i);
     const entries = await page.locator('[data-entry]').allInnerTexts();
-    expect(entries.map((t) => t.replace(/\s+/g, ' ').trim())).toEqual(['Players', 'Leagues']);
-    // Both are open now (Players by P-201, Leagues by P-202).
-    for (const entry of ['players', 'leagues']) {
+    expect(entries.map((t) => t.replace(/\s+/g, ' ').trim())).toEqual([
+      'Players',
+      'Leagues',
+      'Audit log',
+    ]);
+    // All are open now (Players by P-201, Leagues by P-202, the audit log by P-403).
+    for (const entry of ['players', 'leagues', 'audit']) {
       await expect(
         page.locator(`[data-entry="${entry}"]`).getAttribute('aria-disabled')
       ).resolves.toBeNull();
@@ -362,7 +366,7 @@ describe('on a phone (§13.1)', () => {
         ),
       }));
       expect(sizes.wide).toBe(false);
-      expect(sizes.heights).toHaveLength(2);
+      expect(sizes.heights).toHaveLength(3);
       sizes.heights.forEach((h) => expect(h).toBeGreaterThanOrEqual(48));
     }
   );

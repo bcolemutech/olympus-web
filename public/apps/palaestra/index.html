@@ -70,6 +70,9 @@
             <li>
               <button type="button" class="pal-btn" data-entry="leagues">Leagues</button>
             </li>
+            <li>
+              <button type="button" class="pal-btn" data-entry="audit">Audit log</button>
+            </li>
           </ul>
         </nav>
       </section>
@@ -130,6 +133,15 @@
         </div>
       </section>
 
+      <!-- ── The Audit screen (admin; P-403) ── -->
+      <section id="pal-audit" class="hidden" aria-labelledby="pal-audit-title">
+        <button type="button" class="pal-back" id="pal-audit-back">&larr; The Palaestra</button>
+        <h1 class="app-title pal-title" id="pal-audit-title">Audit log</h1>
+        <p class="app-subtitle">Every change the Palaestra makes, newest first.</p>
+        <div class="app-divider pal-divider"></div>
+        <div id="pal-audit-host"></div>
+      </section>
+
       <!-- ── A league's page (P-202) ── -->
       <section id="pal-league" class="hidden" aria-labelledby="pal-league-title">
         <button type="button" class="pal-back" id="pal-league-back">&larr; The Palaestra</button>
@@ -152,6 +164,7 @@
           <button type="button" role="tab" class="pal-tab hidden" data-tab="maintenance">
             Maintenance
           </button>
+          <button type="button" role="tab" class="pal-tab hidden" data-tab="audit">Audit</button>
           <button type="button" role="tab" class="pal-tab hidden" data-tab="settings">
             Settings
           </button>
@@ -220,6 +233,11 @@
           <div id="pal-maintenance"></div>
         </div>
 
+        <div role="tabpanel" id="pal-tab-audit" class="hidden">
+          <!-- The league's changes, read only (P-403) -->
+          <div id="pal-audit-league"></div>
+        </div>
+
         <div role="tabpanel" id="pal-tab-settings" class="hidden">
           <!-- Move the cycle on by hand (P-401) -->
           <section class="pal-card hidden" id="pal-cycle-admin" aria-label="Cycle"></section>
@@ -247,6 +265,7 @@
     <script src="/apps/palaestra/js/standings.js"></script>
     <script src="/apps/palaestra/js/profile.js"></script>
     <script src="/apps/palaestra/js/maintenance.js"></script>
+    <script src="/apps/palaestra/js/audit.js"></script>
     <script src="/apps/palaestra/js/league.js"></script>
     <script src="/apps/palaestra/js/app.js"></script>
 

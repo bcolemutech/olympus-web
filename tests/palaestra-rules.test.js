@@ -302,6 +302,50 @@ describe('the audit log', () => {
     await assertFails(getDocs(collection(db('ann'), 'palaestra_audit')));
   });
 
+  // The Audit screen and tab ask like this (P-403): a league, an action, who, a
+  // date range, newest first, a page at a time.
+  test('is read as the page asks: filtered, newest first, a page at a time', async () => {
+    const log = (user) => collection(user, 'palaestra_audit');
+    const asked = (...parts) => query(log(db('ann')), ...parts);
+    const mine = [where('leagueId', '==', 'tue'), orderBy('at', 'desc'), limit(51)];
+    await assertSucceeds(getDocs(asked(...mine)));
+    await assertSucceeds(
+      getDocs(
+        asked(
+          where('leagueId', '==', 'tue'),
+          where('action', '==', 'match.result'),
+          where('actor', 'in', ['ann', 'mcp:ann']),
+          where('at', '>=', new Date(0)),
+          where('at', '<', new Date(2e12)),
+          orderBy('at', 'desc'),
+          limit(51)
+        )
+      )
+    );
+    // Another league's, the ones with no league (merges, invites) and a filter
+    // that doesn't name the league are refused, whatever else is asked.
+    await assertFails(
+      getDocs(asked(where('leagueId', '==', 'thu'), orderBy('at', 'desc'), limit(51)))
+    );
+    await assertFails(
+      getDocs(asked(where('leagueId', '==', null), orderBy('at', 'desc'), limit(51)))
+    );
+    await assertFails(
+      getDocs(asked(where('action', '==', 'match.result'), orderBy('at', 'desc'), limit(51)))
+    );
+    await assertFails(getDocs(query(log(db('bea')), ...mine)));
+    // An app admin asks for any of them, or all.
+    const boss = db('boss', APP_ADMIN);
+    for (const filter of [
+      [where('leagueId', '==', 'thu')],
+      [where('leagueId', '==', null)],
+      [where('action', '==', 'match.result')],
+      [],
+    ]) {
+      await assertSucceeds(getDocs(query(log(boss), ...filter, orderBy('at', 'desc'), limit(51))));
+    }
+  });
+
   test('is refused to a plain member, a user in no league, and one without the claim', async () => {
     await assertFails(read(db('bea'), audit('tue')));
     await assertFails(read(db('zed'), audit('tue')));

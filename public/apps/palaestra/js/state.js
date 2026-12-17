@@ -90,7 +90,7 @@
 
   // The screens, by their address in the page: '' is home, '#players' the
   // Players screen and '#leagues' the Leagues screen (an app admin's), and
-  // '#league/<id>' a league's page, on its tab: '#league/<id>/players', and
+  // '#audit' the Audit screen (P-403), '#league/<id>' a league's page, on its tab: '#league/<id>/players', and
   // on the Matches tab a match or the setup: '#league/<id>/matches/<matchId>'
   // or '.../matches/new' (P-205), the setup with an opponent chosen:
   // '.../matches/new/<playerId>', and on the Players tab a player's profile:
@@ -103,6 +103,7 @@
     var admin = Palaestra.state.roles.appAdmin;
     if (parts[0] === 'players' && admin) return { screen: 'players' };
     if (parts[0] === 'leagues' && admin) return { screen: 'leagues' };
+    if (parts[0] === 'audit' && admin) return { screen: 'audit' };
     if (parts[0] === 'league' && LEAGUE_ID.test(parts[1] || '')) {
       var deep = parts[2] === 'matches' || parts[2] === 'players';
       var sub = deep && LEAGUE_ID.test(parts[3] || '') ? parts[3] : '';
@@ -123,6 +124,7 @@
     home: ['pal-home', 'home'],
     players: ['pal-players', 'players'],
     leagues: ['pal-leagues-page', 'leagues'],
+    audit: ['pal-audit', 'audit'],
     league: ['pal-league', 'league'],
   };
 
