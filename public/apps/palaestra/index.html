@@ -135,6 +135,8 @@
         <button type="button" class="pal-back" id="pal-league-back">&larr; The Palaestra</button>
         <h1 class="app-title pal-title" id="pal-league-title"></h1>
         <p class="pal-league-tags" id="pal-league-tags"></p>
+        <!-- Where the league is in its cycle (P-401) -->
+        <p class="pal-cycle hidden" id="pal-league-cycle" role="status"></p>
         <div class="app-divider pal-divider"></div>
 
         <p class="pal-error hidden" id="pal-league-error" role="alert"></p>
@@ -211,6 +213,8 @@
         </div>
 
         <div role="tabpanel" id="pal-tab-settings" class="hidden">
+          <!-- Move the cycle on by hand (P-401) -->
+          <section class="pal-card hidden" id="pal-cycle-admin" aria-label="Cycle"></section>
           <form class="pal-card pal-form" id="pal-league-settings" novalidate></form>
         </div>
       </section>
@@ -223,6 +227,7 @@
     <script src="/apps/palaestra/js/config.js"></script>
     <script src="/apps/palaestra/js/race.js"></script>
     <script src="/apps/palaestra/js/breaks.js"></script>
+    <script src="/apps/palaestra/js/cycles.js"></script>
     <script src="/apps/palaestra/js/state.js"></script>
     <script src="/apps/palaestra/js/outbox.js"></script>
     <script src="/apps/palaestra/js/home.js"></script>

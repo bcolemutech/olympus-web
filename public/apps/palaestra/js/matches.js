@@ -13,6 +13,11 @@
   // and void a recorded match. Every change is a
   // callable's (§9): the page reads, and says in words what came back.
   //
+  // The setup offers only the opponents the player may play now (P-401 /
+  // #1028; cycles.js): overdue and due first, then one ahead, each said in
+  // words; one played a cycle ahead already, or at the cycle limit, isn't
+  // offered, and a line says how many aren't and why.
+  //
   // Addresses: `#league/<id>/matches` the list, `.../matches/new` the setup,
   // `.../matches/<matchId>` one match.
 
@@ -34,7 +39,9 @@
     forfeit: 'Forfeit',
   };
 
-  var league = null; // the league page's: { id, data, members, admin }
+  var league = null; // the league page's: { id, data, members, pairings, admin }
+  var STATE_WORDS = { overdue: '⚠ overdue', due: 'due', ahead: 'one ahead' };
+  var STATE_ORDER = { overdue: 0, due: 1, ahead: 2 };
   var names = {}; // player id → { name, displayRating }, members first
   var notice = ''; // said once on the next screen drawn
 
@@ -217,7 +224,7 @@
       node.appendChild(none);
     }
     options.forEach(function (p) {
-      var option = el('option', '', p.name);
+      var option = el('option', '', p.label || p.name);
       option.value = p.id;
       node.appendChild(option);
     });
@@ -321,16 +328,61 @@
       return playerSelect ? playerSelect.value : playerId;
     }
 
+    // The pairings by the other player's id, for the player chosen.
+    function pairingsFor(id) {
+      var out = {};
+      (league.pairings || []).forEach(function (pr) {
+        if (pr.a === id) out[pr.b] = pr;
+        if (pr.b === id) out[pr.a] = pr;
+      });
+      return out;
+    }
+
     function drawOpponents() {
       var keep = opponent ? opponent.value : '';
       var p = current();
-      var others = league.members.filter(function (m) {
-        return m.id !== p;
+      var known = Array.isArray(league.pairings);
+      var theirs = pairingsFor(p);
+      var held = 0;
+      var others = [];
+      league.members.forEach(function (m) {
+        if (m.id === p) return;
+        if (!p || !known) {
+          others.push(m);
+          return;
+        }
+        var pairing = theirs[m.id];
+        var st = pairing ? Palaestra.cycles.state(pairing, league.data) : 'done';
+        if (st === 'done') {
+          held++;
+          return;
+        }
+        others.push({ id: m.id, name: m.name, label: m.name + ' · ' + STATE_WORDS[st], st: st });
+      });
+      others.sort(function (x, y) {
+        return (
+          (STATE_ORDER[x.st] || 0) - (STATE_ORDER[y.st] || 0) ||
+          String(x.name).localeCompare(String(y.name))
+        );
       });
       opponentWrap.textContent = '';
       opponent = select('pal-setup-opponent', others, keep, 'Choose an opponent');
       opponent.addEventListener('change', drawRace);
       opponentWrap.appendChild(Palaestra.field('pal-setup-opponent', 'Opponent', opponent));
+      if (held) {
+        var limit = Palaestra.cycles.limitOf(league.data);
+        var note = el(
+          'p',
+          'pal-hint',
+          (held === 1 ? '1 opponent isn’t' : held + ' opponents aren’t') +
+            ' offered: ' +
+            (limit !== null && Palaestra.cycles.cycleOf(league.data) >= limit
+              ? 'played for every cycle of the league, or a cycle ahead already.'
+              : 'played a cycle ahead already, until the league moves on.')
+        );
+        note.id = 'pal-setup-held';
+        opponentWrap.appendChild(note);
+      }
     }
 
     function ready() {
@@ -980,7 +1032,13 @@
       Palaestra.show($('pal-match-setup'), false);
       Palaestra.show($('pal-match-view'), false);
       if (!sub) return showList();
-      if (sub === 'new') return showSetup(opponent);
+      if (sub === 'new') {
+        // Who may be played comes from the pairings as they are now.
+        var draw = function () {
+          if (league === current) showSetup(opponent);
+        };
+        return Palaestra.league.refresh().then(draw, draw);
+      }
       return showMatch(sub);
     },
   };

@@ -117,6 +117,19 @@ function stub({ uid, claims, players, leagues, callError }) {
   window.__calls = calls;
   window.__data = { palaestra_players: players, palaestra_leagues: leagues };
   const data = window.__data;
+  // Each league's pairings (P-401): every pair of its players; Tuesday's
+  // Ann and Bob have played once.
+  Object.keys(leagues).forEach((leagueId) => {
+    const ids = leagues[leagueId].playerIds || [];
+    const rows = {};
+    ids.forEach((a, i) =>
+      ids.slice(i + 1).forEach((b) => {
+        const [x, y] = a < b ? [a, b] : [b, a];
+        rows[`${x}_${y}`] = { a: x, b: y, played: leagueId === 'tue' && x === 'p1' && y === 'p2' ? 1 : 0 };
+      })
+    );
+    data[`palaestra_leagues/${leagueId}/pairings`] = rows;
+  });
   const snapshot = (docs) => ({
     size: docs.length,
     empty: docs.length === 0,
@@ -197,6 +210,14 @@ function stub({ uid, claims, players, leagues, callError }) {
         );
       });
       return { message: `${league.name}: changed.`, data: {} };
+    },
+    palaestraAdvanceCycle(payload) {
+      const league = data.palaestra_leagues[payload.leagueId];
+      league.currentCycle = (league.currentCycle || 1) + 1;
+      return {
+        message: `${league.name} is in cycle ${league.currentCycle} now.`,
+        data: { currentCycle: league.currentCycle },
+      };
     },
   };
   const httpsCallable = (name) => (payload) => {
@@ -629,6 +650,49 @@ describe('adding and removing players', () => {
   );
 });
 
+describe('cycles (P-401)', () => {
+  run(
+    'the league says where it is in its cycle, and an admin moves it on, asked first',
+    { hash: '#league/tue/settings' },
+    async (page) => {
+      await page.locator('#pal-league-cycle:not(.hidden)').waitFor();
+      await expect(page.locator('#pal-league-cycle').innerText()).resolves.toBe(
+        'Cycle 1 · 1 of 3 pairings played (33%) · moves on at 75%'
+      );
+      await page.locator('#pal-cycle-advance').click();
+      await expect(page.locator('#pal-cycle-admin').innerText()).resolves.toMatch(
+        /Move Tuesday 8-ball on to cycle 2 now, with 1 of 3 pairings played\? It can’t be moved back\./
+      );
+      // Not now leaves it as it was.
+      await page.locator('#pal-cycle-admin button', { hasText: 'Not now' }).click();
+      await expect(page.locator('#pal-cycle-advance').innerText()).resolves.toBe(
+        'Advance to cycle 2'
+      );
+      expect(await page.evaluate(() => window.__calls)).toEqual([]);
+      await page.locator('#pal-cycle-advance').click();
+      await page.locator('#pal-cycle-confirm').click();
+      await expect(page.locator('#pal-league-status').innerText()).resolves.toBe(
+        'Tuesday 8-ball is in cycle 2 now.'
+      );
+      expect(await page.evaluate(() => window.__calls)).toEqual([
+        { name: 'palaestraAdvanceCycle', payload: { leagueId: 'tue' } },
+      ]);
+      await expect(page.locator('#pal-league-cycle').innerText()).resolves.toBe(
+        'Cycle 2 · 0 of 3 pairings played (0%) · moves on at 75%'
+      );
+    }
+  );
+
+  run(
+    'a player sees the cycle but no way to move it on',
+    { uid: 'u-cy', claims: PLAYER, hash: '#league/tue/standings' },
+    async (page) => {
+      await page.locator('#pal-league-cycle:not(.hidden)').waitFor();
+      await expect(page.locator('#pal-cycle-admin').isHidden()).resolves.toBe(true);
+    }
+  );
+});
+
 describe('the settings form', () => {
   run(
     'shows the league’s settings, and saves a change through the callable',
@@ -832,9 +896,13 @@ describe('the settings form', () => {
       await page.locator('[data-tab="players"]').click();
       await page.locator('[data-tab="settings"]').click();
       await expect(page.locator('#pal-s-name').inputValue()).resolves.toBe('Draft name');
-      // Only the league and its members were read, once.
-      const reads = (await page.evaluate(() => window.__queries)).filter((q) => q.doc === 'tue');
-      expect(reads.length).toBe(1);
+      // The league is read again for its cycle (P-401), but its members only
+      // once, and the form isn't drawn again.
+      const queries = await page.evaluate(() => window.__queries);
+      expect(queries.filter((q) => q.doc === 'tue').length).toBeLessThanOrEqual(3);
+      expect(
+        queries.filter((q) => !q.doc && q.name === 'palaestra_players' && q.filters.length).length
+      ).toBe(1);
     }
   );
 });

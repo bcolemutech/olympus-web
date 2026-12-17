@@ -249,7 +249,7 @@ const MATCHES = {
 // server would (the race from the page's own race.js, as the server's is the
 // same file) and answer with a message, or fail with `callError`. Calls are
 // in window.__calls and reads in window.__queries.
-function stub({ uid, claims, players, leagues, matches, callError }) {
+function stub({ uid, claims, players, leagues, matches, pairings, callError }) {
   // The "server" keeps its data and the calls it took across a reload (P-304).
   let kept = null;
   try {
@@ -268,6 +268,22 @@ function stub({ uid, claims, players, leagues, matches, callError }) {
         palaestra_leagues: leagues,
         palaestra_matches: matches,
       };
+  // Each league's pairings (P-401): every pair of its players, unplayed,
+  // unless the test says otherwise (`pairings`, by league, by pairing id).
+  if (!kept) {
+    Object.keys(leagues).forEach((leagueId) => {
+      const ids = leagues[leagueId].playerIds || [];
+      const rows = {};
+      ids.forEach((a, i) =>
+        ids.slice(i + 1).forEach((b) => {
+          const [x, y] = a < b ? [a, b] : [b, a];
+          rows[`${x}_${y}`] = { a: x, b: y, played: 0, waived: 0 };
+        })
+      );
+      Object.assign(rows, (pairings || {})[leagueId] || {});
+      data[`palaestra_leagues/${leagueId}/pairings`] = rows;
+    });
+  }
   const keep = () => window.sessionStorage.setItem('__stub', JSON.stringify({ data, calls }));
   window.__data = data;
   const snapshot = (docs) => ({
@@ -320,6 +336,7 @@ function stub({ uid, claims, players, leagues, matches, callError }) {
   const collection = (name) => ({
     ...makeQuery(name, [], null, undefined),
     doc: (id) => ({
+      collection: (sub) => collection(`${name}/${id}/${sub}`),
       get() {
         queries.push({ name, doc: id });
         return Promise.resolve(docSnap(name, id));
@@ -517,6 +534,7 @@ async function openPage({
   claims = PLAYER,
   hash,
   callError,
+  pairings,
   shell = false,
 }) {
   const context = await browser.newContext(screen);
@@ -547,6 +565,7 @@ async function openPage({
     players: PLAYERS,
     leagues: LEAGUES,
     matches: MATCHES,
+    pairings,
     callError,
   });
   await page.goto(`${origin}/apps/palaestra/index.html${hash || ''}`);
@@ -644,8 +663,8 @@ describe('starting a match', () => {
       await expect(page.locator('#pal-setup-player').count()).resolves.toBe(0);
       await expect(page.locator('#pal-setup-opponent option').allInnerTexts()).resolves.toEqual([
         'Choose an opponent',
-        'Bob Marsh',
-        'Cy Young',
+        'Bob Marsh · due',
+        'Cy Young · due',
       ]);
       await expect(page.locator('#pal-match-setup [type=submit]').isDisabled()).resolves.toBe(true);
 
@@ -728,6 +747,61 @@ describe('starting a match', () => {
       await expect(page.locator('#pal-match-setup [type=submit]').isDisabled()).resolves.toBe(
         false
       );
+    }
+  );
+});
+
+describe('due opponents (P-401)', () => {
+  run(
+    'the setup offers overdue opponents first, and not one played a cycle ahead already',
+    {
+      hash: TUE + '/new',
+      pairings: {
+        tue: {
+          p1_p2: { a: 'p1', b: 'p2', played: 2, waived: 0 }, // in cycle 1: a cycle ahead
+          p1_p3: { a: 'p1', b: 'p3', played: 0, waived: 0 },
+        },
+      },
+    },
+    async (page) => {
+      await page.locator('#pal-match-setup:not(.hidden)').waitFor();
+      await expect(page.locator('#pal-setup-opponent option').allInnerTexts()).resolves.toEqual([
+        'Choose an opponent',
+        'Cy Young · due',
+      ]);
+      await expect(text(page, '#pal-setup-held')).resolves.toBe(
+        '1 opponent isn’t offered: played a cycle ahead already, until the league moves on.'
+      );
+    }
+  );
+
+  run(
+    'overdue, due and one ahead, in that order, each said in words',
+    {
+      hash: TUE,
+      claims: APP_ADMIN,
+      uid: 'lea',
+      pairings: {
+        tue: {
+          p1_p2: { a: 'p1', b: 'p2', played: 3, waived: 0 }, // one ahead in cycle 3
+          p1_p3: { a: 'p1', b: 'p3', played: 0, waived: 0 }, // overdue
+        },
+      },
+    },
+    async (page) => {
+      // The league moves on to cycle 3 after the page has read it: the setup
+      // reads it again.
+      await page.locator('#pal-matches-list .pal-match').first().waitFor();
+      await page.evaluate(() => {
+        window.__data.palaestra_leagues.tue.currentCycle = 3;
+      });
+      await page.locator('#pal-match-new').click();
+      await page.locator('#pal-setup-player').selectOption('p1');
+      await expect(page.locator('#pal-setup-opponent option').allInnerTexts()).resolves.toEqual([
+        'Choose an opponent',
+        'Cy Young · ⚠ overdue',
+        'Bob Marsh · one ahead',
+      ]);
     }
   );
 });

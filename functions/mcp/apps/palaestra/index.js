@@ -7,7 +7,9 @@ const { PRIMARY_ORIGIN } = require('../../config');
 const config = require('../../../palaestra/config');
 const races = require('../../../palaestra/race');
 const breaks = require('../../../palaestra/breaks');
+const cycles = require('../../../palaestra/cycles');
 const { checkScore, GAME_TYPES } = require('../../../palaestra/matches');
+const { pairingId } = require('../../../palaestra/players');
 
 // The Palaestra's MCP connector (planning/the-palaestra-design.md §12; PL4,
 // PL10, PL11; P-207 / #964). Mounted at /mcp/palaestra, for the Palaestra's
@@ -28,7 +30,9 @@ const { checkScore, GAME_TYPES } = require('../../../palaestra/matches');
 // also by a nickname only one has), as the Muse's elements are.
 //
 // Later epics add their tools here (PL10): the live scorer's (P-300), the
-// rolling round-robin's (P-400) and tournaments' (P-500).
+// rolling round-robin's (P-400: `advance_cycle`, and the cycle in
+// `get_league`, `get_standings` and `preview_race`, P-401) and tournaments'
+// (P-500).
 
 const APP_ID = 'palaestra';
 const ID = /^[A-Za-z0-9_-]{1,128}$/;
@@ -87,13 +91,13 @@ const SETTINGS = z
       .number()
       .int()
       .optional()
-      .describe('Cycles behind that make a pairing overdue (2).'),
+      .describe('Past cycles a pairing owes before the sweep lists it (2).'),
     cycleLimit: z
       .number()
       .int()
       .nullable()
       .optional()
-      .describe('The last cycle, or null for an open-ended league.'),
+      .describe('The last cycle, or null for an open-ended league. Not below the cycle it is in.'),
   })
   .strict()
   .describe('Only the settings to change; the rest stay as they are (or the defaults).');
@@ -151,6 +155,33 @@ function leagueLine(id, l) {
     players: (l.playerIds || []).length,
     currentCycle: l.currentCycle || 1,
     page: page(`league/${id}`),
+  };
+}
+
+// Where a league stands in its cycle (cycles.js `progress`), in words too.
+function cycleView(league, pairings) {
+  const p = cycles.progress(league, pairings);
+  const pct = (n) => `${Math.round(n * 100)}%`;
+  let says;
+  if (p.complete) says = `All ${p.limit} cycles played.`;
+  else if (!p.total) says = `Cycle ${p.cycle}: no pairings yet.`;
+  else {
+    says =
+      `Cycle ${p.cycle}${p.limit !== null ? ` of ${p.limit}` : ''}: ` +
+      `${p.settled} of ${p.total} pairings played (${pct(p.share)})` +
+      (p.limit !== null && p.cycle >= p.limit
+        ? ', the last cycle.'
+        : `, moves on at ${pct(p.threshold)} (${p.needed}).`);
+  }
+  return {
+    cycle: p.cycle,
+    limit: p.limit,
+    settled: p.settled,
+    total: p.total,
+    threshold: p.threshold,
+    needed: p.needed,
+    complete: p.complete,
+    says,
   };
 }
 
@@ -315,21 +346,27 @@ function palaestraApp({ db, services }) {
     name: 'get_league',
     description:
       'A league: its settings (the race scale and its ends, break format, thresholds), ' +
-      'cycle, admins (by user id) and its players with tier and rating.',
+      'its cycle and how far through it the league is (pairings played of all, and how many ' +
+      'move it on), admins (by user id) and its players with tier, rating and behind count ' +
+      '(pairings owing a past cycle).',
     inputSchema: { league: LEAGUE },
     annotations: readOnly,
     handler: async (ctx, args) => {
       const { id, data } = await leagues()(args.league);
       const ids = data.playerIds || [];
-      const snaps = ids.length
-        ? await db.getAll(...ids.map((pid) => db.collection(PLAYERS).doc(pid)))
-        : [];
+      const [snaps, pairingSnap] = await Promise.all([
+        ids.length ? db.getAll(...ids.map((pid) => db.collection(PLAYERS).doc(pid))) : [],
+        db.collection(LEAGUES).doc(id).collection('pairings').get(),
+      ]);
+      const pairings = pairingSnap.docs.map((d) => d.data());
+      const behind = cycles.behind(data, pairings);
       const roster = snaps
         .filter((s) => s.exists)
-        .map((s) => playerLine(s.id, s.data()))
+        .map((s) => ({ ...playerLine(s.id, s.data()), behind: behind[s.id] || 0 }))
         .sort((x, y) => x.name.localeCompare(y.name));
       return out({
         ...leagueLine(id, data),
+        cycle: cycleView(data, pairings),
         settings: { ...config.DEFAULT_LEAGUE_SETTINGS, ...(data.settings || {}) },
         admins: data.admins || [],
         players: roster,
@@ -342,8 +379,9 @@ function palaestraApp({ db, services }) {
     name: 'get_standings',
     description:
       'A league’s table, as the page shows it: rank, points (2 a win, 1 a hill loss), ' +
-      'match and game W–L, hill losses, rating and tier, ranked by match wins, then points, ' +
-      'then game win %. It follows a result within seconds, once the ratings are refitted.',
+      'match and game W–L, hill losses, behind (pairings owing a past cycle), rating and ' +
+      'tier, ranked by match wins, then points, then game win %. It follows a result within ' +
+      'seconds, once the ratings are refitted.',
     inputSchema: { league: LEAGUE },
     annotations: readOnly,
     handler: async (ctx, args) => {
@@ -364,6 +402,7 @@ function palaestraApp({ db, services }) {
             gw: r.gw || 0,
             gl: r.gl || 0,
             hillLosses: r.hillLosses || 0,
+            behind: r.behind || 0,
             rating: round1(r.displayRating),
             tier: r.tier ?? null,
             provisional: r.provisional !== false,
@@ -512,7 +551,8 @@ function palaestraApp({ db, services }) {
     description:
       'The race two players would play now, and the weaker one’s chance, from their shown ' +
       'ratings under a league’s settings (or the defaults), with a tournament round’s bonus. ' +
-      'Locks nothing.',
+      'With a league, also whether the two may play there now (due, overdue, one ahead, or ' +
+      'not until a later cycle). Locks nothing.',
     inputSchema: {
       playerA: PLAYER,
       playerB: PLAYER,
@@ -523,8 +563,9 @@ function palaestraApp({ db, services }) {
     handler: async (ctx, args) => {
       const resolve = players();
       const [a, b] = [await resolve(args.playerA), await resolve(args.playerB)];
-      const leagueId = args.league ? (await leagues()(args.league)).id : undefined;
-      return run(async () =>
+      const league = args.league ? await leagues()(args.league) : null;
+      const leagueId = league ? league.id : undefined;
+      const result = await run(async () =>
         answer(
           await services().preview.preview(callerOf(ctx), {
             playerA: a.id,
@@ -534,6 +575,25 @@ function palaestraApp({ db, services }) {
           })
         )
       );
+      if (!league || a.id === b.id) return result;
+      const snap = await db
+        .collection(LEAGUES)
+        .doc(league.id)
+        .collection('pairings')
+        .doc(pairingId(a.id, b.id))
+        .get();
+      if (!snap.exists) return { ...result, pairing: null };
+      const p = snap.data();
+      const names = [p.a, p.b].map((pid) => (pid === a.id ? a.data.name : b.data.name));
+      return {
+        ...result,
+        pairing: {
+          played: p.played || 0,
+          state: cycles.state(p, league.data),
+          playable: cycles.playable(p, league.data),
+          note: cycles.refusal(p, league.data, names) || null,
+        },
+      };
     },
   };
 
@@ -694,7 +754,8 @@ function palaestraApp({ db, services }) {
     name: 'add_players_to_league',
     description:
       'Add players to a league, many at once: each gets a pairing with every other player. ' +
-      'One who left before comes back where they were.',
+      'One who left before comes back where they were. Added after cycle 1, they owe only ' +
+      'the cycle the league is in: their earlier cycles are waived.',
     inputSchema: {
       league: LEAGUE,
       players: z.array(PLAYER).min(1).max(config.LEAGUE_LIMITS.maxPlayers),
@@ -733,6 +794,22 @@ function palaestraApp({ db, services }) {
             remove: [player.id],
           })
         )
+      );
+    },
+  };
+
+  const advanceCycle = {
+    name: 'advance_cycle',
+    description:
+      'Move a league on to its next cycle now, one cycle, whatever share of its pairings is ' +
+      'played (it moves on by itself at its threshold). Never past the cycle limit. Every ' +
+      'pairing then owes one more cycle, so players may fall behind.',
+    inputSchema: { league: LEAGUE },
+    annotations: writes,
+    handler: async (ctx, args) => {
+      const { id } = await leagues()(args.league);
+      return run(async () =>
+        answer(await services().leagues.advance(callerOf(ctx), { leagueId: id }))
       );
     },
   };
@@ -966,6 +1043,7 @@ function palaestraApp({ db, services }) {
       updateLeagueSettings,
       addPlayersToLeague,
       removePlayerFromLeague,
+      advanceCycle,
       recordMatch,
       editMatch,
       editGames,

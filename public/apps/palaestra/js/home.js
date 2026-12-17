@@ -12,6 +12,11 @@
   // the opponents they have played least, each with the race they would play
   // and their chance (race.js, as the server will lock it), and a Play button
   // that opens the match setup with that opponent chosen.
+  //
+  // With cycles (P-401 / #1028; §7.2, cycles.js): Play next lists overdue
+  // opponents first, each with an icon and the word Overdue (never colour
+  // alone), then due, then one ahead, and leaves off the ones that can't be
+  // played; a card says the league's cycle and the user's behind count.
 
   var Palaestra = window.Palaestra;
   var state = Palaestra.state;
@@ -21,6 +26,7 @@
   var MINE_LIMIT = 10; // players linked to one account
   var MEMBERS_LIMIT = 200;
   var PLAY_NEXT = 5; // opponents per league
+  var ORDER = { overdue: 0, due: 1, ahead: 2 };
 
   function leagueQueries() {
     var leagues = state.db.collection(Palaestra.COLLECTIONS.leagues);
@@ -44,6 +50,8 @@
           admin: Array.isArray(data.admins) && data.admins.indexOf(state.uid) !== -1,
           playerIds: Array.isArray(data.playerIds) ? data.playerIds : [],
           settings: data.settings || {},
+          currentCycle: data.currentCycle,
+          status: data.status,
         };
       });
     });
@@ -74,6 +82,11 @@
     tags.appendChild(Palaestra.el('span', 'pal-tag', roleOf(league)));
     if (league.archived) tags.appendChild(Palaestra.el('span', 'pal-tag', 'Archived'));
     var row = league.standing;
+    if (!league.archived) {
+      tags.appendChild(
+        Palaestra.el('span', 'pal-tag pal-tag-quiet', 'Cycle ' + Palaestra.cycles.cycleOf(league))
+      );
+    }
     if (row) {
       tags.appendChild(
         Palaestra.el('span', 'pal-tag', 'Rank ' + row.rank + ' of ' + league.playerIds.length)
@@ -81,6 +94,15 @@
       tags.appendChild(
         Palaestra.el('span', 'pal-tag', row.points + (row.points === 1 ? ' point' : ' points'))
       );
+      if (row.behind && !league.archived) {
+        tags.appendChild(
+          Palaestra.el(
+            'span',
+            'pal-tag pal-tag-overdue',
+            '⚠ Behind on ' + row.behind + (row.behind === 1 ? ' pairing' : ' pairings')
+          )
+        );
+      }
     }
     item.appendChild(tags);
     if (league.me && row && (row.mw || 0) + (row.ml || 0) === 0 && !league.archived) {
@@ -130,23 +152,34 @@
     return Promise.all(reads).then(function (results) {
       league.standing = results[0].exists ? results[0].data() : null;
       if (league.archived) return;
-      var played = {};
+      var pairings = {};
       [results[2], results[3]].forEach(function (snapshot) {
         snapshot.forEach(function (doc) {
           var p = doc.data();
-          played[p.a === league.me.id ? p.b : p.a] = p.played || 0;
+          pairings[p.a === league.me.id ? p.b : p.a] = p;
         });
       });
       var opponents = [];
       results[1].forEach(function (doc) {
         if (doc.id === league.me.id) return;
+        var pairing = pairings[doc.id];
+        if (!pairing) return;
+        // Only the ones that can be played now (cycles.js).
+        var st = Palaestra.cycles.state(pairing, league);
+        if (st === 'done') return;
         var p = doc.data();
         p.id = doc.id;
-        p.played = played[doc.id] || 0;
+        p.played = pairing.played || 0;
+        p.st = st;
+        p.owed = Palaestra.cycles.owed(pairing, league);
         opponents.push(p);
       });
       opponents.sort(function (a, b) {
-        return a.played - b.played || String(a.name).localeCompare(String(b.name));
+        return (
+          ORDER[a.st] - ORDER[b.st] ||
+          b.owed - a.owed ||
+          String(a.name).localeCompare(String(b.name))
+        );
       });
       league.opponents = opponents;
     });
@@ -156,8 +189,23 @@
     var me = league.me;
     var item = Palaestra.el('li', 'pal-card pal-next');
     item.dataset.player = opp.id;
+    item.dataset.state = opp.st;
     var head = Palaestra.el('div', 'pal-next-head');
     head.appendChild(Palaestra.el('span', 'pal-next-name', opp.name));
+    // Overdue with an icon and a word; due and one ahead in words (§13.1).
+    if (opp.st === 'overdue') {
+      head.appendChild(
+        Palaestra.el(
+          'span',
+          'pal-tag pal-tag-overdue',
+          '⚠ Overdue · ' + (opp.owed - 1) + (opp.owed - 1 === 1 ? ' cycle' : ' cycles')
+        )
+      );
+    } else {
+      head.appendChild(
+        Palaestra.el('span', 'pal-tag pal-tag-quiet', opp.st === 'due' ? 'Due' : 'One ahead')
+      );
+    }
     var tier = Palaestra.config.tierFor(opp.displayRating);
     head.appendChild(
       Palaestra.el(

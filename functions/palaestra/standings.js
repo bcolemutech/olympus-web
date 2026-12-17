@@ -1,6 +1,7 @@
 'use strict';
 
 const { FieldValue } = require('firebase-admin/firestore');
+const cycles = require('./cycles');
 
 /**
  * A league's standings (planning/the-palaestra-design.md §7.4; LG6, LG9,
@@ -12,8 +13,10 @@ const { FieldValue } = require('firebase-admin/firestore');
  *   - ranked by match wins, then points, then game win % (LG9), equal on all
  *     three sharing a rank, listed by name;
  *   - only the league's own final matches count (not a tournament's, nor a
- *     live, void or forfeit one: forfeits come with P-400, which fills in
- *     `forfeitsFor`, `forfeitsAgainst` and `behind`, kept here as they are);
+ *     live, void or forfeit one: forfeits come with P-402, which fills in
+ *     `forfeitsFor` and `forfeitsAgainst`, kept here as they are);
+ *   - `behind` is each player's overdue pairings in the league's cycle
+ *     (./cycles.js; D7, D11, P-401), from its pairings as they are now;
  *   - a player who has left (LG11) has no row; their results stay in their
  *     opponents' rows.
  *
@@ -149,7 +152,7 @@ function createStandingsService({ db }) {
       const league = leagueSnap.data();
       const playerIds = Array.isArray(league.playerIds) ? league.playerIds : [];
       const ref = leagueSnap.ref;
-      const [matches, players, existing] = await Promise.all([
+      const [matches, players, existing, pairings] = await Promise.all([
         given.matches ||
           db
             .collection(MATCHES)
@@ -165,12 +168,17 @@ function createStandingsService({ db }) {
                 )
             : {}),
         ref.collection('standings').get(),
+        ref
+          .collection('pairings')
+          .get()
+          .then((s) => s.docs.map((d) => d.data())),
       ]);
       const was = new Map(existing.docs.map((d) => [d.id, d.data()]));
+      const behind = cycles.behind(league, pairings);
       const inLeague = new Set(playerIds);
       for (const row of build(leagueSnap.id, playerIds, matches, players)) {
         const old = was.get(row.id) || {};
-        const next = { rank: row.rank };
+        const next = { rank: row.rank, behind: behind[row.id] || 0 };
         [...COUNTED, ...SHOWN].forEach((k) => (next[k] = row[k]));
         const changed = Object.keys(next).some((k) => old[k] !== next[k]);
         if (!changed && was.has(row.id)) continue;
@@ -178,7 +186,6 @@ function createStandingsService({ db }) {
           ...next,
           forfeitsFor: old.forfeitsFor || 0,
           forfeitsAgainst: old.forfeitsAgainst || 0,
-          behind: old.behind || 0,
           updatedAt: FieldValue.serverTimestamp(),
         };
         ops.push((b) => b.set(ref.collection('standings').doc(row.id), doc, { merge: true }));
