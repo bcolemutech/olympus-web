@@ -62,6 +62,11 @@
       window.location.href = '/?view=profile';
     });
 
+    var accountLink = document.createElement('a');
+    accountLink.className = 'app-header-link';
+    accountLink.href = '/account/';
+    accountLink.textContent = 'Account';
+
     var signOutBtn = document.createElement('button');
     signOutBtn.className = 'app-header-link';
     signOutBtn.type = 'button';
@@ -80,6 +85,7 @@
     });
 
     right.appendChild(profileLink);
+    right.appendChild(accountLink);
     right.appendChild(signOutBtn);
 
     header.appendChild(left);

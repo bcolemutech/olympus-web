@@ -47,7 +47,9 @@ export default [
         setTimeout: "readonly",
         URLSearchParams: "readonly",
         Event: "readonly",
-        FileReader: "readonly"
+        FileReader: "readonly",
+        TextEncoder: "readonly",
+        crypto: "readonly"
       }
     },
     rules: {

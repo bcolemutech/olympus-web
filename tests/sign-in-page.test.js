@@ -223,6 +223,34 @@ describe('vendored Firebase SDK (S-401)', () => {
       await context.close();
     });
 
+    test('a password the policy refuses at sign-in is sent to "Forgot password"', async () => {
+      if (!browser) return;
+      const { context, page } = await openGate();
+      // What Identity Platform answers once the policy is enforced with forceUpgradeOnSignin.
+      await page.route('**/accounts:signInWithPassword*', (route) =>
+        route.fulfill({
+          status: 400,
+          contentType: 'application/json',
+          headers: { 'access-control-allow-origin': '*' },
+          body: JSON.stringify({
+            error: {
+              code: 400,
+              message:
+                'PASSWORD_DOES_NOT_MEET_REQUIREMENTS : Missing password requirements: [Password must contain at least 12 characters]',
+            },
+          }),
+        })
+      );
+      await page.fill('#email', 'short@example.test');
+      await page.fill('#password', 'short');
+      await page.click('#submit-btn');
+      await page.waitForFunction(
+        () => !document.getElementById('error-message').classList.contains('hidden')
+      );
+      expect(await page.textContent('#error-message')).toMatch(/Forgot your password/);
+      await context.close();
+    });
+
     test('"Forgot password" sends a reset, and answers the same for an unknown address', async () => {
       if (!browser) return;
       const email = await makeUser();
