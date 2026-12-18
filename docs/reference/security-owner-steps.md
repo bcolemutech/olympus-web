@@ -35,7 +35,26 @@ The key in `/__/firebase/init.json` is public by design, so what it may do is th
 - Firebase console → Authentication → Settings → **Authorized domains**.
 - Keep `olympus-dfa00.web.app`, `olympus-dfa00.firebaseapp.com`, `bcoletech.com` and `localhost` (the emulator and local runs). Remove the rest; preview channels sign in on the live site.
 
+## S-402: passwords and the Account page
+
+Do these after S-402 is deployed.
+
+### 1. Upgrade to Identity Platform
+
+Needed for the password policy now, and for TOTP (S-403). Free up to 50,000 monthly users.
+
+- Firebase console → Authentication → **Upgrade** (it asks to confirm billing, as for any Google Cloud product). Email, password and Google sign-in carry over.
+
+### 2. Set the password policy
+
+- GitHub → Actions → **Set Password Policy** → Run workflow with **show**, to see what the project has now, then again with **set**. It sets at least 12 characters, at most 4096, no character-type rules, enforced, and a short password changed at its next sign-in. Details: [`account.md`](account.md).
+- Existing short passwords keep working until their owner's next sign-in; then the gate sends them to "Forgot your password?".
+
+### 3. Point the email links at our page
+
+- Firebase console → Authentication → Templates → **Password reset** (and **Email address verification**) → edit the template → **customize action URL** → `https://bcoletech.com/account/action`.
+- Then try "Forgot your password?" on the live gate and follow the link: the page should show your address and ask for a new password. Invitations (`inviteUser`, the Palaestra's invites) use the same email.
+
 ## For the stories that follow
 
-- **S-203/S-204 (CSP):** the vendored Auth SDK loads Google's script `https://apis.google.com/js/api.js` for the Google pop-up, the sign-in frame from the project's `firebaseapp.com` domain, and, with App Check (S-301), reCAPTCHA from `https://www.google.com/recaptcha/`. The policy has to allow them.
-- **S-403/S-404** need the Identity Platform upgrade (in the console: Authentication → "Upgrade"; free up to 50,000 monthly users).
+- **S-203/S-204 (CSP):** the vendored Auth SDK loads Google's script `https://apis.google.com/js/api.js` for the Google pop-up, the sign-in frame from the project's `firebaseapp.com` domain, and, with App Check (S-301), reCAPTCHA from `https://www.google.com/recaptcha/`; the password pages (S-402) call `https://api.pwnedpasswords.com/` (`connect-src`). The policy has to allow them.

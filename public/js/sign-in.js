@@ -37,6 +37,10 @@ const DEFAULT_MESSAGES = {
   network: 'Could not reach the sign-in service. Check your connection.',
   popupBlocked: 'The browser blocked the Google window. Allow pop-ups and try again.',
   differentCredential: 'This email address signs in another way. Use the method you used before.',
+  // The password policy (S-402) refuses a short password at sign-in: the way
+  // forward is a new one.
+  passwordUpgrade:
+    'Olympus now asks for at least 12 characters, and this password is shorter. Use "Forgot your password?" to choose a new one.',
   secondStepUnavailable: 'This account needs a second step that this page cannot do yet.',
   unknown: 'Sign-in failed. Try again.',
   // The same reply whether or not the address has an account.
@@ -56,6 +60,7 @@ const CODE_KEYS = {
   'auth/network-request-failed': 'network',
   'auth/popup-blocked': 'popupBlocked',
   'auth/account-exists-with-different-credential': 'differentCredential',
+  'auth/password-does-not-meet-requirements': 'passwordUpgrade',
   'auth/multi-factor-auth-required': 'secondStepUnavailable',
 };
 

@@ -38,7 +38,7 @@ npm run format
 
 ### Applications
 
-- **The Grand Hall** — `public/index.html`: Central launcher and auth portal; its gate and the MCP consent page share one sign-in, `public/js/sign-in.js`, on the modular Firebase SDK vendored in `public/vendor/firebase/` (S-401; the apps keep the compat SDK; owner steps in [`docs/reference/security-owner-steps.md`](docs/reference/security-owner-steps.md))
+- **The Grand Hall** — `public/index.html`: Central launcher and auth portal; its gate and the MCP consent page share one sign-in, `public/js/sign-in.js`, on the modular Firebase SDK vendored in `public/vendor/firebase/` (S-401; the apps keep the compat SDK; owner steps in [`docs/reference/security-owner-steps.md`](docs/reference/security-owner-steps.md)); the Account page at `/account/` and the email action page at `/account/action` (S-402, `public/account/`, `public/js/password.js`: 12-character policy, breach check; [`docs/reference/account.md`](docs/reference/account.md))
 - **The Symposium** — `public/apps/symposium/`: Cocktail inventory management
 - **The Pantheon** — `public/apps/admin/`: Admin panel for user management
 - **JSX Runner** — `public/apps/jsx-runner/`: Dynamic React applet executor
@@ -78,7 +78,7 @@ npm run format
 - **ESLint 9** — `eslint.config.js` with separate configs per zone
 - **Prettier 3** — `.prettierrc`, semi:true, singleQuote:true, printWidth:100
 - **Jest 29** — Rules, Cloud Functions, Loom, Cartographer and MCP tests against the Firestore and Storage emulators; headless Chrome through Playwright for the painter, the object menu and the art swatches (`UPDATE_PAINT=1` remakes the painter's screenshot)
-- **GitHub Actions** — 11 workflows for CI, preview deploys, production deploys and admin tasks
+- **GitHub Actions** — 12 workflows for CI, preview deploys, production deploys and admin tasks
 
 ---
 
@@ -306,6 +306,7 @@ Functions preserve existing custom claims when modifying them (merge pattern, no
 - `set-storage-cors.yml` — Manual dispatch. Apply `storage-cors.json` to the Storage bucket, so the Loom's map engine can draw art from it (dry run, then apply)
 - `migrate-map-levels.yml` — Manual dispatch. Write every world's world map, towns, town places and battle maps into maps and places (L-902; `scripts/migrate-map-levels.js`): a dry run reports what it would write, then apply with confirm "migrate"; running it again writes nothing
 - `convert-map-layers.yml` — Manual dispatch. Store battle maps' walls, doors and obstacles as geometry and delete the layers (L-928): dry run, then apply
+- `set-password-policy.yml` — Manual dispatch. Show or set Identity Platform's password policy (S-402; `scripts/set-password-policy.js`)
 - `studio-generate.yml` — Manual dispatch. Make images with the real model by hand: one image, or the big-map trial; spends money, so it asks for confirm "spend"
 
 **Required secret:** `FIREBASE_SERVICE_ACCOUNT_OLYMPUS_DFA00`
