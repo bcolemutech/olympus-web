@@ -47,6 +47,9 @@
   var inflight = null; // the item on its way
   var retryTimer = null;
   var retryWait = 0;
+  var leaving = false; // the page is going away: send nothing new
+  var stayTimer = null;
+  var STAY_AFTER = 10000;
   var listeners = [];
   var sign = null;
 
@@ -114,9 +117,10 @@
       .join('');
   }
 
-  // Sends the first call, then the next, while there is a connection.
+  // Sends the first call, then the next, while there is a connection and the
+  // page isn't going away.
   function pump() {
-    if (!uid || inflight || !queue.length || retryTimer || offline()) return;
+    if (!uid || inflight || !queue.length || retryTimer || leaving || offline()) return;
     var item = queue[0];
     inflight = item;
     Palaestra.call(item.name, item.data).then(
@@ -173,6 +177,29 @@
     return text + '.';
   }
 
+  // A page going away (a reload, another page) starts no call (#1062): its
+  // answer would come to nobody, so the next page would send it again, and
+  // the browser can say it is online for a moment as it goes. Set from
+  // beforeunload, since an online event can come between it and pagehide. If
+  // the leaving is called off, the page sends again at its next call queued,
+  // or after a while; one back from the back-forward cache sends at once.
+  function leave() {
+    leaving = true;
+    window.clearTimeout(stayTimer);
+    stayTimer = setTimeout(stay, STAY_AFTER);
+  }
+  function stay() {
+    window.clearTimeout(stayTimer);
+    stayTimer = null;
+    leaving = false;
+    pump();
+  }
+  window.addEventListener('beforeunload', leave);
+  window.addEventListener('pagehide', leave);
+  window.addEventListener('pageshow', function (event) {
+    if (event.persisted) stay();
+  });
+
   window.addEventListener('online', function () {
     // Back: try at once, whatever the wait was.
     window.clearTimeout(retryTimer);
@@ -212,7 +239,9 @@
       queue.push(item);
       save();
       emit({ type: 'change' });
-      pump();
+      // Scoring on the page means it stayed: a leaving called off is over.
+      if (leaving) stay();
+      else pump();
       return item;
     },
     items: function (matchId) {

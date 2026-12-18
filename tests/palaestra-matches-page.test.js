@@ -1974,6 +1974,36 @@ describe('bad Wi-Fi (P-304)', () => {
     }
   );
 
+  // #1062: a reload can say "online" to the page going away, between its
+  // beforeunload and pagehide. That page sends nothing: its answers would be lost.
+  run(
+    'a page going away sends nothing when it hears it is online; scoring again on it sends all',
+    { hash: M5 },
+    async (page) => {
+      await page.locator('#pal-live').waitFor();
+      await offline(page, true);
+      await rack(page, 'p2');
+      await rack(page, 'p1');
+      await expect(sign(page)).resolves.toBe('Offline · 2 waiting');
+
+      await page.evaluate(() => window.dispatchEvent(new Event('beforeunload')));
+      await offline(page, false);
+      await page.waitForTimeout(300);
+      expect(await calls(page)).toEqual([]);
+      await expect(sign(page)).resolves.toBe('Syncing (2)');
+
+      // It stayed after all: the next rack scored sends the three, in order.
+      await rack(page, 'p1');
+      await until(page, () => window.__calls.length === 3);
+      expect((await sent(page)).map((c) => [c.rack, c.winnerId])).toEqual([
+        [1, 'p2'],
+        [2, 'p1'],
+        [3, 'p1'],
+      ]);
+      await until(page, () => document.getElementById('pal-sync').classList.contains('hidden'));
+    }
+  );
+
   run(
     'a queued rack the other phone took meanwhile is dropped with a notice, and the one queued after it',
     { hash: M5 },
