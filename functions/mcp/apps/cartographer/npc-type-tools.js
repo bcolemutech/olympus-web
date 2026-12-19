@@ -43,6 +43,17 @@ const entry = z
         'What its people offer in the click menu (L-754): rumours, way, work, blessing; in ' +
           'place of the built-in’s.'
       ),
+    interactionRules: z
+      .partialRecord(
+        z.enum(Object.keys(npcTypes.INTERACTIONS)),
+        z.string().trim().max(npcTypes.MAX_RULES)
+      )
+      .optional()
+      .describe(
+        'The game master’s rule for one of the interactions it offers (L-754), in place of the ' +
+          'default: { rumours: "Tells only rumours about the smugglers." }. It must be one the ' +
+          'type offers (interactions).'
+      ),
     enforcesLaw: z
       .boolean()
       .optional()
@@ -70,6 +81,9 @@ function typeRow(world, type) {
     ...(type.builtIn ? {} : { custom: true }),
     ...(type.hidden ? { hidden: true } : {}),
     interactions: type.interactions,
+    ...(Object.keys(type.interactionRules || {}).length
+      ? { interactionRules: type.interactionRules }
+      : {}),
     ...(type.enforcesLaw ? { enforcesLaw: true } : {}),
     ...(type.challenge ? { challenge: type.challenge } : {}),
     rules: type.rules,
@@ -88,7 +102,8 @@ function npcTypeTools({ writer }) {
         npcTypes.BUILT_IN.map((t) => t.id).join(', ') +
         ') renamed, hidden or given other rules, and types of the world’s own added. A type ' +
         'says what its people offer in the click menu (interactions: rumours, way, work, ' +
-        'blessing) and how the game master plays them (rules); one that enforcesLaw makes its ' +
+        'blessing; each answered from the lore its person would know, and its rule changed per ' +
+        'type with interactionRules) and how the game master plays them (rules); one that enforcesLaw makes its ' +
         'people respond to crimes, with its challenge. `set` gives each type’s settings, by ' +
         'id, whole (they replace what the world had for it); a world’s own is marked custom: ' +
         'true and needs a label. `remove` takes a world’s own away (refused while anyone has ' +

@@ -576,8 +576,8 @@ function combatView(canonWorld, save) {
  * it, the action's own `ap` or the system's price for using an object),
  * left out with AP off. Never the rule or what it requires (A5).
  */
-function customView(canonWorld, save, thing, { onMap = false } = {}) {
-  const list = customs.viewOf(canonWorld, save, thing);
+function customView(canonWorld, save, thing, { onMap = false, person = false } = {}) {
+  const list = customs.viewOf(canonWorld, save, thing, { person });
   if (!list.length) return {};
   const system = checks.systemOf(canonWorld);
   const prices =
@@ -682,8 +682,9 @@ function battleView(canonWorld, save, record) {
             ...(token ? { token } : {}),
             // What they are, and what this save has set aside (L-752).
             ...metPeople.typesView(canonWorld, save, c),
-            // What an author made them do (L-743).
-            ...(c.figure ? {} : customView(canonWorld, save, c, { onMap: true })),
+            // What an author made them do (L-743), and what their types
+            // offer (L-754), a group of figures' too.
+            ...customView(canonWorld, save, c, { onMap: true, person: true }),
             // The cover they have from where the player stands (L-828;
             // combat PS2), for Attack's note and the grid.
             ...(spot && combat.position.coverOf(map, doors, viewer, spot)

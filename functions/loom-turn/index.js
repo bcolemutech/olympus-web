@@ -30,7 +30,6 @@ const clock = require('../loom-canon/clock');
 const maps = require('../loom-canon/maps');
 const mapDoors = require('../loom-canon/doors');
 const mapObjects = require('../loom-canon/objects');
-const customActions = require('../loom-canon/custom-actions');
 const customs = require('./custom');
 const mapPaths = require('../loom-canon/map-paths');
 const { systemOf } = require('../loom-canon/checks');
@@ -622,7 +621,8 @@ async function runTurnPipeline(params) {
     // menu (L-743): no model reads it; ADJUDICATE checks it and NARRATE is
     // given its rule (./custom.js).
     const located = customs.locate(canonWorld, save, String(action.target || ''));
-    const chosen = located && customActions.find(located.thing, String(action.actionId || ''));
+    const chosen =
+      located && customs.findAction(canonWorld, save, located, String(action.actionId || ''));
     actionText = chosen ? chosen.label : 'do something';
     proposedAction = {
       verb: 'custom',
