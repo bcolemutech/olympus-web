@@ -1,6 +1,6 @@
 # The Palaestra — Design Document v0.1
 
-**Status:** P-100 Foundations shipped (P-101, P-102); P-200 The first league shipped 2026-12-07 (P-201 players and invites, P-202 leagues and pairings, P-203 the rating engine, P-204 races, P-205 matches, P-206 standings, home and profiles, P-207 the connector; P-208 checked by hand over the connector); P-300 At the table shipped 2026-12-16, refreshed 2026-12-10 (MA1–MA7) (P-301 who breaks first, P-302 the live scorer, P-303 the games editor, P-304 bad Wi-Fi, P-305 checked by hand; #1014–#1018). P-400 The rolling round-robin shipped 2026-12-18, refreshed 2026-12-16 (CY1–CY7, D7–D12) (P-401 cycles and due pairings, P-402 forfeits and the sweep, P-403 the audit log, P-404 testing the epic by hand; #1028–#1031). Gap sheet answered 2026-12-02 and open questions 2026-12-03 (§0). Epics P-100 to P-500 filed 2026-12-03 (#951–#955); stories for P-100 to P-300 filed (§16), the rest filed when next.
+**Status:** P-100 Foundations shipped (P-101, P-102); P-200 The first league shipped 2026-12-07 (P-201 players and invites, P-202 leagues and pairings, P-203 the rating engine, P-204 races, P-205 matches, P-206 standings, home and profiles, P-207 the connector; P-208 checked by hand over the connector); P-300 At the table shipped 2026-12-16, refreshed 2026-12-10 (MA1–MA7) (P-301 who breaks first, P-302 the live scorer, P-303 the games editor, P-304 bad Wi-Fi, P-305 checked by hand; #1014–#1018). P-400 The rolling round-robin shipped 2026-12-18, refreshed 2026-12-16 (CY1–CY7, D7–D12) (P-401 cycles and due pairings, P-402 forfeits and the sweep, P-403 the audit log, P-404 testing the epic by hand; #1028–#1031). Gap sheet answered 2026-12-02 and open questions 2026-12-03 (§0). P-500 Tournaments refreshed 2026-12-19 (TO5–TO9, D13–D20), its stories P-501 to P-505 filed (§16). Epics P-100 to P-500 filed 2026-12-03 (#951–#955).
 **Project:** Olympus (`olympus-dfa00`)
 **Phase:** The Palaestra, its own app and phase, prefix **P-**, label `palaestra`, milestone #28 The Palaestra.
 **App:** `public/apps/palaestra/`, opened by a `palaestra` claim. **MCP connector:** `/mcp/palaestra`.
@@ -116,6 +116,27 @@ P-400's refresh, before its stories were filed. §7 said how cycles work for a l
 - **D10** — **A forfeit is a match** with `status: 'forfeit'`, `forfeit{ byIds[], kind(explicit|sweep), cycle }` and no score (a conceded live match keeps its `games`, CY5). The admins void it like a final match, which gives the pairing its count back. A waiver is no match: the pairing's `played` and `waived` go up, audited (`pairing.waive`).
 - **D11** — **`behind` is stored on the standings rows,** written whenever the standings are rebuilt and on each advance, so home and the table read it. The pairing's stored `overdue` is dropped: the page works it out from `played` and the league's cycle.
 - **D12** — **The audit log is read by the page,** 50 entries at a time, with an index for each filter. An entry shows who (a user's linked player or name, `mcp:` as "Claude, by the connector"), what, the target, when, and the fields that changed between `before` and `after`.
+
+### Tournaments (answered 2026-12-19)
+
+P-500's refresh, before its stories were filed. §8 said how a tournament is set up and played; double elimination's round bonuses, the game, a player leaving, a result corrected after the bracket moved on, and how a tournament match touches the league needed rules of their own.
+
+- **TO5** — **Round bonuses by what a match decides.** Single elimination: the semifinals get the semifinals bonus (+1 by default) and the final the finals bonus (+2). Double elimination: the grand final and its reset get the finals bonus; the winners' final and the losers' final, the two matches that decide who reaches it, get the semifinals bonus; every other match the early bonus (+0). The three numbers are set per tournament.
+- **TO6** — **The tournament sets the game.** One game (8, 9 or 10-ball) is chosen at setup and played in every match, shown on the bracket; the match setup doesn't offer it.
+- **TO7** — **Forfeit one match, or withdraw.** **Forfeit this match** gives the opponent the win; in double elimination a forfeiter on the winners' side drops to the losers' side and plays on. **Withdraw** forfeits every match the player has left, now and as each comes up (walkovers). A player does either only for themselves; league and app admins for anyone (as CY4).
+- **TO8** — **Corrections stop where the bracket has moved on.** A score edit that keeps the same winner is always allowed. A change of winner, or a void, is allowed only while the matches its winner and loser were sent to haven't started; the bracket then puts the right players there. Otherwise it is refused, naming the match to void first.
+- **TO9** — **Tournament matches stay out of the league's round-robin.** They count in ratings (TO4) and players' stats, never in a pairing's `played`, the cycle or the standings.
+
+### Decided in design for P-500 (2026-12-19, not asked)
+
+- **D13** — **The bracket is a pure shared plan.** `bracket.js`, the same bytes in `public/apps/palaestra/js/` and `functions/palaestra/` (D2), builds single and double elimination for 2 to 64 entrants from a seed: the shuffle, `2^k − n` byes in round one, the losers' side placed crosswise so round-one opponents don't meet again early, walkovers for byes and withdrawals, each node's round bonus (TO5), the grand final and its reset, and places (D18). The same seed and entrants always give the same bracket.
+- **D14** — **Who runs a tournament:** app admins and the league's admins (PL2). Who plays a tournament match: as D6, a user linked to one of its two players, a league admin or an app admin.
+- **D15** — **Playing.** Any bracket match whose two players are known and that isn't decided may be started, in any order, from the bracket or from home. It uses the normal setup, scorer, games editor and offline queue; its race is locked at its start from current ratings plus its round's bonus (§8.2). The reset's race uses the grand final's bonus.
+- **D16** — **Advancing.** A tournament match's result sends its winner (and in double elimination its loser) on in the same transaction; a node whose other slot is a bye or a withdrawn player is settled at once as a walkover. The last result makes the tournament `done`. Each step is audited (`tournament.advance`).
+- **D17** — **Forfeits in a tournament** are matches with `status: 'forfeit'` (D10), never in ratings (LG7). A live match conceded keeps its racks, uncounted (CY5).
+- **D18** — **Places.** A done tournament lists 1st and 2nd, then the rest shared by the round they went out in (3rd–4th, 5th–8th in single elimination; by losers' round in double). No third-place match.
+- **D19** — **Lifecycle.** `setup → live → done`, plus `cancelled`: a tournament in setup can be deleted; a live one cancelled by its admins, its played matches kept and counted in ratings. A league may run several at once, and a player may be in more than one.
+- **D20** — **Where it shows.** The league's Tournaments tab lists its tournaments; a tournament's page is its bracket (§8.3). Home shows a **My next match** pill for a player with a tournament match ready, and Play next lists it first. The audit log gains `tournament.create`, `tournament.entrants`, `tournament.start`, `tournament.advance`, `tournament.forfeit`, `tournament.withdraw` and `tournament.cancel`.
 
 ### Decided in design (2026-12-03, not asked)
 
@@ -346,20 +367,25 @@ Ranking by match wins rewards playing, which fits the rolling format: catching u
 
 1. Create a tournament for a league. Every league player is pre-checked.
 2. Uncheck anyone to exclude them.
-3. Choose the format: **single** or **double elimination**.
-4. Set race bonuses per round (default: +0 early rounds, +1 semifinals, +2 finals). The bonus is added to the base race before the handicap is calculated.
+3. Choose the format: **single** or **double elimination**, and the game (8, 9 or 10-ball) every match plays (TO6).
+4. Set race bonuses per round (default: +0 early rounds, +1 semifinals, +2 finals). The bonus is added to the base race before the handicap is calculated. In double elimination the winners' and losers' finals take the semifinals bonus and the grand final and its reset the finals bonus (TO5).
 5. **Start**: the server shuffles entrants (server-side RNG, seed stored) and assigns round-one matches. **Byes** go to random players, `2^k − n` of them. The field is **locked**.
+
+App admins and the league's admins run tournaments (D14). A tournament in setup can be deleted; a live one cancelled, its played matches kept (D19).
 
 ### 8.2 Play
 
-- Each tournament match uses the normal match flow (§6). The race is locked at start from current ratings plus the round bonus.
-- Tournament games **count toward ratings**.
-- **Forfeit** is the only way to remove a player. The opponent advances. In double elimination, a withdrawn player forfeits all remaining matches (walkovers).
+- Each tournament match uses the normal match flow (§6). The race is locked at start from current ratings plus the round bonus. Any match whose two players are known may be played, in any order (D15).
+- Tournament games **count toward ratings**, never toward the league's pairings, cycle or standings (TO9).
+- A result sends the winner (and in double elimination the loser) on at once; byes and withdrawn players' matches are walkovers (D16).
+- **Forfeit** is the only way to remove a player. **Forfeit this match**: the opponent advances, and in double elimination the forfeiter drops to the losers' side. **Withdraw**: the player forfeits every match left (walkovers). Players for themselves, admins for anyone (TO7).
+- **Corrections:** a score edit that keeps the winner is always allowed; a new winner or a void only while the matches it fed haven't started (TO8).
 - Double-elim grand final: the winners'-side player has to lose twice; a bracket reset is played if needed.
+- When it is done, the tournament lists its places (D18).
 
 ### 8.3 Bracket view
 
-Horizontally scrolling rounds with snap points, and a "My next match" pill at the top. In double elimination, winners and losers brackets are separate tabs.
+Horizontally scrolling rounds with snap points, and a "My next match" pill at the top. In double elimination, winners and losers brackets are separate tabs. Each match shows its race and state, and a ready one has Play. Home shows the same pill, and Play next lists a ready tournament match first (D20).
 
 ---
 
@@ -409,9 +435,11 @@ palaestra_matches/{matchId}
   voidedBy?, voidedAt?, voidReason?
 
 palaestra_tournaments/{tid}
-  leagueId, name, format(single|double), status(setup|live|done),
-  entrantIds[], excludedIds[], roundBonus[], drawSeed,
-  bracket{ nodes[]: id, round, side, slotA, slotB, matchId, nextWin, nextLose }
+  leagueId, name, format(single|double), gameType(8|9|10), status(setup|live|done|cancelled),
+  entrantIds[], excludedIds[], withdrawnIds[], roundBonus{ early, semifinals, finals }, drawSeed,
+  bracket{ nodes[]: id, round, side(winners|losers|final), bonus, slotA, slotB, matchId,
+           winnerId, walkover, nextWin, nextLose },
+  places[]?{ playerId, place }, createdBy, createdAt, startedAt?, doneAt?
 
 palaestra_audit/{id}  actor, action, leagueId|null, target, before, after, at
 
@@ -428,20 +456,21 @@ Static config (`public/apps/palaestra/js/config.js` and `functions/palaestra/con
 
 ## 11. Cloud Functions (callable unless noted)
 
-| Function                                                                              | Who                                       | Purpose                                                                           |
-| ------------------------------------------------------------------------------------- | ----------------------------------------- | --------------------------------------------------------------------------------- |
-| `palaestraCreatePlayer` / `UpdatePlayer` / `MergePlayers` / `LinkPlayerAccount`       | admin                                     | Player management, seeds, claiming                                                |
-| `palaestraInvitePlayer`                                                               | admin                                     | A login for a player record, by email (PL7)                                       |
-| `palaestraCreateLeague` / `UpdateLeague` / `SetLeaguePlayers` / `AdvanceCycle`        | admin                                     | League setup                                                                      |
-| `palaestraPreviewRace`                                                                | any                                       | Race and odds for two players, without locking                                    |
-| `palaestraStartMatch`                                                                 | player in match                           | Validates the pairing is playable, locks the race, records who breaks first (MA2) |
-| `palaestraRecordGame` / `UndoGame` / `RecordResult`                                   | player in match                           | Live scoring, keyed by rack (MA6) / final score                                   |
-| `palaestraEditGames`                                                                  | player in match while live; admin         | The games editor (MA5)                                                            |
-| `palaestraEditMatch` / `VoidMatch`                                                    | admin; void a live match: player in match | Corrections (audited)                                                             |
-| `palaestraForfeit`                                                                    | player conceding; admin either side (CY4) | Explicit forfeit, of a pairing or a live match (CY5)                              |
-| `palaestraOverdueReport` / `ApplySweep`                                               | admin                                     | Maintenance sweep                                                                 |
-| `palaestraCreateTournament` / `SetEntrants` / `StartTournament` / `TournamentForfeit` | admin                                     | Tournaments                                                                       |
-| `palaestraRecompute` (callable) / `palaestraOnMatchWrite` (trigger on match writes)   | system/admin                              | Rating fit, then standings, tiers, history                                        |
+| Function                                                                             | Who                                       | Purpose                                                                           |
+| ------------------------------------------------------------------------------------ | ----------------------------------------- | --------------------------------------------------------------------------------- |
+| `palaestraCreatePlayer` / `UpdatePlayer` / `MergePlayers` / `LinkPlayerAccount`      | admin                                     | Player management, seeds, claiming                                                |
+| `palaestraInvitePlayer`                                                              | admin                                     | A login for a player record, by email (PL7)                                       |
+| `palaestraCreateLeague` / `UpdateLeague` / `SetLeaguePlayers` / `AdvanceCycle`       | admin                                     | League setup                                                                      |
+| `palaestraPreviewRace`                                                               | any                                       | Race and odds for two players, without locking                                    |
+| `palaestraStartMatch`                                                                | player in match                           | Validates the pairing is playable, locks the race, records who breaks first (MA2) |
+| `palaestraRecordGame` / `UndoGame` / `RecordResult`                                  | player in match                           | Live scoring, keyed by rack (MA6) / final score                                   |
+| `palaestraEditGames`                                                                 | player in match while live; admin         | The games editor (MA5)                                                            |
+| `palaestraEditMatch` / `VoidMatch`                                                   | admin; void a live match: player in match | Corrections (audited)                                                             |
+| `palaestraForfeit`                                                                   | player conceding; admin either side (CY4) | Explicit forfeit, of a pairing or a live match (CY5)                              |
+| `palaestraOverdueReport` / `ApplySweep`                                              | admin                                     | Maintenance sweep                                                                 |
+| `palaestraCreateTournament` / `SetEntrants` / `StartTournament` / `CancelTournament` | admin (D14)                               | Tournaments: setup, the draw, cancel or delete (D19)                              |
+| `palaestraTournamentForfeit`                                                         | player for themselves; admin (TO7)        | Forfeit one tournament match, or withdraw                                         |
+| `palaestraRecompute` (callable) / `palaestraOnMatchWrite` (trigger on match writes)  | system/admin                              | Rating fit, then standings, tiers, history                                        |
 
 All return `{ success, message, data }`, matching the existing Olympus functions.
 
@@ -467,7 +496,7 @@ A connector on the existing MCP host (OAuth scope, audit log and rate limits as 
 - `create_player`, `update_player` (seed, name, link account), `merge_players`
 - `create_league`, `update_league_settings`, `add_players_to_league`, `remove_player_from_league`, `advance_cycle`
 - `record_match`, `edit_match`, `edit_games`, `void_match`, `record_forfeit`, `apply_sweep`
-- `create_tournament`, `set_tournament_entrants`, `start_tournament`, `tournament_forfeit`
+- `create_tournament`, `set_tournament_entrants`, `start_tournament`, `tournament_forfeit` (a match or a withdrawal, TO7), `cancel_tournament`; `record_match` on a bracket match
 - `recompute_ratings`
 
 Bulk-friendly: `create_player` and `add_players_to_league` accept arrays, so a league can be set up in one prompt.
@@ -504,7 +533,7 @@ Bulk-friendly: `create_player` and `add_players_to_league` accept arrays, so a l
 - **Players:** search, create (with a seed slider showing the tier live), edit, merge, link account, invite.
 - **League settings:** race scale, min and max with a live preview table (like §5.2), break format, thresholds, admins.
 - **Maintenance:** overdue sweep list with a per-row Forfeit A / Forfeit B / Both / Waive / Leave choice, applied in one batch.
-- **Tournament setup:** checklist of entrants, format, round bonuses, Start (with a lock warning).
+- **Tournament setup:** checklist of entrants, format, game, round bonuses, Start (with a lock warning).
 - **Audit log:** filterable list of every change.
 
 ---
@@ -594,17 +623,20 @@ Refreshed 2026-12-16 (CY1–CY7, D7–D12): late joiners, how deep a sweep settl
 - **P-403:** the app's Audit screen and the league's Audit tab (CY7), filterable by league, action, who and date, per-rack entries folded under their match, changed fields shown (D12); their indexes; connector `list_audit`.
 - **P-404:** the exit criterion by hand, in the app and from Claude.
 
-### Later epics (planned; filed when next)
+### P-500 (filed 2026-12-19)
 
-**P-500 Tournaments** (#955)
+Refreshed 2026-12-19 (TO5–TO9, D13–D20): double elimination's round bonuses, the tournament's game, forfeits and withdrawals, corrections after the bracket moves on, and tournaments kept apart from the round-robin. Withdrawals and corrections became a story of their own.
 
-| ID    | Story                      | Depends on  | Model  |
-| ----- | -------------------------- | ----------- | ------ |
-| P-501 | Brackets                   | P-200       | Opus   |
-| P-502 | Running a tournament       | P-501       | Opus   |
-| P-503 | The bracket view and setup | P-502       | Sonnet |
-| P-504 | Testing the epic by hand   | P-501–P-503 | Sonnet |
+| ID    | Story                       | Issue | Depends on   | Model  |
+| ----- | --------------------------- | ----- | ------------ | ------ |
+| P-501 | Brackets                    | #1080 | P-200        | Opus   |
+| P-502 | Running a tournament        | #1081 | P-501        | Opus   |
+| P-503 | Withdrawals and corrections | #1082 | P-502        | Opus   |
+| P-504 | The bracket view and setup  | #1083 | P-502, P-503 | Sonnet |
+| P-505 | Testing the epic by hand    | #1084 | P-501–P-504  | Sonnet |
 
-- **P-501:** a pure bracket plan: single and double elimination for any field size, seeded shuffle and random byes, advancement, walkovers, the grand final and its reset.
-- **P-502:** `palaestraCreateTournament` / `SetEntrants` / `StartTournament` / `TournamentForfeit`; round bonuses in the race; a final match advances the bracket; connector `create_tournament`, `set_tournament_entrants`, `start_tournament`, `tournament_forfeit`, `get_tournament`.
-- **P-503:** the setup screen (entrants checklist, format, round bonuses, Start with a lock warning), the bracket view (§8.3) and "My next match" on Home.
+- **P-501:** `bracket.js` shared by page and server (D13): single and double elimination for 2–64 entrants, the seeded shuffle, random byes, the losers' side placed crosswise, each node's round bonus (TO5), advancing a winner and a loser, walkovers, the grand final and its reset, places (D18).
+- **P-502:** `palaestraCreateTournament` / `SetEntrants` / `StartTournament` (the draw on the server, its seed kept, the field locked); the tournament's game (TO6) and round bonuses; `palaestraStartMatch` on a bracket match with its round's bonus; a result advancing the bracket in its transaction (D16), never a pairing (TO9); done at the last result; audited; connector `create_tournament`, `set_tournament_entrants`, `start_tournament`, `get_tournament` and `record_match` on a bracket match.
+- **P-503:** `palaestraTournamentForfeit`, one match or a withdrawal (TO7); editing and voiding a final tournament match under TO8; `palaestraCancelTournament`, deleting one in setup and cancelling a live one (D19); connector `tournament_forfeit`, `cancel_tournament`.
+- **P-504:** the Tournaments tab, the setup screen, the bracket view (§8.3) with Play, Forfeit and Withdraw, places when done, and My next match on home and in Play next (D20).
+- **P-505:** the exit criterion by hand, in the app and from Claude.
