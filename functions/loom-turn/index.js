@@ -293,6 +293,9 @@ async function runTurnPipeline(params) {
       inventedEntities: told ? told.inventedEntities : [],
       suggestedActions: told ? told.suggestedActions : [],
       moment: told ? told.moment : null,
+      // Types set aside or restored (L-752), for those present.
+      typeChanges: told ? told.typeChanges : [],
+      present: told ? told.present : [],
     });
   }
 
@@ -827,6 +830,9 @@ async function runTurnPipeline(params) {
     // Who speaks which lines, and whom the player talks to (L-731).
     speakers: told.speakers,
     talkingTo: told.talkingTo || null,
+    // Types set aside or restored (L-752), for those present.
+    typeChanges: told.typeChanges || [],
+    present: told.present || [],
   });
   return withSuggestion(answer, { saveRef, canonWorld });
 }

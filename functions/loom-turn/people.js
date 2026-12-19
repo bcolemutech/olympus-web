@@ -1,6 +1,8 @@
 'use strict';
 
 const tokens = require('../loom-canon/tokens');
+const npcTypes = require('../loom-canon/npc-types');
+const realms = require('../loom-canon/realms');
 const seen = require('./seen');
 
 /**
@@ -170,6 +172,8 @@ function viewOf(world, save) {
           ...(token ? { token } : {}),
           where: whereText(world, m),
           feeling: feelingOf(world, save, { ...c, id }),
+          // What they are, and what this save has set aside (L-752).
+          ...typesView(world, save, { ...c, id }),
           ...(c.gone ? { gone: true } : {}),
         },
       };
@@ -179,4 +183,247 @@ function viewOf(world, save) {
     .map((x) => x.entry);
 }
 
-module.exports = { inSightOf, note, viewOf, lineOf, feelingOf, DEFAULT_FEELING };
+// ── What people are, for the GM (planning/npc-types.md §4.3, RU1–RU4,
+// TY6; L-752 / #1071) ─────────────────────────────────────────────────
+//
+// A save may set a person's type aside (the GM's say, with a reason):
+//
+//   typesSetAside: { [personId]: { [typeId]: { reason, atTurn } } }
+//
+// A type set aside gives that person nothing in that save: no rules, no
+// interactions, no part in enforcing the law. Other saves are untouched.
+// Restoring it removes the entry. Figures are keyed by their own id
+// ("fig-watch-2"), so one of a group can lose a type the rest keep.
+
+const MAX_REASON = 160;
+const MAX_CHANGES = 6;
+
+/** The types a save has set aside for someone: `{ [typeId]: { reason, atTurn } }`. */
+function setAsideFor(save, id) {
+  const all = save && isObject(save.typesSetAside) ? save.typesSetAside : {};
+  return isObject(all[id]) ? all[id] : {};
+}
+
+/**
+ * A person's types in a save: `active` (the world's, not hidden, not set
+ * aside here), and `setAside` (`{ type, reason }`), each primary first.
+ */
+function typesIn(world, save, person) {
+  const aside = setAsideFor(save, person.id);
+  const all = npcTypes.activeTypes(world, person);
+  return {
+    active: all.filter((t) => !aside[t.id]),
+    setAside: all
+      .filter((t) => aside[t.id])
+      .map((t) => ({ type: t, reason: String(aside[t.id].reason || '') })),
+  };
+}
+
+/**
+ * The realm where a position stands (RU4): its settlement's or place's
+ * realm, else the realm of the region painted under it (the wilds, or a
+ * settlement no realm holds), else null.
+ */
+function realmHere(world, position) {
+  const factions = (world && world.factions) || {};
+  const live = (f) => Boolean(f) && !f.retired;
+  const location =
+    position && position.location && ((world && world.locations) || {})[position.location];
+  for (const id of (location && location.factionIds) || []) {
+    if (live(factions[id])) return factions[id];
+  }
+  const mapId = world && world.frame && world.frame.mapId;
+  const w = position && position.wild;
+  const point =
+    w && Number.isFinite(w.x) && Number.isFinite(w.y)
+      ? { mapId: position.wildMap || mapId, at: [w.x, w.y] }
+      : location &&
+          location.geo &&
+          Number.isFinite(location.geo.x) &&
+          Number.isFinite(location.geo.y)
+        ? { mapId, at: [location.geo.x, location.geo.y] }
+        : null;
+  if (!point || !point.mapId) return null;
+  const realm = realms.whereOn(world, point.mapId, point.at).realm;
+  return realm && live(factions[realm.id]) ? factions[realm.id] : null;
+}
+
+/**
+ * The laws where a position stands (RU4): the realm's, else the world's,
+ * else theft and violence; `{ text, from, factionId?, realm? }`, with the
+ * realm's name when its laws are the ones that apply.
+ */
+function lawsHere(world, position) {
+  const realm = realmHere(world, position);
+  const laws = npcTypes.lawsOf(world, realm ? realm.id : null);
+  return laws.from === 'realm' ? { ...laws, realm: realm.name || realm.id } : laws;
+}
+
+// One person's line in PEOPLE: their types and those types' rules, their own
+// rules (which win), and what this save has set aside.
+function personLine(world, save, ids, person) {
+  const { active, setAside } = typesIn(world, save, person);
+  const own = typeof person.rules === 'string' ? person.rules.trim() : '';
+  if (!active.length && !setAside.length && !own) return null;
+  const parts = [];
+  parts.push(
+    active.length
+      ? 'Types: ' + active.map((t) => `${t.label} (${t.id})`).join(', ') + '.'
+      : 'No type.'
+  );
+  for (const t of active) if (t.rules) parts.push(`As ${t.label.toLowerCase()}: ${t.rules}`);
+  if (own) parts.push(`Their own rules, which win over their types': ${own}`);
+  if (setAside.length) {
+    parts.push(
+      'Set aside in this game, giving nothing: ' +
+        setAside
+          .map(({ type, reason }) => `${type.label} (${type.id})` + (reason ? ` — ${reason}` : ''))
+          .join('; ') +
+        '.'
+    );
+  }
+  return '- ' + ids.join(', ') + ': ' + (person.name || ids[0]) + '. ' + parts.join(' ');
+}
+
+/**
+ * The PEOPLE section of NARRATE's prompt (RU1–RU3): for each person present
+ * (`present`, ids of characters and figures in `world`, as WHO CAN SPEAK
+ * lists them) with a type or rules of their own, what they are and how to
+ * play them; figures of one group on one line. Then the laws where the
+ * player stands (RU4), and how to set a type aside (TY6). Null when nobody is
+ * present.
+ */
+function peopleSection(world, save, position, present) {
+  const characters = (world && world.characters) || {};
+  const ids = (present || []).filter((id) => characters[id]);
+  if (!ids.length) return null;
+  // Figures of one group, with nothing set aside, share a line.
+  const rows = [];
+  const byGroup = new Map();
+  for (const id of ids) {
+    const c = { ...characters[id], id };
+    const plain = c.figure && !Object.keys(setAsideFor(save, id)).length;
+    if (plain && byGroup.has(c.figure)) {
+      byGroup.get(c.figure).ids.push(id);
+      continue;
+    }
+    const row = { ids: [id], person: c.figure ? { ...c, name: c.name.replace(/ \d+$/, '') } : c };
+    if (plain) byGroup.set(c.figure, row);
+    rows.push(row);
+  }
+  const lines = rows.map((r) => personLine(world, save, r.ids, r.person)).filter(Boolean);
+  const laws = lawsHere(world, position);
+  const lawsFrom =
+    laws.from === 'realm'
+      ? `the laws of ${laws.realm}`
+      : laws.from === 'world'
+        ? 'the laws of this world'
+        : 'no laws written here, so';
+  return (
+    'PEOPLE (what those here are, and how to play them; a person’s own rules win over ' +
+    'their types’):\n' +
+    (lines.length ? lines.join('\n') : '(nobody here has a type)') +
+    '\nLAWS HERE (' +
+    lawsFrom +
+    '): ' +
+    laws.text +
+    (lines.length
+      ? '\nWhen the story makes a type no longer fit someone here (the innkeeper sold the ' +
+        'inn, the guard turned outlaw), you may set it aside in this game, or restore one set ' +
+        'aside: add "typeChanges": [{ "characterId": their id, "typeId": the type’s id, ' +
+        '"setAside": true or false, "reason": a few words }]. Rarely needed; leave it out ' +
+        'otherwise.'
+      : '')
+  );
+}
+
+/** NARRATE's `typeChanges` as given, well formed: at most MAX_CHANGES. */
+function sanitizeTypeChanges(value) {
+  if (!Array.isArray(value)) return [];
+  return value
+    .filter(
+      (c) =>
+        isObject(c) &&
+        typeof c.characterId === 'string' &&
+        typeof c.typeId === 'string' &&
+        typeof c.setAside === 'boolean'
+    )
+    .slice(0, MAX_CHANGES)
+    .map((c) => ({
+      characterId: c.characterId,
+      typeId: c.typeId,
+      setAside: c.setAside,
+      reason: typeof c.reason === 'string' ? c.reason.trim().slice(0, MAX_REASON) : '',
+    }));
+}
+
+/**
+ * COMMIT's check of NARRATE's type changes (TY6): only for someone present
+ * this turn (`present`), and only a type they have (in the world, not
+ * hidden). `{ accepted, refused: [{ change, why }] }`; a change that changes
+ * nothing (setting aside what is aside) is accepted and does nothing.
+ */
+function checkTypeChanges(world, changes, present) {
+  const characters = (world && world.characters) || {};
+  const here = new Set(present || []);
+  const accepted = [];
+  const refused = [];
+  for (const change of changes || []) {
+    const person = characters[change.characterId];
+    if (!person || !here.has(change.characterId)) {
+      refused.push({ change, why: 'not present' });
+    } else if (!npcTypes.activeTypes(world, person).some((t) => t.id === change.typeId)) {
+      refused.push({ change, why: 'no such type' });
+    } else accepted.push(change);
+  }
+  return { accepted, refused };
+}
+
+/** Applies checked type changes to `save.typesSetAside` in place, at turn `turn`. */
+function applyTypeChanges(save, changes, turn) {
+  if (!changes || !changes.length) return;
+  const all = isObject(save.typesSetAside) ? { ...save.typesSetAside } : {};
+  for (const { characterId, typeId, setAside, reason } of changes) {
+    const theirs = isObject(all[characterId]) ? { ...all[characterId] } : {};
+    if (setAside) theirs[typeId] = { reason: reason || '', atTurn: turn };
+    else delete theirs[typeId];
+    if (Object.keys(theirs).length) all[characterId] = theirs;
+    else delete all[characterId];
+  }
+  if (Object.keys(all).length) save.typesSetAside = all;
+  else delete save.typesSetAside;
+}
+
+/**
+ * A person's types for the page (L-755 shows them): `{ types?, setAside? }`,
+ * each `{ id, label, icon }`, set-aside ones with their reason. Never a
+ * type's rules or the person's own (A5).
+ */
+function typesView(world, save, person) {
+  const { active, setAside } = typesIn(world, save, person);
+  const row = (t) => ({ id: t.id, label: t.label, icon: t.icon });
+  return {
+    ...(active.length ? { types: active.map(row) } : {}),
+    ...(setAside.length
+      ? { setAside: setAside.map(({ type, reason }) => ({ ...row(type), reason })) }
+      : {}),
+  };
+}
+
+module.exports = {
+  inSightOf,
+  note,
+  viewOf,
+  lineOf,
+  feelingOf,
+  DEFAULT_FEELING,
+  setAsideFor,
+  typesIn,
+  realmHere,
+  lawsHere,
+  peopleSection,
+  sanitizeTypeChanges,
+  checkTypeChanges,
+  applyTypeChanges,
+  typesView,
+};

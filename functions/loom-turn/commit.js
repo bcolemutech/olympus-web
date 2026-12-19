@@ -87,6 +87,10 @@ function usesOf(proposedAction, resolution, inFight) {
  *                            `narration` (L-731; ./speakers.js): kept with the
  *                            turn, and sent with each speaker's name and token
  *   talkingTo?: string,      — the character the player talks to (L-731)
+ *   typeChanges?: [{ characterId, typeId, setAside, reason }], — NARRATE's
+ *                            types set aside or restored (L-752; TY6)
+ *   present?: string[],      — who was present for NARRATE, the only people
+ *                            whose types it may change
  * }} params
  * @returns {Promise<{ narration: string, stateSummary: string, suggestedActions: string[] }>}
  */
@@ -107,6 +111,8 @@ async function commitTurn(params) {
     discovered = [],
     moment = null,
     talkingTo = null,
+    typeChanges = [],
+    present = [],
   } = params;
   // Spoken lines (L-731), checked against the narration they mark.
   const spans = speakers.checkedSpans(narration, params.speakers);
@@ -263,9 +269,15 @@ async function commitTurn(params) {
       );
     }
 
+    // Types the GM set aside or restored in this save (L-752; npc-types
+    // TY6): only a type someone present has. Kept with the turn.
+    const typesChecked = people.checkTypeChanges(canonWorld, typeChanges, present);
+    people.applyTypeChanges(save, typesChecked.accepted, turnIndex);
+
     const recorded = Object.assign(
       {},
       resolution,
+      typesChecked.accepted.length ? { typeChanges: typesChecked.accepted } : {},
       awards.length ? { awards } : {},
       rises.length ? { rises } : {}
     );

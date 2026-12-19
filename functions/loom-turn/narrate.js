@@ -28,6 +28,7 @@ const wary = require('../loom-modules/combat/wary');
 const advancement = require('../loom-modules/advancement');
 const earning = require('../loom-modules/advancement/earn');
 const speakers = require('./speakers');
+const people = require('./people');
 
 /**
  * Stage 4 — NARRATE (design doc §5).
@@ -136,7 +137,9 @@ function buildSystemInstruction(knownEntities, canonWorld) {
     'that list can be given lines there; leave "speech" empty when none of them speaks.\n\n' +
     'Respond with ONLY a JSON object: { "narration": string, "inventedEntities": string[], ' +
     '"suggestedActions": [{ "text": string, "verb": string, "target"?: string }], ' +
-    '"speech": [{ "characterId": string, "words": string }]' +
+    '"speech": [{ "characterId": string, "words": string }], ' +
+    '"typeChanges"?: [{ "characterId": string, "typeId": string, "setAside": boolean, ' +
+    '"reason": string }]' +
     (earnsMoments(canonWorld)
       ? ', "moment"?: { "id": string, "size": string, "name": string }'
       : '') +
@@ -865,6 +868,7 @@ function buildUserMessage(params) {
     whereSection,
     sheetSection,
     speakersSection,
+    peopleSection,
   } = params;
   const rollSection = buildRollSection(resolution, canonWorld);
   const effectsSection = params.save
@@ -911,7 +915,9 @@ function buildUserMessage(params) {
     (exitsSection ? '\n\n' + exitsSection : '') +
     (turnSection ? '\n\n' + turnSection : '') +
     (sheetSection ? '\n\n' + sheetSection : '') +
-    (speakersSection ? '\n\n' + speakersSection : '')
+    (speakersSection ? '\n\n' + speakersSection : '') +
+    // What those here are and how to play them, and the laws (L-752).
+    (peopleSection ? '\n\n' + peopleSection : '')
   );
 }
 
@@ -1125,6 +1131,9 @@ function resolveSceneEntityIds(canonWorld, save, proposedAction, hidden) {
  *   suggestedActions: [{ text, verb?, target? }],
  *   speakers: [{ characterId, from, to }],   — spoken lines (L-731; ./speakers.js)
  *   talkingTo?: string,      — the character the player talks to, present
+ *   present: string[],       — who was present: WHO CAN SPEAK's ids (L-731, L-752)
+ *   typeChanges?: [{ characterId, typeId, setAside, reason }], — types set
+ *                            aside or restored (L-752), checked by COMMIT
  * }>}
  */
 async function narrateResolution(params) {
@@ -1141,8 +1150,9 @@ async function narrateResolution(params) {
   // Who may speak (L-731), and whom the player talks to: their full portrait.
   const present = presentCharacters(canonWorld, entityRefs, position, view);
   const talking = speakers.talkingTo(proposedAction, present);
+  // Who was present, for COMMIT's check of any type set aside (L-752).
   const told = (answer) =>
-    Object.assign({ entityRefs }, talking ? { talkingTo: talking } : {}, answer);
+    Object.assign({ entityRefs, present }, talking ? { talkingTo: talking } : {}, answer);
 
   let raw;
   try {
@@ -1161,6 +1171,7 @@ async function narrateResolution(params) {
         whereSection: buildWhereSection(canonWorld, position, save),
         sheetSection: buildSheetSection(save, canonWorld),
         speakersSection: buildSpeakersSection(canonWorld, present),
+        peopleSection: people.peopleSection(canonWorld, save, position, present),
         save,
       }),
       maxOutputTokens: MAX_OUTPUT_TOKENS,
@@ -1196,6 +1207,8 @@ async function narrateResolution(params) {
     // Who speaks which lines (L-731): spans of the narration, present
     // characters only.
     speakers: speakers.spansOf(raw.narration, raw.speech, present),
+    // Types set aside or restored in this save (L-752; TY6), checked by COMMIT.
+    typeChanges: people.sanitizeTypeChanges(raw.typeChanges),
   });
 }
 
