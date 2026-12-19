@@ -1,6 +1,6 @@
 # The Palaestra — Design Document v0.1
 
-**Status:** P-100 Foundations shipped (P-101, P-102); P-200 The first league shipped 2026-12-07 (P-201 players and invites, P-202 leagues and pairings, P-203 the rating engine, P-204 races, P-205 matches, P-206 standings, home and profiles, P-207 the connector; P-208 checked by hand over the connector); P-300 At the table shipped 2026-12-16, refreshed 2026-12-10 (MA1–MA7) (P-301 who breaks first, P-302 the live scorer, P-303 the games editor, P-304 bad Wi-Fi, P-305 checked by hand; #1014–#1018). P-400 The rolling round-robin shipped 2026-12-18, refreshed 2026-12-16 (CY1–CY7, D7–D12) (P-401 cycles and due pairings, P-402 forfeits and the sweep, P-403 the audit log, P-404 testing the epic by hand; #1028–#1031). Gap sheet answered 2026-12-02 and open questions 2026-12-03 (§0). P-500 Tournaments refreshed 2026-12-19 (TO5–TO9, D13–D20), its stories P-501 to P-505 filed (§16). Epics P-100 to P-500 filed 2026-12-03 (#951–#955).
+**Status:** P-100 Foundations shipped (P-101, P-102); P-200 The first league shipped 2026-12-07 (P-201 players and invites, P-202 leagues and pairings, P-203 the rating engine, P-204 races, P-205 matches, P-206 standings, home and profiles, P-207 the connector; P-208 checked by hand over the connector); P-300 At the table shipped 2026-12-16, refreshed 2026-12-10 (MA1–MA7) (P-301 who breaks first, P-302 the live scorer, P-303 the games editor, P-304 bad Wi-Fi, P-305 checked by hand; #1014–#1018). P-400 The rolling round-robin shipped 2026-12-18, refreshed 2026-12-16 (CY1–CY7, D7–D12) (P-401 cycles and due pairings, P-402 forfeits and the sweep, P-403 the audit log, P-404 testing the epic by hand; #1028–#1031). Gap sheet answered 2026-12-02 and open questions 2026-12-03 (§0). P-500 Tournaments refreshed 2026-12-19 (TO5–TO11, D13–D20), its stories P-501 to P-505 filed (§16). Epics P-100 to P-500 filed 2026-12-03 (#951–#955).
 **Project:** Olympus (`olympus-dfa00`)
 **Phase:** The Palaestra, its own app and phase, prefix **P-**, label `palaestra`, milestone #28 The Palaestra.
 **App:** `public/apps/palaestra/`, opened by a `palaestra` claim. **MCP connector:** `/mcp/palaestra`.
@@ -126,6 +126,8 @@ P-500's refresh, before its stories were filed. §8 said how a tournament is set
 - **TO7** — **Forfeit one match, or withdraw.** **Forfeit this match** gives the opponent the win; in double elimination a forfeiter on the winners' side drops to the losers' side and plays on. **Withdraw** forfeits every match the player has left, now and as each comes up (walkovers). A player does either only for themselves; league and app admins for anyone (as CY4).
 - **TO8** — **Corrections stop where the bracket has moved on.** A score edit that keeps the same winner is always allowed. A change of winner, or a void, is allowed only while the matches its winner and loser were sent to haven't started; the bracket then puts the right players there. Otherwise it is refused, naming the match to void first.
 - **TO9** — **Tournament matches stay out of the league's round-robin.** They count in ratings (TO4) and players' stats, never in a pairing's `played`, the cycle or the standings.
+- **TO10** — **Played over weeks, with no due dates; a match waiting long is flagged.** A tournament runs in bracket order at the players' pace (D15). A tournament setting, `waitDays` (default 7, set at setup), labels a ready match unplayed for longer than that `Waiting 9 days`, with an icon (never color alone), on the bracket, both players' home and the tournament's admin view. Nothing settles by itself: the admin forfeits one player or both (TO7), or leaves it. A node's `readyAt` is when its second player arrived. (Answered 2026-12-19, after #1085.)
+- **TO11** — **One live match per player across league and tournaments.** A tournament match can't start while either player has a live match, league or tournament, and a league match can't start while either player has a live tournament match; the refusal names the match in the way. League matches with different opponents are as before. Several tournaments may still run at once (D19). (Answered 2026-12-19, after #1085.)
 
 ### Decided in design for P-500 (2026-12-19, not asked)
 
@@ -375,7 +377,7 @@ App admins and the league's admins run tournaments (D14). A tournament in setup 
 
 ### 8.2 Play
 
-- Each tournament match uses the normal match flow (§6). The race is locked at start from current ratings plus the round bonus. Any match whose two players are known may be played, in any order (D15).
+- Each tournament match uses the normal match flow (§6). The race is locked at start from current ratings plus the round bonus. Any match whose two players are known may be played, in any order (D15), over weeks with no due dates; one waiting longer than `waitDays` is flagged for the admin (TO10). A player has one live match at a time across league and tournaments (TO11).
 - Tournament games **count toward ratings**, never toward the league's pairings, cycle or standings (TO9).
 - A result sends the winner (and in double elimination the loser) on at once; byes and withdrawn players' matches are walkovers (D16).
 - **Forfeit** is the only way to remove a player. **Forfeit this match**: the opponent advances, and in double elimination the forfeiter drops to the losers' side. **Withdraw**: the player forfeits every match left (walkovers). Players for themselves, admins for anyone (TO7).
@@ -385,7 +387,7 @@ App admins and the league's admins run tournaments (D14). A tournament in setup 
 
 ### 8.3 Bracket view
 
-Horizontally scrolling rounds with snap points, and a "My next match" pill at the top. In double elimination, winners and losers brackets are separate tabs. Each match shows its race and state, and a ready one has Play. Home shows the same pill, and Play next lists a ready tournament match first (D20).
+Horizontally scrolling rounds with snap points, and a "My next match" pill at the top. In double elimination, winners and losers brackets are separate tabs. Each match shows its race and state, and a ready one has Play; one waiting longer than `waitDays` reads `Waiting 9 days`, with an icon (TO10). Home shows the same pill, and Play next lists a ready tournament match first (D20).
 
 ---
 
@@ -436,9 +438,9 @@ palaestra_matches/{matchId}
 
 palaestra_tournaments/{tid}
   leagueId, name, format(single|double), gameType(8|9|10), status(setup|live|done|cancelled),
-  entrantIds[], excludedIds[], withdrawnIds[], roundBonus{ early, semifinals, finals }, drawSeed,
+  entrantIds[], excludedIds[], withdrawnIds[], roundBonus{ early, semifinals, finals }, waitDays, drawSeed,
   bracket{ nodes[]: id, round, side(winners|losers|final), bonus, slotA, slotB, matchId,
-           winnerId, walkover, nextWin, nextLose },
+           readyAt?, winnerId, walkover, nextWin, nextLose },
   places[]?{ playerId, place }, createdBy, createdAt, startedAt?, doneAt?
 
 palaestra_audit/{id}  actor, action, leagueId|null, target, before, after, at
@@ -625,7 +627,7 @@ Refreshed 2026-12-16 (CY1–CY7, D7–D12): late joiners, how deep a sweep settl
 
 ### P-500 (filed 2026-12-19)
 
-Refreshed 2026-12-19 (TO5–TO9, D13–D20): double elimination's round bonuses, the tournament's game, forfeits and withdrawals, corrections after the bracket moves on, and tournaments kept apart from the round-robin. Withdrawals and corrections became a story of their own.
+Refreshed 2026-12-19 (TO5–TO9, D13–D20): double elimination's round bonuses, the tournament's game, forfeits and withdrawals, corrections after the bracket moves on, and tournaments kept apart from the round-robin. Withdrawals and corrections became a story of their own. TO10 and TO11, answered after the stories were filed, add to P-502 and P-504.
 
 | ID    | Story                       | Issue | Depends on   | Model  |
 | ----- | --------------------------- | ----- | ------------ | ------ |
@@ -636,7 +638,7 @@ Refreshed 2026-12-19 (TO5–TO9, D13–D20): double elimination's round bonuses,
 | P-505 | Testing the epic by hand    | #1084 | P-501–P-504  | Sonnet |
 
 - **P-501:** `bracket.js` shared by page and server (D13): single and double elimination for 2–64 entrants, the seeded shuffle, random byes, the losers' side placed crosswise, each node's round bonus (TO5), advancing a winner and a loser, walkovers, the grand final and its reset, places (D18).
-- **P-502:** `palaestraCreateTournament` / `SetEntrants` / `StartTournament` (the draw on the server, its seed kept, the field locked); the tournament's game (TO6) and round bonuses; `palaestraStartMatch` on a bracket match with its round's bonus; a result advancing the bracket in its transaction (D16), never a pairing (TO9); done at the last result; audited; connector `create_tournament`, `set_tournament_entrants`, `start_tournament`, `get_tournament` and `record_match` on a bracket match.
+- **P-502:** `palaestraCreateTournament` / `SetEntrants` / `StartTournament` (the draw on the server, its seed kept, the field locked); the tournament's game (TO6), round bonuses and `waitDays` (TO10); each node's `readyAt`; one live match per player across league and tournaments (TO11); `palaestraStartMatch` on a bracket match with its round's bonus; a result advancing the bracket in its transaction (D16), never a pairing (TO9); done at the last result; audited; connector `create_tournament`, `set_tournament_entrants`, `start_tournament`, `get_tournament` and `record_match` on a bracket match.
 - **P-503:** `palaestraTournamentForfeit`, one match or a withdrawal (TO7); editing and voiding a final tournament match under TO8; `palaestraCancelTournament`, deleting one in setup and cancelling a live one (D19); connector `tournament_forfeit`, `cancel_tournament`.
-- **P-504:** the Tournaments tab, the setup screen, the bracket view (§8.3) with Play, Forfeit and Withdraw, places when done, and My next match on home and in Play next (D20).
+- **P-504:** the Tournaments tab, the setup screen, the bracket view (§8.3) with Play, Forfeit and Withdraw, `Waiting n days` on a match waiting long (TO10), places when done, and My next match on home and in Play next (D20).
 - **P-505:** the exit criterion by hand, in the app and from Claude.
