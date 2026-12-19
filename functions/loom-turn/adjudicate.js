@@ -28,7 +28,6 @@ const conditions = require('../loom-canon/conditions');
 const sheets = require('../loom-canon/sheets');
 const mapDoors = require('../loom-canon/doors');
 const mapObjects = require('../loom-canon/objects');
-const customActions = require('../loom-canon/custom-actions');
 const secrets = require('../loom-canon/secrets');
 const noticing = require('./noticing');
 const sight = require('../loom-canon/sight');
@@ -1986,7 +1985,9 @@ function evaluateCustom(proposedAction, characterState, canonWorld) {
   const plain = (line) => ({ ...blocked(line), plain: true });
   const params = proposedAction.params || {};
   const located = customs.locate(canonWorld, characterState, (proposedAction.targets || [])[0]);
-  const action = located && customActions.find(located.thing, String(params.actionId || ''));
+  const action =
+    located &&
+    customs.findAction(canonWorld, characterState, located, String(params.actionId || ''));
   if (!action) return plain("There's nothing like that to do here.");
   const no = customs.refusal(canonWorld, characterState, located, action);
   if (no) return plain(no);
@@ -2004,7 +2005,15 @@ function evaluateCustom(proposedAction, characterState, canonWorld) {
     outcome: 'success',
     mutations: paid.free ? [] : [turnSet(paid.turn)],
     constraints: droppedLines(paid).concat(['You ' + label + '.']),
-    custom: { label: action.label, on: located.name, kind: located.kind, rule: action.rule },
+    custom: {
+      label: action.label,
+      on: located.name,
+      kind: located.kind,
+      target: located.id,
+      rule: action.rule,
+      // A type's interaction (L-754): what NARRATE draws its answer from.
+      ...(action.interaction ? { interaction: action.interaction, knows: action.knows } : {}),
+    },
   };
 }
 
