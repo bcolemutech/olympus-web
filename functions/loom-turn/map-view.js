@@ -680,6 +680,8 @@ function battleView(canonWorld, save, record) {
             ...(['hostile', 'party', 'wary'].includes(c.side) ? { side: c.side } : {}),
             ...(c.figure ? { figure: true } : {}),
             ...(token ? { token } : {}),
+            // What they are, and what this save has set aside (L-752).
+            ...metPeople.typesView(canonWorld, save, c),
             // What an author made them do (L-743).
             ...(c.figure ? {} : customView(canonWorld, save, c, { onMap: true })),
             // The cover they have from where the player stands (L-828;

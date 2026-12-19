@@ -228,7 +228,7 @@ npm run deploy            # Deploy hosting only (production)
 - `palaestra_audit/{id}` — App admins, and a league's admins for its entries (`leagueId`), read only. The Palaestra's change log
 - `palaestra_meta/ratings` — Deny (server only). The rating recompute's turn-taking: requests, pending history, its lease (P-203)
 - `loom_worlds/{worldId}` — `hasApp('cartographer')`; `hasApp('loom')` for published only. Worlds (with a `brief`, L-711; NPC types and laws, L-751), Cartographer drafts and published, with subcollections (`locations`, `factions`, `regions`, `characters`, `lore`, `places`, `battleMaps`, `statBlocks`, `maps`); maps' geometry, materials, art sets, decor, usable objects, hidden things and spawns
-- `loom_saves/{saveId}` (+ `loom_turns`) — Owner with `hasApp('loom')`, read only. Game saves and turn history: clock, character sheet, where it stands (`at`; in the wilds, a point), a journey across country, turn and AP, fight, figures, secrets, spawns, level offers
+- `loom_saves/{saveId}` (+ `loom_turns`) — Owner with `hasApp('loom')`, read only. Game saves and turn history: clock, character sheet, where it stands (`at`; in the wilds, a point), a journey across country, turn and AP, fight, figures, secrets, spawns, level offers, types set aside (L-752)
 - `loom_world_state/{worldId}` — `hasApp('loom')`, read only. Shared world state
 - `loom_creation_rolls/{rollId}` — Deny (server only). Scores rolled for a new character (L-812): the player, the world and the values, used once by `loomCreateSave`
 - `loom_systems/{systemId}` — Deny (server only). Game systems as data (L-801, `functions/loom-canon/systems.js`), written over MCP; built-ins `d20-fantasy` and `pool-scifi`

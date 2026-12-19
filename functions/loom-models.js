@@ -322,6 +322,25 @@ function validSecrets(secrets) {
   );
 }
 
+// The types a save has set aside (L-752; npc-types TY6): { [personId]: {
+// [typeId]: { reason, atTurn } } }, the reason text and the turn a whole number.
+function validTypesSetAside(all) {
+  return (
+    isPlainObject(all) &&
+    Object.values(all).every(
+      (theirs) =>
+        isPlainObject(theirs) &&
+        Object.values(theirs).every(
+          (t) =>
+            isPlainObject(t) &&
+            typeof t.reason === 'string' &&
+            Number.isInteger(t.atTurn) &&
+            t.atTurn >= 0
+        )
+    )
+  );
+}
+
 // The people a save has met (L-732): { [characterId]: { firstAtTurn, lastAtTurn,
 // placeId, locationId } }, the turns whole numbers (indexes of loom_turns), the
 // two places an id or null.
@@ -476,6 +495,10 @@ function validateSave(data) {
       'met must be { characterId: { firstAtTurn, lastAtTurn, placeId, locationId } }, ' +
         'the turns whole numbers and the places ids or null'
     );
+  }
+  // Types the GM set aside in this save (L-752).
+  if (data.typesSetAside !== undefined && !validTypesSetAside(data.typesSetAside)) {
+    errors.push('typesSetAside must be { personId: { typeId: { reason, atTurn } } }');
   }
   // The save's turn (L-611); older saves have none and start a fresh one.
   if (data.turn !== undefined) {
@@ -635,6 +658,8 @@ function makeSave(fields) {
     ...(fields.secrets !== undefined ? { secrets: fields.secrets } : {}),
     // The people it has met (L-732; ../loom-turn/people.js).
     ...(fields.met !== undefined ? { met: fields.met } : {}),
+    // Types the GM set aside in this save (L-752; ../loom-turn/people.js).
+    ...(fields.typesSetAside !== undefined ? { typesSetAside: fields.typesSetAside } : {}),
     // Figures its events have spawned (L-927).
     ...(fields.spawned !== undefined ? { spawned: fields.spawned } : {}),
     // The foes and story moments it has been paid experience for (L-841,
