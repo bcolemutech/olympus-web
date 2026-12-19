@@ -1,10 +1,10 @@
 # The Loom — NPC Types and Interactions — Design Document v0.1
 
-**Status:** Decided (2026-10-11). The gap sheet (§3) is answered. Sub-issues are planned (§6) and are filed when this epic is next.
+**Status:** Decided (2026-10-11); **refreshed 2026-12-19** (§3.1), since Phase 7 shipped custom actions (L-743) and moved conversations to an epic of their own, and L-392 shipped wary figures. Sub-issues L-751 to L-756 filed as #1070–#1075 (§6).
 **Project:** Olympus (`olympus-dfa00`)
 **Epic:** L-750 (#528)
 **Phase:** 8 — People and trade ([`roadmap.md`](./roadmap.md) §4)
-**Depends on:** L-740 (#527, the click menu and conversations); L-730 (#526, the People panel and tokens).
+**Depends on:** L-740 (#527, the click menu and custom actions), L-730 (#526, the People panel and tokens), both shipped 2026-12-05; L-392 (wary figures).
 **Related:** [`click-actions.md`](./click-actions.md), [`portraits-and-tokens.md`](./portraits-and-tokens.md), [`the-loom-grading.md`](./the-loom-grading.md); L-760 to L-780 add the interactions that need money and items.
 
 ---
@@ -24,7 +24,10 @@ There is a built-in set. Each world can rename or hide built-in types and add it
 
 - **Characters** have a name, description, realm, home, place and position. The GM reads the description and improvises.
 - **ADJUDICATE** applies a few hard rules from canon: blocked routes, required abilities, hostile realms. Everything else is narration.
-- **L-740** brings the click menu (Move, Look, Talk, Open/close/unlock, Enter/leave), conversations in the panel, and custom actions over MCP. **L-730** brings tokens and the People panel.
+- **L-740** (shipped) brought the click menu on every map (`public/apps/loom/js/actions.js`), Look and Enter, and **custom actions** (L-743): `{ id, label, category, rule, requires?, ap? }` on characters, places and features (`functions/loom-canon/custom-actions.js`), with reach checks (`functions/loom-turn/custom.js`) and the rule given to NARRATE. Talk stays light: one narrated turn; conversations are an epic of their own (CK3).
+- **L-730** (shipped) brought portraits, tokens on every map and the People panel.
+- **Wary figures** (L-392, `functions/loom-modules/combat/wary.js`): a character or figure group that challenges first (`challenge: { says, check? }`) and turns hostile when attacked, when the check fails, or by a trigger; a side turned in a save is `save.sides[id]`.
+- **Figure groups** (L-824, `place_figures`): unnamed fighters from a stat block on a battle map ("Patron", "Dockside thug").
 - **Lore entries** name the entities they concern, and retrieval already finds lore for the place and people in a scene.
 
 ---
@@ -72,6 +75,19 @@ Settled with the user through a questionnaire (2026-10-11), with a follow-up on 
 | **DI1** | Where types show      | **In the People panel, and as a small badge on the token** (a coin for a merchant, a shield for a guard)                                                              |
 | **X1**  | Exit criterion        | **As in #528** (§5)                                                                                                                                                   |
 
+### 3.1 Refresh (2026-12-19)
+
+Put to the user after Phase 7 shipped. Items marked † took the recommendation without a question of their own.
+
+| ID      | Question                        | Decision                                                                                                                                                                                                                                                                  |
+| ------- | ------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **RF1** | How interactions work, now      | **As built-in custom actions** (replaces IN2): each type gives its people ready-made actions with a rule for the GM, through L-743's menu, reach checks and Talk group. One narrated turn, answered from canon lore (IN3). A world can override an action's rule per type |
+| **RF2** | What a guard does about a crime | **Challenge, then fight**, through wary figures (refines RU2, §4.4): a crime in a guard's sight turns them wary with their type's challenge; violence turns them hostile at once. A guard's own rules can make it a bribe instead                                         |
+| **RF3** | Figure groups                   | **Groups carry types too**, like named characters: a "Watch" of four guards enforces the law, a group of patrons can be asked for rumours. Grading still counts named characters only                                                                                     |
+| **RF4** | Testing by hand                 | **A story of its own, L-756, on The Border March**: Claude gives its people types and laws over MCP, and the owner plays the exit criterion on a desktop and an iPad                                                                                                      |
+| RF5 †   | The challenge's check           | **A setting of the world's guard type** (`challenge: { says, check? }`, checked against the world's system), as systems are data; with no check, the GM's narration settles it. Tested with the d20 and dice-pool built-ins                                               |
+| RF6 †   | Badges                          | **Drawn in code** as small monochrome icons on the token's rim, on every map; a world's own type picks one of the built-in icons. Tokens shipped with L-930, so nothing else is waited for                                                                                |
+
 ---
 
 ## 4. Design
@@ -83,13 +99,14 @@ Settled with the user through a questionnaire (2026-10-11), with a follow-up on 
   - For a built-in type, an entry renames it, hides it or overrides its rules.
   - An entry marked `custom` adds a type.
 - **A character:** `character.types: [typeId]`, primary first, and `character.rules`, its own rule lines (RU3).
+- **A figure group (RF3):** the same `types` and `rules` on the group in `place_figures`; every figure of the group has them.
 - **Laws (RU4):** `realm.laws` and `world.laws`, short text. A realm's laws apply on its land; the world's apply elsewhere and fill gaps. With neither, theft and violence are crimes.
 - **Set aside (TY6):** `save.typesSetAside: { [characterId]: { [typeId]: { reason, atTurn } } }`.
 
 ### 4.2 Over MCP
 
 - **`set_npc_types`** renames, hides or overrides built-in types, and adds or changes custom ones. `get_world` lists the world's types.
-- **Characters:** `add_character` and `update_character` take `types` and `rules`, checked against the world's types.
+- **Characters:** `add_character` and `update_character` take `types` and `rules`, checked against the world's types. **Figure groups:** `place_figures` takes them per group (RF3).
 - **Laws:** `update_faction` and `update_world` take `laws`.
 - **The work list:**
   - it groups characters without types (AS1);
@@ -113,8 +130,11 @@ When a character is present, the GM's prompts carry a PEOPLE line for them:
 ### 4.4 The rule in code: a guard sees a crime
 
 - **INTERPRET** is given the laws where the player is and marks an action that breaks them, `crime: { law }`. Click actions are marked by their verb (no click action is a crime yet).
-- **ADJUDICATE:** if a character with an active guard type (or any type whose rules a world marks `enforcesLaw`) has the player in sight, the outcome gains `lawResponse: { by: characterId, law }`.
-- **NARRATE must narrate the response**, following the guard's rules and own rules: stop, arrest, fine or, for a corrupt guard, a bribe. A guard whose type is set aside in this save doesn't respond.
+- **ADJUDICATE:** every character or figure with an active guard type (or any type a world marks `enforcesLaw`) who has the player in sight responds (RF2), through wary figures (L-392):
+  - **a crime of violence** turns them hostile at once (`sides.{id}`), and a fight starts;
+  - **any other crime** turns them wary with their type's challenge ("Stop in the name of the law!"): the player can answer it (its check, RF5), give in, pay, or run; attacking them, or failing the check, turns them hostile, as for any wary figure.
+    The outcome gains `lawResponse: { by: [ids], law, kind: 'violence' | 'challenge' }`.
+- **NARRATE must narrate the response**, following the guard's rules and own rules: a fine, an arrest, or, for a corrupt guard, a bribe. A guard whose type is set aside in this save doesn't respond.
 
 ### 4.5 Interactions
 
@@ -129,15 +149,15 @@ When a character is present, the GM's prompts carry a PEOPLE line for them:
 
   A world's custom types list their own.
 
-- **In the click menu (L-741)** they appear under Talk for a character with an active type that offers them.
-- **Choosing one** opens the conversation (L-743) with that topic. Its first line comes from the character, drawing on lore they would know (IN3): lore about their place, settlement, region and people, found by retrieval. When nothing is known, they say so.
+- **They are built-in custom actions (RF1).** A type's interactions are custom actions (`category: 'talk'`) given to everyone with that type, beside their own; the menu (L-741), reach checks and the `custom` verb (L-743) do the rest. A world can override an interaction's rule per type in `set_npc_types`.
+- **Choosing one** is one narrated turn: the character answers in their own voice, drawing on lore they would know (IN3): lore about their place, settlement, region and people, found by retrieval and given to NARRATE with the rule. When nothing is known, they say so.
 - **Ask for work** is told in narration only (IN4).
 - **Set-aside types** drop their interactions in that save.
 
 ### 4.6 Showing types
 
 - **The People panel** shows each character's types, primary first, with set-aside ones struck through.
-- **Tokens** carry a small badge for the primary type, using the built-in icons or a world's own (DI1).
+- **Tokens** carry a small badge for the primary type on every map, drawn in code (RF6): a monochrome icon per built-in type, which a world's own type picks from (DI1).
 
 ### 4.7 Grading
 
@@ -153,24 +173,28 @@ This epic adds the criteria planned for it ([`the-loom-grading.md`](./the-loom-g
 
 Clicking a guard and an innkeeper offers different actions. The guard acts as their type says when the player breaks the law.
 
+**Refreshed (RF2, RF4):** on The Border March, without typing, the player asks the Drowned Rat's innkeeper for rumours and is answered from the world's lore; takes something that isn't theirs in sight of a guard and is challenged; and strikes someone in sight of the watch, who turn hostile.
+
 ---
 
-## 6. Sub-issues (planned; filed when this epic is next)
+## 6. Sub-issues (filed 2026-12-19)
 
-| ID    | Story                                                                                                                                  | Depends on   | Model  |
-| ----- | -------------------------------------------------------------------------------------------------------------------------------------- | ------------ | ------ |
-| L-751 | **Types in canon:** built-in types, a world's types, character types and rules, laws, the MCP tools, work-list hints, grading criteria | L-691        | Opus   |
-| L-752 | **Types for the GM:** the PEOPLE line, laws, setting aside and restoring in a save                                                     | L-751        | Opus   |
-| L-753 | **A guard sees a crime:** INTERPRET marks crimes against the laws, ADJUDICATE's law response, NARRATE narrates it                      | L-752        | Opus   |
-| L-754 | **Interactions:** rumours, the way, work, blessing in the click menu by type, opening conversations, answers from canon lore           | L-751, L-743 | Sonnet |
-| L-755 | **Showing types:** the People panel, token badges                                                                                      | L-751, L-736 | Sonnet |
+| ID    | Story                                                                                                                                                        | Issue | Depends on  | Model  |
+| ----- | ------------------------------------------------------------------------------------------------------------------------------------------------------------ | ----- | ----------- | ------ |
+| L-751 | **Types in canon:** built-in types, a world's types, types and rules on characters and figure groups, laws, the MCP tools, work-list hints, grading criteria | #1070 | —           | Opus   |
+| L-752 | **Types for the GM:** the PEOPLE line, laws, setting aside and restoring in a save                                                                           | #1071 | L-751       | Opus   |
+| L-753 | **A guard sees a crime:** INTERPRET marks crimes against the laws; guards challenge, or turn hostile at violence, through wary figures; NARRATE narrates it  | #1072 | L-752       | Opus   |
+| L-754 | **Interactions:** rumours, the way, work and blessing as built-in custom actions by type, answered from canon lore                                           | #1073 | L-751       | Sonnet |
+| L-755 | **Showing types:** the People panel, token badges                                                                                                            | #1074 | L-751       | Sonnet |
+| L-756 | **Testing L-750 by hand:** The Border March given types and laws over MCP, and the exit criterion played on a desktop and an iPad                            | #1075 | L-751–L-755 | Sonnet |
 
-**Order:** L-751 first. L-752 and L-754 can follow side by side; L-753 follows L-752; L-755 any time after L-751.
+**Order:** L-751 first. L-752 and L-754 can follow side by side; L-753 follows L-752; L-755 any time after L-751; L-756 last.
 
 ---
 
 ## 7. Later
 
 - **Quests and a journal** (IN4): work taken on, from whom, and its progress. On the roadmap's "Not yet placed" list.
+- **Conversations** (CK3): a conversation mode in the panel, which interactions may later open.
 - **Interactions that need money or items:** trade (L-780), rent a room and meals (L-780), hire a mercenary and train (L-760, L-780).
 - **Creatures** as their own kind, with combat (L-202).
