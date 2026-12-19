@@ -219,9 +219,12 @@ function withNarration(answer, narration) {
 
 /**
  * The character the player talks to this turn: the first target of a speech
- * verb (above), when they are present; else null.
+ * verb (above), when they are present; or the one they asked something of by
+ * a type's interaction (L-754); else null.
  */
-function talkingTo(proposedAction, present) {
+function talkingTo(proposedAction, present, resolution = null) {
+  const asked = resolution && resolution.custom && resolution.custom.interaction;
+  if (asked && (present || []).includes(resolution.custom.target)) return resolution.custom.target;
   const verb = String((proposedAction && proposedAction.verb) || '')
     .toLowerCase()
     .split(/[_\s-]/)[0];

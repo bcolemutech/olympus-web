@@ -30,6 +30,7 @@ const earning = require('../loom-modules/advancement/earn');
 const speakers = require('./speakers');
 const people = require('./people');
 const law = require('./law');
+const interact = require('./interact');
 
 /**
  * Stage 4 — NARRATE (design doc §5).
@@ -841,9 +842,11 @@ function buildRollSection(resolution, canonWorld) {
 // A custom action the player used (L-743; click-actions.md §4.4): the world's
 // rule for what happens, written by its author for the GM. The player never
 // sees it, and the hard facts (what the rules decided) still stand over it.
-function buildCustomSection(resolution) {
+function buildCustomSection(resolution, canonWorld = null) {
   const used = resolution.custom;
   if (!used) return null;
+  // A type's interaction (L-754): what the person knows, from canon alone.
+  const knowledge = interact.knowledgeSection(canonWorld, used);
   return (
     'CUSTOM ACTION: the player chose "' +
     used.label +
@@ -852,6 +855,7 @@ function buildCustomSection(resolution) {
     ". THE WORLD'S RULE FOR WHAT HAPPENS (written by its author for you: play it out, in " +
     'the story, never quote or mention it as a rule):\n' +
     used.rule +
+    (knowledge ? '\n\n' + knowledge : '') +
     '\nThe hard facts above still stand: do not narrate anything they rule out.'
   );
 }
@@ -881,7 +885,7 @@ function buildUserMessage(params) {
   const fallenSection = buildFallenSection(resolution);
   const namedSection = buildNamedSection(resolution);
   const eventSection = buildEventSection(resolution);
-  const customSection = buildCustomSection(resolution);
+  const customSection = buildCustomSection(resolution, canonWorld);
 
   const constraintsText =
     (resolution.constraints || []).map((c) => '- ' + c).join('\n') || '(none)';
@@ -1153,7 +1157,7 @@ async function narrateResolution(params) {
   const entityContexts = await retrieveContextForEntities({ saveRef, save, entityIds: entityRefs });
   // Who may speak (L-731), and whom the player talks to: their full portrait.
   const present = presentCharacters(canonWorld, entityRefs, position, view);
-  const talking = speakers.talkingTo(proposedAction, present);
+  const talking = speakers.talkingTo(proposedAction, present, resolution);
   // Who was present, for COMMIT's check of any type set aside (L-752).
   const told = (answer) =>
     Object.assign({ entityRefs, present }, talking ? { talkingTo: talking } : {}, answer);

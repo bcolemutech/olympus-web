@@ -14,6 +14,8 @@
  *   rules?         text for the GM, in place of the built-in's
  *   hidden?        true: not used in this world (a priest in a godless one)
  *   interactions?  what it offers, from INTERACTIONS, in place of the built-in's
+ *   interactionRules?  { interaction: rule }: the GM's rule for one it offers,
+ *                  in place of the default (L-754)
  *   enforcesLaw?   whether its people respond to crimes (a guard's does)
  *   challenge?     what they say to a lawbreaker, and the check that answers
  *                  it ({ says, check? }, checked against the world's system;
@@ -32,6 +34,7 @@
  *   typeOf(world, id)            one resolved, or null
  *   activeTypes(world, person)   the types a person has that the world uses
  *   lawChallengeOf(world, person)  what they say to a lawbreaker (L-753), or null
+ *   interactionActions(types)    the custom actions their types give (L-754)
  *   checkPerson(world, given)    the problems with { types?, rules? }
  *   personFields(given)          those as stored
  *   checkEntry(id, entry, system, current)  the problems with one world entry
@@ -75,12 +78,47 @@ const ICONS = Object.freeze([
   'star',
 ]);
 
-// What a type can offer (IN1), played as custom actions in L-754.
+// What a type can offer (IN1), played as custom actions (RF1; L-754): each
+// has its label in the menu, the rule it gives the GM (a world may override it
+// per type, `interactionRules`), and what the answer may draw on, from canon
+// alone (IN3): `lore` (lore about their place, settlement, region, faction and
+// people) and `places` (the places and roads about). Work and a blessing are
+// told in narration only (IN4); money and items come with the trade epics.
 const INTERACTIONS = Object.freeze({
-  rumours: { label: 'Ask for rumours' },
-  way: { label: 'Ask the way' },
-  work: { label: 'Ask for work' },
-  blessing: { label: 'Ask for a blessing or healing' },
+  rumours: {
+    label: 'Ask for rumours',
+    lore: true,
+    rule:
+      'The player asks for rumours. Answer in the character’s own voice with one or two ' +
+      'rumours or bits of local news, drawn only from WHAT THEY KNOW below and told as ' +
+      'hearsay, not fact. Invent nothing the world does not hold. If nothing there fits, ' +
+      'they say they have heard nothing worth the telling.',
+  },
+  way: {
+    label: 'Ask the way',
+    places: true,
+    rule:
+      'The player asks the way. Answer in the character’s own voice, pointing to the places ' +
+      'and roads listed in WHAT THEY KNOW below, which are all they can direct anyone to. ' +
+      'If the place asked after is not listed, they do not know it.',
+  },
+  work: {
+    label: 'Ask for work',
+    lore: true,
+    rule:
+      'The player asks for work. Answer in the character’s own voice: say whether there is ' +
+      'anything to be done for them, and what it might be, in keeping with their place and ' +
+      'what is listed in WHAT THEY KNOW below. This is told in narration only: no pay or ' +
+      'quest is made, and nothing changes in the rules.',
+  },
+  blessing: {
+    label: 'Ask for a blessing or healing',
+    rule:
+      'The player asks for a blessing or healing. Answer in the character’s own voice, in ' +
+      'keeping with their faith and manner: a blessing is words and a gesture. This is ' +
+      'told in narration only: it heals nothing and gives no bonus, and no coin or gift is ' +
+      'taken.',
+  },
 });
 
 const DEFAULT_LAWS =
@@ -223,6 +261,16 @@ const SPREAD = Object.freeze({
 
 const copy = (v) => JSON.parse(JSON.stringify(v));
 
+// A world's rule per interaction for a type (L-754): the valid ones, as text.
+function ruleOverrides(given) {
+  const out = {};
+  if (!isObject(given)) return out;
+  for (const [id, rule] of Object.entries(given)) {
+    if (INTERACTIONS[id] && text(rule)) out[id] = text(rule);
+  }
+  return out;
+}
+
 /** A type resolved: the built-in with the world's entry over it, or a world's own. */
 function resolve(id, builtIn, own) {
   const entry = isObject(own) ? own : {};
@@ -235,6 +283,7 @@ function resolve(id, builtIn, own) {
     interactions: Array.isArray(entry.interactions)
       ? entry.interactions.filter((i) => INTERACTIONS[i])
       : copy(base.interactions || []),
+    interactionRules: ruleOverrides(entry.interactionRules),
     enforcesLaw:
       typeof entry.enforcesLaw === 'boolean' ? entry.enforcesLaw : Boolean(base.enforcesLaw),
     builtIn: Boolean(builtIn),
@@ -278,6 +327,35 @@ function activeTypes(world, person) {
 function lawChallengeOf(world, person) {
   const type = activeTypes(world, person).find((t) => t.enforcesLaw && t.challenge);
   return type ? copy(type.challenge) : null;
+}
+
+/**
+ * The interactions a person's types give them (RF1; L-754), as custom actions
+ * (../loom-canon/custom-actions.js) to go beside their own: `{ id: 'ask-<name>',
+ * label, category: 'talk', rule, interaction, knows: ['lore'|'places'] }`,
+ * each once, from `types` (their active types, primary first, less any set
+ * aside in the save) in order, a type's own rule for it in place of the
+ * default.
+ */
+function interactionActions(types) {
+  const out = [];
+  const seen = new Set();
+  for (const type of types || []) {
+    for (const name of type.interactions || []) {
+      const base = INTERACTIONS[name];
+      if (!base || seen.has(name)) continue;
+      seen.add(name);
+      out.push({
+        id: 'ask-' + name,
+        label: base.label,
+        category: 'talk',
+        rule: (type.interactionRules || {})[name] || base.rule,
+        interaction: name,
+        knows: ['lore', 'places'].filter((k) => base[k]),
+      });
+    }
+  }
+  return out;
 }
 
 /** The world's types a person may be given, for messages. */
@@ -353,6 +431,7 @@ const ENTRY_FIELDS = [
   'rules',
   'hidden',
   'interactions',
+  'interactionRules',
   'enforcesLaw',
   'challenge',
   'custom',
@@ -417,6 +496,31 @@ function checkEntry(id, entry, system) {
           problems.push(
             `${at}.interactions: no interaction "${i}" (${Object.keys(INTERACTIONS).join(', ')}).`
           );
+        }
+      }
+    }
+  }
+  if (entry.interactionRules !== undefined) {
+    if (!isObject(entry.interactionRules)) {
+      problems.push(`${at}.interactionRules must be { interaction: rule }.`);
+    } else {
+      const offered = Array.isArray(entry.interactions)
+        ? entry.interactions
+        : (BUILT_IN_BY_ID[id] || {}).interactions || [];
+      for (const [i, rule] of Object.entries(entry.interactionRules)) {
+        if (!INTERACTIONS[i]) {
+          problems.push(
+            `${at}.interactionRules: no interaction "${i}" (${Object.keys(INTERACTIONS).join(', ')}).`
+          );
+        } else if (!offered.includes(i)) {
+          problems.push(
+            `${at}.interactionRules: ${at} doesn't offer "${i}": add it to interactions first.`
+          );
+        }
+        if (typeof rule !== 'string' || !text(rule)) {
+          problems.push(`${at}.interactionRules.${i} must be text: what happens, for the GM.`);
+        } else if (rule.length > MAX_RULES) {
+          problems.push(`${at}.interactionRules.${i} must be ${MAX_RULES} characters or fewer.`);
         }
       }
     }
@@ -553,6 +657,7 @@ module.exports = {
   typeOf,
   activeTypes,
   lawChallengeOf,
+  interactionActions,
   checkPerson,
   personFields,
   checkEntry,

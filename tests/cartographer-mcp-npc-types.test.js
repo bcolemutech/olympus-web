@@ -226,8 +226,9 @@ describe('set_npc_types', () => {
 
   test('refuses what is wrong, and writes nothing', async () => {
     const before = (await worldDoc()).npcTypes;
-    expect(await refused('set_npc_types', { worldId: W, set: { thief: { label: 'Thief' } } }))
-      .toMatch(/mark it custom: true/);
+    expect(
+      await refused('set_npc_types', { worldId: W, set: { thief: { label: 'Thief' } } })
+    ).toMatch(/mark it custom: true/);
     expect(
       await refused('set_npc_types', { worldId: W, set: { guard: { custom: true } } })
     ).toMatch(/is a built-in type/);
@@ -261,6 +262,60 @@ describe('set_npc_types', () => {
       },
     });
     await ok('update_world', { worldId: W, systemId: 'd20-fantasy' });
+  });
+});
+
+describe('interactions (L-754)', () => {
+  test('a rule is overridden per type, and get_world reads it back', async () => {
+    const rule = 'Tells only what the Harbour Council wants told.';
+    await ok('set_npc_types', {
+      worldId: W,
+      set: { innkeeper: { interactionRules: { rumours: rule } } },
+    });
+    expect((await worldDoc()).npcTypes.innkeeper).toEqual({ interactionRules: { rumours: rule } });
+    const world = await ok('get_world', { worldId: W });
+    const innkeeper = world.npcTypes.find((t) => t.id === 'innkeeper');
+    expect(innkeeper).toMatchObject({
+      interactions: ['rumours', 'work'],
+      interactionRules: { rumours: rule },
+    });
+    // Another type shows none.
+    expect(world.npcTypes.find((t) => t.id === 'merchant').interactionRules).toBeUndefined();
+  });
+
+  test('only for an interaction the type offers, as text, and one that exists', async () => {
+    const before = (await worldDoc()).npcTypes;
+    expect(
+      await refused('set_npc_types', {
+        worldId: W,
+        set: { guard: { interactionRules: { work: 'Hires out.' } } },
+      })
+    ).toMatch(/guard doesn't offer "work": add it to interactions first/);
+    // Offering it in the same call makes it so.
+    await ok('set_npc_types', {
+      worldId: W,
+      set: {
+        innkeeper: {
+          interactions: ['rumours', 'work', 'way'],
+          interactionRules: { way: 'Points to the harbour, and nowhere else.' },
+        },
+      },
+    });
+    expect(
+      await refused('set_npc_types', {
+        worldId: W,
+        set: { innkeeper: { interactionRules: { fly: 'x' } } },
+      })
+    ).toMatch(/fly|interaction/i);
+    expect((await worldDoc()).npcTypes.innkeeper.interactions).toEqual(['rumours', 'work', 'way']);
+    // Removing the type puts its defaults back, rules included.
+    await ok('set_npc_types', { worldId: W, remove: ['innkeeper'] });
+    const world = await ok('get_world', { worldId: W });
+    expect(world.npcTypes.find((t) => t.id === 'innkeeper')).toMatchObject({
+      interactions: ['rumours', 'work'],
+    });
+    expect(world.npcTypes.find((t) => t.id === 'innkeeper').interactionRules).toBeUndefined();
+    void before;
   });
 });
 
