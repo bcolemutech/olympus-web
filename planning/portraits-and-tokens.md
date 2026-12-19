@@ -1,6 +1,6 @@
 # The Loom — Portraits and Tokens — Design Document v0.1
 
-**Status:** Decided (2026-10-11); **refreshed 2026-12-02** (§3.1), since L-930 tokens and L-814 built most of it. Sub-issues L-731 to L-733 filed as #937–#939 (§6); L-731 built 2026-12-02; L-732 and L-733 built 2026-12-03.
+**Status:** Decided (2026-10-11); **refreshed 2026-12-02** (§3.1), since L-930 tokens and L-814 built most of it. Sub-issues L-731 to L-733 filed as #937–#939 (§6); L-731 built 2026-12-02; L-732 and L-733 built 2026-12-03. Tested by hand in L-745 (#944) and **shipped 2026-12-05**.
 **Project:** Olympus (`olympus-dfa00`)
 **Epic:** L-730 (#526)
 **Phase:** 7 — Map-first Loom ([`roadmap.md`](./roadmap.md) §4). Comes before L-740 (X2).
