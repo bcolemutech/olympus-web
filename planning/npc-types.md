@@ -1,6 +1,6 @@
 # The Loom — NPC Types and Interactions — Design Document v0.1
 
-**Status:** Decided (2026-10-11); **refreshed 2026-12-19** (§3.1), since Phase 7 shipped custom actions (L-743) and moved conversations to an epic of their own, and L-392 shipped wary figures. Sub-issues L-751 to L-756 filed as #1070–#1075 (§6).
+**Status:** Decided (2026-10-11); **refreshed 2026-12-19** (§3.1), since Phase 7 shipped custom actions (L-743) and moved conversations to an epic of their own, and L-392 shipped wary figures. Sub-issues L-751 to L-756 filed as #1070–#1075 (§6). **L-751 built 2026-12-19:** types, a person's rules and laws in canon, `set_npc_types`, and grading at rubric 19.
 **Project:** Olympus (`olympus-dfa00`)
 **Epic:** L-750 (#528)
 **Phase:** 8 — People and trade ([`roadmap.md`](./roadmap.md) §4)

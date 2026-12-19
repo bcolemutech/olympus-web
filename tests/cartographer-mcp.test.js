@@ -667,14 +667,15 @@ describe('get_character and get_lore', () => {
       // Seeded before positions were required (L-683 places them).
       position: { problem: 'Burdendal is a town: they need a town point (townPoint)' },
       // Their score (L-692): a realm, but a short description, no lore and
-      // no sheet (L-813).
+      // no sheet (L-813), and no type (L-751).
       grade: 'playable',
       band: 'playable',
-      score: 14.3,
+      score: 11.8,
       missing: [
         expect.objectContaining({ criterion: 'character.description', gain: 25 }),
         expect.objectContaining({ criterion: 'character.sheet', gain: 20 }),
         expect.objectContaining({ criterion: 'character.lore', gain: 15 }),
+        expect.objectContaining({ criterion: 'character.types', gain: 15 }),
         // A token picture is a bonus the score doesn't wait on (L-934).
         expect.objectContaining({ criterion: 'character.token', gain: 10 }),
       ],
@@ -699,6 +700,16 @@ describe('get_character and get_lore', () => {
           met: false,
           tool: 'set_sheet',
         }),
+        {
+          id: 'character.types',
+          label: 'A type (innkeeper, guard, …)',
+          weight: 15,
+          met: false,
+          progress: 0,
+          need: 'types',
+          tool: 'update_character',
+          message: 'They have no type: give them one with update_character (types).',
+        },
         expect.objectContaining({ id: 'character.token', weight: 10, met: false, bonus: true }),
       ],
       sheet: null,

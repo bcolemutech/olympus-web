@@ -342,6 +342,7 @@ test('get_location shows the score, band, what it is missing and its weighted ch
     'settlement.description',
     'settlement.loreLinks',
     'settlement.ground',
+    'settlement.types',
     'settlement.region',
   ]);
   expect(place.checklist[0]).toEqual({
@@ -385,6 +386,18 @@ test('people, lore and a long description make it Rich; ground raises it', async
     locationId: 'loc_1',
     description: long('A rain-soaked port of slate roofs and tarred rope'),
   });
+  // Each with a type (L-751): the eight a great city wants, its guards,
+  // merchants, priests and crafters among them.
+  const TYPES = [
+    'guard',
+    'merchant',
+    'priest',
+    'crafter',
+    'innkeeper',
+    'commoner',
+    'guide',
+    'entertainer',
+  ];
   for (let i = 1; i <= 12; i += 1) {
     await ok('add_character', {
       worldId: WORLD,
@@ -392,6 +405,7 @@ test('people, lore and a long description make it Rich; ground raises it', async
       description: `A Burdendal local, one of ${i}.`,
       locationId: 'loc_1',
       townPoint: { x: 500, y: 500 },
+      types: [TYPES[(i - 1) % TYPES.length]],
     });
     // Five of a great city's twelve: its progress says so.
     if (i === 5) {
@@ -491,7 +505,7 @@ test('people, lore and a long description make it Rich; ground raises it', async
   expect(overview).toMatchObject({ score: overview.completion.score, band: 'playable' });
   expect(overview.completion).toMatchObject({
     graded: true,
-    rubricVersion: 18,
+    rubricVersion: 19,
     band: 'playable',
     places: { total: 719, rich: 1, unbuilt: 718, stub: 0 },
     factions: { stub: 23 },
@@ -524,6 +538,8 @@ test('get_character and get_battle_map show their score, band and weighted check
     expect.objectContaining({ id: 'character.lore', weight: 15, met: false }),
     expect.objectContaining({ id: 'character.faction', weight: 10, met: false }),
     expect.objectContaining({ id: 'character.sheet', weight: 20, met: false }),
+    // Their type, a guard (L-751).
+    expect.objectContaining({ id: 'character.types', weight: 15, met: true }),
     // A token picture is a bonus (L-934).
     expect.objectContaining({ id: 'character.token', weight: 10, met: false, bonus: true }),
   ]);

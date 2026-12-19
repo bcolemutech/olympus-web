@@ -231,7 +231,46 @@ const customAction = z
   .describe('A custom action: { id, label, category?, rule, requires?, ap? }.');
 const customActions = z.array(customAction).max(custom.MAX_ACTIONS);
 
+// NPC types (L-751; loom-canon/npc-types.js): what a character or a group of
+// figures is, primary first, and their own rule lines for the GM; a realm's
+// or the world's laws.
+const npcTypes = require('../../../loom-canon/npc-types');
+const typeId = z
+  .string()
+  .regex(/^[a-z0-9][a-z0-9-]{0,39}$/, 'a type id: lowercase letters, digits and dashes')
+  .describe('A type id: a built-in (innkeeper, guard, …) or the world’s own (set_npc_types).');
+const personTypes = z
+  .array(typeId)
+  .max(npcTypes.MAX_PER_PERSON)
+  .describe(
+    `Their NPC types (L-751), primary first, at most ${npcTypes.MAX_PER_PERSON}: built-in ` +
+      `${npcTypes.BUILT_IN.map((t) => t.id).join(', ')}, or the world’s own (get_world lists ` +
+      'them; set_npc_types renames, hides and adds). A type says what they offer and how the ' +
+      'game master plays them; a guard’s enforces the law.'
+  );
+const personRules = z
+  .string()
+  .trim()
+  .max(npcTypes.MAX_RULES)
+  .describe(
+    'Their own rules for the game master (L-751), which win over their types’: "Takes bribes ' +
+      'from anyone who asks quietly." "" clears them.'
+  );
+const laws = z
+  .string()
+  .trim()
+  .max(npcTypes.MAX_LAWS)
+  .describe(
+    'Its laws (L-751), short text the game master and guards go by: what is a crime there and ' +
+      'what follows. A realm’s apply on its land, the world’s elsewhere; with neither, theft ' +
+      'and violence are crimes. "" clears them.'
+  );
+
 module.exports = {
+  typeId,
+  personTypes,
+  personRules,
+  laws,
   customAction,
   customActions,
   worldId,

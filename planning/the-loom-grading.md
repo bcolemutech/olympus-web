@@ -1,6 +1,6 @@
 # The Loom — Grading That Asks for More — Design Document v0.1
 
-**Status:** Shipped (decided 2026-10-10; built 2026-10-11 to 2026-10-12): L-691 to L-694. The score was calibrated on Nisia at rubric version 4 (§4.3) and is now version 18. New content epics add their criteria (§4.6).
+**Status:** Shipped (decided 2026-10-10; built 2026-10-11 to 2026-10-12): L-691 to L-694. The score was calibrated on Nisia at rubric version 4 (§4.3) and is now version 19. New content epics add their criteria (§4.6).
 **Project:** Olympus (`olympus-dfa00`)
 **Epic:** L-690 (#551)
 **Runs:** right after Phase 3c, before L-700 and L-720, so every new content feature adds to it from the start (Build order in [`roadmap.md`](./roadmap.md))
@@ -110,9 +110,9 @@ Criteria that today's content can meet go in with this epic. The rest are listed
 
 | Kind                         | Now (L-690)                                                                                                                                                                                                                                    | Added later                                                                                                                      |
 | ---------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------- |
-| **Settlement**               | Residents for size 15 · lore for size 10 · town art 15 · description long enough 20 · lore that links 5 · town ground 10 · inside a painted region, a bonus of 5 (L-718; rubric 14)                                                            | NPC types spread 10 (L-750) · businesses for size 10 (L-780) · residents' portraits 10 (L-730)                                   |
+| **Settlement**               | Residents for size 15 · lore for size 10 · town art 15 · description long enough 20 · lore that links 5 · town ground 10 · inside a painted region, a bonus of 5 (L-718; rubric 14) · people of the types its size wants 10 (L-751; rubric 19)                                                            | businesses for size 10 (L-780) · residents' portraits 10 (L-730)                                   |
 | **Point of interest, place** | Own battle map, drawn 15 (half when it isn't) · map art, a bonus of 5 (L-947) · people there 15 (2 wanted) · lore 30 (2 entries wanted) · description long enough 10 · foes placed at a dangerous place 10 (L-824; rubric 9)                   | Items to find 10 (L-770) · a business where its kind suggests one 10 (L-780) · Something to do there (a custom action) 5 (L-740) |
-| **Character**                | Description long enough 25 · lore about them 15 · a faction 10 · a sheet that fits the world's system 20 (L-813; rubric 7) · a fighter's attacks 15, for those on a side (L-822; rubric 8) · a token picture, a bonus of 10 (L-934; rubric 13) | NPC types 15 (L-750) · carries or sells 10 (L-770, L-780) · voice 5, goals 5, a behaviour 5 (L-790)                              |
+| **Character**                | Description long enough 25 · lore about them 15 · a faction 10 · a sheet that fits the world's system 20 (L-813; rubric 7) · a fighter's attacks 15, for those on a side (L-822; rubric 8) · a token picture, a bonus of 10 (L-934; rubric 13) · a type 15 (L-751; rubric 19) | carries or sells 10 (L-770, L-780) · voice 5, goals 5, a behaviour 5 (L-790)                              |
 | **Battle map**               | Drawn 30 (L-929) · look 30 (L-947) · features 20 · exits placed 20 · art, a bonus of 5 (L-947)                                                                                                                                                 | Items on the map (L-770) · Features with actions 10 (L-740)                                                                      |
 | **Region map**               | Terrain covering its land 60 · every region on it shaped 40 (L-718; rubric 14)                                                                                                                                                                 |                                                                                                                                  |
 | **Realm, region**            | Description long enough 30 · lore for its size 30 · notable people 20 · a realm's land, a region with a shape, 20 (L-718; rubric 14) · a region's danger level 5 and events that fit its terrain 10 (L-368; rubric 15) | |
@@ -122,7 +122,7 @@ Criteria that today's content can meet go in with this epic. The rest are listed
 - **Size counts rise (C1):** a village wants 2 residents and 2 lore entries, a town 4 and 3, a city 8 and 5, a great city 12 and 8. A capital counts one size up, as now.
 - **Quality (C6):**
   - **Lengths:** at least 60 words for a place's description, 40 for a character's, 80 for a realm's or region's, and 60 for a lore entry to count anywhere.
-  - **Variety:** a settlement's lore counts fully only if it touches more than one of its places or people. Once L-750 ships, its residents must span types.
+  - **Variety:** a settlement's lore counts fully only if it touches more than one of its places or people. Since L-751 (rubric 19) its people span types: that is `settlement.types`, not a penalty on residents.
   - **Links:** "lore that links" means an entry naming two or more entities.
 - **Counts** (L-691): a realm or region wants 1 lore entry and 1 notable person, plus 1 of each per 25 settlements, up to 4. A battle map wants 2 named features. The world wants 3 lore entries about its realms and regions.
 - **Calibration** (L-691, 2026-10-11): the weights were tuned on a copy of Nisia's built content (`tests/fixtures/nisia-built.json`: its 12 written-up towns, 83 places, 44 people and 19 lore entries, read over MCP), so that a place that met rubric 2's Rich bar lands at Rich. The table above shows the tuned weights.
@@ -151,69 +151,4 @@ Criteria that today's content can meet go in with this epic. The rest are listed
   - **Art** (`battleMap.art`, `place.mapArt`) now asks for a **floor painting** and earns its bonus only with one (`art.js` `floorPainting`); an older painting's message says it is no longer drawn and how to make a floor painting. It is `bonus: true` in the registry: not in the total the score divides by, but its weight (5) added to the score in points, capped at 100. So a map drawn from data earns 100 with no art, and a map short of the top gets 5 points more for having it.
   - **Artwork (L-961; [`isometric-view.md`](./isometric-view.md) §4.7, AW1; rubric version 17):** a battle map whose own art is a whole top-down painting (`view` top-down, or not marked) is shown flat in play as that painting, so it is the map's own art as a floor painting is: it earns the art bonus (`battleMap.art`, `place.mapArt`, `art.js` `artworkOf`), and its **look** is met in full, since nothing is drawn from the art set over it. Art made for another view (`iso`, `three-quarter`) still counts for nothing, and its message asks for artwork.
   - **Something to do (L-743; [`click-actions.md`](./click-actions.md) §4.7, CK4; rubric version 18):** two bonus criteria (`bonus: true`, as art is: not in the total the score divides by, their weight added in points, capped at 100), both asking for the tool `set_actions`. **`battleMap.actions` (10):** a battle map has a feature with custom actions (`QUALITY.featureActions` = 1; `grading.js` `featuresWithActions`). **`place.actions` (5):** a place in a town, or a point of interest, has something to do there: the place carries `actions`, or a feature of its own battle map does, or an object of its own non-generic map's geometry does (`somethingToDo`). They are bonuses, not weights in the total, so no existing world drops a band for lacking them.
-  - **Large maps:** nothing in the score depends on size or art, so a map of 64 × 64 squares or more drawn from data reaches Legendary on its data alone (a test checks one).
-- **The painted land (L-718; [`worlds-without-azgaar.md`](./worlds-without-azgaar.md) §4.8, GR1; rubric version 14):**
-  - **`world.brief`** (weight 20): the share of its four fields (genre, tone, era, art direction) written.
-  - **A region map** is graded on its own now, by two criteria: **`regionMap.terrain`** (60), the share of its area under ground, water counting, full at 95%; **`regionMap.regions`** (40), every region on it with a zone naming it. A region is on the maps its places name it on and the maps its zones are on; one nothing has placed belongs on the top map; a map with no regions isn't graded on the second. The map's score is 80% its places' (as in this section) and 20% its own, so the roll-up to the world carries it. A map with art is graded on terrain too: the data under the image is what travel will read (L-360).
-  - **`settlement.region`** (`bonus: true`, weight 5): in a live region that has a shape, the region set by hand or taken from the settlement's zone. A bonus like a token picture, so settlements built before the land was painted aren't marked down and the Nisia calibration stands. **`realm.land`** (20): one of its regions has a shape. A region's own score is unchanged: its shape is its map's criterion.
-  - The work list asks for `set_ground` (`need` `terrain`), `set_zones` (`shapes`, whose `lacking` names the regions; `land`), `update_world` (`brief`) and `update_location` (`region`); the maps tree lists what each region map lacks.
-- **People's pictures (L-934; [`tokens.md`](./tokens.md) §4.5; rubric version 13):**
-  - **`character.token`** (`bonus: true`, weight 10): a character has a token picture, their own or, as the Loom draws it (TK1), their stat block's. Like map art it adds points over the rest, so a character built without one is not marked down and the Nisia calibration stands; one with it gets closer to the top.
-  - **`world.tokens`** (weight 10): every named stat block that a group of figures on a live battle map stands for has a token picture; partial progress is the share that do. A world that places none isn't graded on it.
-  - The work list asks for what's missing with `set_token` (`need` `token` for a character, `tokens` for the world, whose `lacking` names the stat blocks), and the Cartographer page's Tokens section previews each one ([`cloud-functions.md`](../docs/reference/cloud-functions.md) `cartographerCompletion`).
-- **The wilds (L-368; [`off-road-travel.md`](./off-road-travel.md) §4.8, X1; rubric version 15):**
-  - **`region.danger`** (5): the region has a danger level set (`update_region`, 0.5 to 2), not left to the default of 1.
-  - **`region.encounters`** (10): a table of events on the region or on a region map it has a zone on (`set_encounters`), with a row for the ground under it. The ground under a region is sampled inside its zones, as the game finds a camp's region (`land.regionGrounds`); a ground counts when it holds a tenth of the land (`QUALITY.wildsTerrainShare`), and water and ground that can't be crossed need no row. A row fits a ground when it names none, or names that material by its id (a world's own `blackwood` is not `forest`, as in the game's choice of an event). Partial progress: the share of those grounds with a row, the rest in `lacking`. A region with no shape has no ground to disagree with, so any row that says something can happen counts. The world's table and the built-in events are the fallback and don't count.
-  - **`world.wildMaps`** (`bonus: true`, 10): a generic battle map for each terrain on its land. The terrains are the passable ground on the world's region maps, each as the generator knows it (a world's own ground is the terrain it is `like`); a terrain has one when a live world map tagged `generic.terrain` for it, or for any ground of it on the land, has a way out, as the game chooses a map for an event (`loom-modules/wilds/arrive.js` `genericFor`). Partial progress by terrain, the rest in `lacking`. Like map art and token pictures it adds points over the rest and never takes any away, since the generator makes a map on the spot where there is none.
-  - **Off.** A world whose system or rules turn off-road travel off (`modules.wilds: false`, `rules.wilds: false`) isn't graded on any of them.
-  - **Open country counts as drawn.** A battle map's `drawn` is met by floors and walls, or now by floors with lines or objects and no walls, so a wilds map is fully drawn (`layer-geometry.drawnOf`; floors alone, or walls alone, are still half).
-  - The work list asks for `update_region` (`need` `danger`), `set_encounters` (`encounters`, whose `lacking` names the grounds) and `generate_map` (`wildMaps`, `lacking` the terrains).
-- **Templates (L-906; TM3):** a place using a template counts as Playable, scored on its own criteria only (its description, lore, people); what the template holds adds nothing, and its instance isn't in the tree. The world criterion `world.templates` (weight 10; rubric 10): the share of the places on its large region maps (25 places or more) that are open, by hand or from a template; a world with no large map isn't graded on it.
-- **Its band is shown to players** on the Loom's world list (E4) as the band name.
-  - **As built (L-694):** the `loomWorldRatings` callable returns each published world's band name, and nothing more about grading. The world list asks it once for its worlds and shows the band as a pill on each card; a world without one shows none.
-
-### 4.5 The work list and reads
-
-- **`list_work` order (E3):** closed frontier places, then other closed places, as now. Then every unmet criterion, ordered by **score gained for the world** (its weight × the entity's place weight in §4.4). Items doing the same work are grouped ("12 residents have no portrait · 9 points · `studio_assign`"). Each item names its tool.
-  - **As built (L-692):** a closed place lists only what opens it; its score's work waits until it is open. A closed place in an open town counts as frontier.
-  - **Points:** the weight still missing × the place weight of where the entity is. A place in town or a character takes its settlement's; a battle map, the nearest of the places using it; a realm or region, the nearest of its settlements; the world's own criteria, 3.
-  - **Groups:** one per criterion and tool, so realms and regions are apart. Each shows its first 10 entities, with `more` for the rest, and a one-line `summary`.
-  - **Filters:** `grade` (the gate) and `band` are separate on `list_work` and `find_locations`; `kind` covers characters, battle maps and the world too.
-- **Reads:** `get_world`, `get_location`, `get_faction`, `get_region`, `get_character` and `get_battle_map` show score, band and checklist with each criterion's weight. `find_locations` can filter by band.
-  - **As built (L-692):** `missing` is what to do, most score first, and `checklist` is every criterion with its weight, progress and, if unmet, its tool. Rows (`find_locations`, a region's settlements) carry score and band too.
-- **The Cartographer page** shows each world's score and band, counts by band per kind, and its five biggest gaps (`cartographerCompletion`).
-  - **As built (L-693):** each world's card shows its band and score, the open share of its places, a line of counts by band for each kind, and a "Biggest gaps" toggle. The gaps are the first five groups of `list_work`'s score work, each with its count, points and tool.
-  - **As built (L-905):** a "Maps" toggle shows the world's maps as a tree, each with its band and kind and, while closed, what it lacks. `list_work` lists each map made with `add_map` that is still closed (`kind: 'map'`), with what it lacks; maps carried over from today's world are covered by their places' items.
-
-### 4.6 The rule for new features
-
-- **Planning (E1):** written into [`roadmap.md`](./roadmap.md) §7 and `CLAUDE.md`. An epic that adds content lists its criteria and weights in its design doc's gap sheet. One of its stories adds them to the registry, with tests.
-- **Shipping:** an epic isn't closed until its criteria are in the registry.
-
----
-
-## 5. Exit criterion
-
-On Nisia, the Cartographer page shows the world's score and band, and Hatham's score with its gaps. Over MCP, `list_work` lists the work after the closed places by score gained, grouped across places with the tool for each. Places that were Rich under rubric 2 score about 40 (Rich), and reaching Vivid takes visibly more content. The Loom's world list shows Nisia's band.
-
----
-
-## 6. Sub-issues
-
-| ID           | Story                                                                                                                                                                                                | Depends on | Model  |
-| ------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------- | ------ |
-| L-691 (#552) | **The score:** the criteria registry, today's criteria and weights (§4.3), quality checks, rollup, bands, the world's score; `grade` gains `score` and `band`; rubric version 4; calibrated on Nisia | —          | Opus   |
-| L-692 (#553) | **Reads and the work list:** score, band and weighted checklists in the MCP reads; `list_work` by score gained, grouped, with tools; `find_locations` by band                                        | L-691      | Sonnet |
-| L-693 (#554) | **The Cartographer page:** world score and band, counts by band per kind, biggest gaps                                                                                                               | L-691      | Sonnet |
-| L-694 (#555) | **Players see the rating:** a world's band on the Loom's world list                                                                                                                                  | L-691      | Sonnet |
-
-**Order:** L-691 first; the other three can run side by side after it.
-
-Tests: pure-module tests for every criterion, the rollup, bands and the world's score (and the calibration against a copy of Nisia); a real MCP client for the reads and `list_work`; headless Chrome for the two pages.
-
----
-
-## 7. Later
-
-- **An AI review of writing quality** (C6, not chosen): a model rating a place's text, kept until it changes.
-- **Score history**, to see building progress over time.
+  - **NPC types (L-751; [`npc-types.md`](./npc-types.md) §4.3, AS1–AS3; rubric version 19):** two weighted criteria, both asking for `update_character` and grouped in `list_work` under the need `types`. **`character.types`** (15) is met by a type the world uses (not hidden); its message names the type the kind of place they are at suggests (a tavern's keeper an innkeeper; `npc-types.js` `HINTS`). **`settlement.types`** (10) asks a settlement's named residents and the groups of figures on its places' own maps to span types for its size (`SPREAD`: a village 2, any; a town 4 with a guard and a merchant; a city and a great city 6 and 8 with priests and crafters too; a capital one size up): progress is half the count of types and half those it needs, `lacking` names them, and its message names places whose kind suggests a type nobody there has. Hidden types are never asked for. Untyped, Nisia's twelve Rich settlements lose 6 to 9 points and five fall to Playable; typed as a town's people are (a guard, a merchant, the rest commoners), all twelve stay Rich (`loom-grading-score.test.js`).

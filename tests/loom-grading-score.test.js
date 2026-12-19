@@ -150,6 +150,7 @@ function world(overrides = {}) {
         name: 'Mara',
         description: words(40),
         factionId: 'fac_1',
+        types: ['innkeeper'],
         locationId: 'port',
         placeId: 'plc_inn',
       },
@@ -158,6 +159,7 @@ function world(overrides = {}) {
         name: 'Tom',
         description: words(40),
         factionId: 'fac_1',
+        types: ['guard'],
         locationId: 'port',
         placeId: 'plc_inn',
       },
@@ -222,7 +224,7 @@ describe('the registry', () => {
       const [table, key] = c.id.split('.');
       expect(c.weight).toBe(WEIGHTS[table][key]);
     }
-    expect(RUBRIC_VERSION).toBe(18);
+    expect(RUBRIC_VERSION).toBe(19);
   });
 
   test('the weights in the table are the criteria’s, kind by kind', () => {
@@ -485,7 +487,7 @@ describe('character, battle map, realm and world criteria', () => {
     // A sheet for the world's rules (L-813): none, or one they no longer fit.
     const bare = { ...mara };
     delete bare.sheet;
-    expect(gradeCharacter(w, bare)).toMatchObject({ score: 71.4, band: 'vivid' });
+    expect(gradeCharacter(w, bare)).toMatchObject({ score: 76.5, band: 'vivid' });
     expect(check('character.sheet', w, bare)).toMatchObject({
       progress: 0,
       message: 'They have no sheet; give them one with set_sheet.',
@@ -1060,7 +1062,7 @@ describe('the world’s score', () => {
 
 // `sheets`: Nisia's people with their sheets (L-813, rubric 7), as a built
 // Nisia has them; without, as it was built before sheets.
-function nisia({ sheets = true } = {}) {
+function nisia({ sheets = true, types = true } = {}) {
   const many = (n, make) => Array.from({ length: n || 0 }, (_, i) => make(i));
   const w = {
     id: 'nisia',
@@ -1135,6 +1137,17 @@ function nisia({ sheets = true } = {}) {
       ...(sheets ? { sheet: SHEET } : {}),
     };
   }
+  // Its people typed as a town's are (L-751): a guard, a merchant, the rest
+  // commoners; a city wants priests and crafters too.
+  if (types) {
+    const order = ['guard', 'merchant', 'commoner'];
+    for (const s of NISIA.settlements) {
+      (s.npcIds || []).forEach((id, i) => {
+        if (w.characters[id]) w.characters[id].types = [order[i % order.length]];
+      });
+    }
+    for (const c of Object.values(w.characters)) if (!c.types) c.types = ['commoner'];
+  }
   for (const l of NISIA.lore) {
     w.lore[l.id] = { id: l.id, title: l.id, text: words(l.words), entityRefs: l.entityRefs };
   }
@@ -1169,6 +1182,15 @@ describe('calibrated on Nisia', () => {
       const withSheets = gradeLocation(w, w.locations[s.id], { layers }).score;
       const without = gradeLocation(bare, bare.locations[s.id], { layers }).score;
       expect([s.name, without < withSheets]).toEqual([s.name, true]);
+    }
+  });
+
+  test('its people’s types count: untyped, every town scores lower (rubric 19)', () => {
+    const bare = nisia({ types: false });
+    for (const s of NISIA.settlements.filter((x) => x.rubric2Rich)) {
+      const typed = gradeLocation(w, w.locations[s.id], { layers }).score;
+      const without = gradeLocation(bare, bare.locations[s.id], { layers }).score;
+      expect([s.name, without < typed]).toEqual([s.name, true]);
     }
   });
 

@@ -55,7 +55,10 @@
 // the isometric view, and only a floor painting earns the art bonus (L-956).
 // 17: a battle map's top-down artwork, shown flat, earns the art bonus and its
 // look in full (L-961).
-const RUBRIC_VERSION = 18;
+// 18: something to do, custom actions on features and places (L-743).
+// 19: NPC types: a character's types, and a settlement's people spanning the
+// types its size wants (L-751).
+const RUBRIC_VERSION = 19;
 // The gate. Above it, the score's band.
 // Custom actions (L-743), for the criteria that ask for them.
 const hasActions = (thing) => require('./custom-actions').actionsOf(thing).length > 0;
@@ -103,11 +106,22 @@ const WEIGHTS = Object.freeze({
     ground: 10,
     // a bonus too (L-718).
     region: 5,
+    // Its people span the types its size wants (L-751; npc-types AS3).
+    types: 10,
   },
   // actions is a bonus too (L-743).
   place: { ownMap: 15, mapArt: 5, someone: 15, lore: 30, description: 10, foes: 10, actions: 5 },
   // token is a bonus too (L-934).
-  character: { description: 25, lore: 15, faction: 10, sheet: 20, attacks: 15, token: 10 },
+  // types (L-751; npc-types §4.7).
+  character: {
+    description: 25,
+    lore: 15,
+    faction: 10,
+    sheet: 20,
+    attacks: 15,
+    token: 10,
+    types: 15,
+  },
   // art is a bonus: points over the 100 the rest make, capped at 100 (L-947).
   // actions is a bonus too (L-743).
   battleMap: { drawn: 30, look: 30, art: 5, features: 20, exits: 20, actions: 10 },
@@ -280,6 +294,40 @@ function settlementLore(world, location) {
   return { entries, touched: touched.size };
 }
 
+// NPC types (L-751; ./npc-types.js): the types a settlement's people span,
+// named residents and the groups of figures on its places' own battle maps
+// (RF3; a generic map is shared, so its figures aren't the settlement's).
+function settlementTypes(world, location) {
+  const npcTypes = require('./npc-types');
+  const maps = require('./maps');
+  const found = new Set();
+  for (const id of residentIds(world, location)) {
+    const character = (world.characters || {})[id];
+    if (live(character)) npcTypes.activeTypes(world, character).forEach((t) => found.add(t.id));
+  }
+  for (const place of townPlaces(world, location.id)) {
+    if (maps.kindOf(world, place) !== 'own') continue;
+    const map = maps.mapOf(world, place);
+    for (const group of (map && map.figures) || []) {
+      npcTypes.activeTypes(world, group).forEach((t) => found.add(t.id));
+    }
+  }
+  return found;
+}
+
+// The kind of place someone is found at, and the type it suggests (AS2).
+function typeHint(world, character) {
+  const npcTypes = require('./npc-types');
+  const at =
+    (character.placeId && (world.places || {})[character.placeId]) ||
+    (character.locationId && (world.locations || {})[character.locationId]) ||
+    null;
+  const kind = at && (at.kind || (at.geo || {}).markerType);
+  const hint = kind && npcTypes.hintFor(kind);
+  const type = hint && npcTypes.typeOf(world, hint);
+  return type && !type.hidden ? { place: at, kind, type } : null;
+}
+
 /**
  * How far a settlement is toward its size's people and lore (anyone or
  * anything anywhere in its town counts). Grading and the MCP work list both
@@ -316,6 +364,8 @@ function realmWant(world, kind, entity) {
 
 const share = (have, want) => (want > 0 ? Math.min(1, have / want) : 1);
 const met = () => ({ progress: 1 });
+// "a guard", "an innkeeper".
+const aOrAn = (word) => (/^[aeiou]/i.test(word) ? 'an ' : 'a ') + word;
 
 function longEnough(entity, kind, words, { written = true } = {}) {
   const have = wordsIn(entity.description);
@@ -569,6 +619,58 @@ const CRITERIA = Object.freeze([
       !layers.ground || layers.ground(world, settlement)
         ? met()
         : { progress: 0, message: 'Its town has no ground yet.' },
+  },
+  {
+    // Its people span types (L-751; npc-types.md AS3, §4.7): as many types as
+    // its size wants, the ones it must have among them (a town's guard and
+    // merchant). Named residents and the figures on its places' own maps
+    // count (RF3). This is the residents' variety too (the-loom-grading.md
+    // §4.3): people of one type don't make a town.
+    id: 'settlement.types',
+    kinds: ['settlement'],
+    weight: WEIGHTS.settlement.types,
+    feature: 'L-751',
+    label: 'People of the types its size wants',
+    need: 'types',
+    tool: 'update_character',
+    check: (world, settlement) => {
+      const npcTypes = require('./npc-types');
+      const tier = sizeTier(settlement);
+      const want = npcTypes.spreadFor(world, tier.name);
+      const found = settlementTypes(world, settlement);
+      const have = found.size;
+      const lacking = want.needs.filter((id) => !found.has(id));
+      const counted = want.count ? share(have, want.count) : 1;
+      const needed = want.needs.length
+        ? share(want.needs.length - lacking.length, want.needs.length)
+        : 1;
+      const progress = (counted + needed) / 2;
+      if (progress >= 1) return met();
+      const names = lacking.map((id) => npcTypes.typeOf(world, id).label.toLowerCase());
+      // Places whose kind suggests a type nobody here has yet (AS2).
+      const hints = townPlaces(world, settlement.id)
+        .map((place) => ({ place, hint: npcTypes.hintFor(place.kind) }))
+        .filter(({ hint }) => hint && !found.has(hint) && npcTypes.typeOf(world, hint))
+        .filter(({ hint }) => !npcTypes.typeOf(world, hint).hidden)
+        .slice(0, 3)
+        .map(
+          ({ place, hint }) =>
+            `${place.name} (${aOrAn(place.kind)}) has no ` +
+            npcTypes.typeOf(world, hint).label.toLowerCase()
+        );
+      return {
+        progress,
+        have,
+        want: want.count,
+        ...(lacking.length ? { lacking } : {}),
+        message:
+          `A ${tier.name} wants people of ${want.count} types` +
+          (names.length ? `, among them ${names.map(aOrAn).join(' and ')}` : '') +
+          ` (it has ${have}).` +
+          (hints.length ? ` ${hints.join('; ')}.` : '') +
+          ' Give people types with update_character, or groups of figures with place_figures.',
+      };
+    },
   },
   {
     // Inside a region (GR1; L-718): in one of the world's live regions, set
@@ -854,6 +956,32 @@ const CRITERIA = Object.freeze([
       return errors.length
         ? { progress: 0, message: `Their attacks don’t fit the world’s rules: ${errors[0]}` }
         : met();
+    },
+  },
+
+  {
+    // Their types (L-751; npc-types.md §4.7): what they offer, and how the GM
+    // plays them. The kind of place they are found at suggests one (AS2).
+    id: 'character.types',
+    kinds: ['character'],
+    weight: WEIGHTS.character.types,
+    feature: 'L-751',
+    label: 'A type (innkeeper, guard, …)',
+    need: 'types',
+    tool: 'update_character',
+    check: (world, character) => {
+      const npcTypes = require('./npc-types');
+      if (npcTypes.activeTypes(world, character).length) return met();
+      const hint = typeHint(world, character);
+      return {
+        progress: 0,
+        message:
+          'They have no type: give them one with update_character (types)' +
+          (hint
+            ? `; at ${hint.place.name}, ${aOrAn(hint.kind)}, ` +
+              `${aOrAn(hint.type.label.toLowerCase())} ("${hint.type.id}") would fit.`
+            : '.'),
+      };
     },
   },
 

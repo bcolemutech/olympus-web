@@ -27,6 +27,7 @@ const { validateSheet, apFor, sheetFromStatBlock } = require('../../../loom-cano
 const statBlocks = require('../../../loom-canon/stat-blocks');
 const tokens = require('../../../loom-canon/tokens');
 const realms = require('../../../loom-canon/realms');
+const npcTypes = require('../../../loom-canon/npc-types');
 
 // A token picture as the tools show it (L-931): its image, link and crop.
 function tokenView(token) {
@@ -494,6 +495,9 @@ function factionDetail(world, faction) {
     colour: realms.colourOf(faction),
     land: realms.realmLand(world, faction.id).land,
     relations,
+    // The laws on its land (L-751): its own, else the world's, else theft and
+    // violence.
+    laws: npcTypes.lawsOf(world, faction.id),
     characters: Object.values(world.characters || {})
       .filter((c) => c.factionId === faction.id && !c.retired)
       .map((c) => ({ id: c.id, name: c.name })),
@@ -683,6 +687,21 @@ function actionsOn(thing) {
   return actions.length ? { actions } : {};
 }
 
+// A person's types (L-751), each with its label, and a type the world has
+// hidden or no longer has marked; their own rules.
+function personTypesView(world, person) {
+  const out = {};
+  if (Array.isArray(person.types) && person.types.length) {
+    out.types = person.types.map((id) => {
+      const type = npcTypes.typeOf(world, id);
+      if (!type) return { id, missing: true };
+      return { id, label: type.label, icon: type.icon, ...(type.hidden ? { hidden: true } : {}) };
+    });
+  }
+  if (person.rules) out.rules = person.rules;
+  return out;
+}
+
 function characterDetail(world, character) {
   const result = {
     id: character.id,
@@ -697,6 +716,8 @@ function characterDetail(world, character) {
     // A wary one's challenge, and what turns them (L-392).
     ...(character.challenge ? { challenge: character.challenge } : {}),
     ...(character.triggers ? { triggers: character.triggers } : {}),
+    // What they are, and how they act beyond it (L-751).
+    ...personTypesView(world, character),
     // What players can do with them besides (L-743; set_actions).
     ...actionsOn(character),
     tactics: {
@@ -833,6 +854,7 @@ function figureRows(world, map) {
         }
       : {}),
     side: g.side || 'hostile',
+    ...personTypesView(world, g),
     role: figures.roleOf(system, {
       ...g,
       sheet: sheetFromStatBlock(system, statBlocks.blockOf(world, g) || {}),

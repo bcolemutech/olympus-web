@@ -12,6 +12,8 @@ const { mapTools } = require('./map-tools');
 const { levelTools } = require('./level-tools');
 const { patchTools } = require('./patch-tools');
 const { actionTools } = require('./action-tools');
+const { npcTypeTools, typeRow } = require('./npc-type-tools');
+const npcTypes = require('../../../loom-canon/npc-types');
 const { generatorTools } = require('./generator-tools');
 const { studioTools } = require('./studio-tools');
 const { materialTools } = require('./material-tools');
@@ -142,6 +144,7 @@ const NEEDS = [
   'hook',
   'cover',
   'system',
+  'types',
 ];
 const GRADE_HELP =
   'Grades: unbuilt (a layer it needs is missing), stub (import text only), playable ' +
@@ -198,7 +201,7 @@ function cartographerApp({ reader, writer, art, studio, systems }) {
           'checklist), counts, ' +
           'its realms (factions) with their regions, its characters and lore, and the art set ' +
           'its maps are drawn with (list_art_sets) and the portraits it offers players for their ' +
-          'own token (set_world_tokens). Start here ' +
+          'own token (set_world_tokens), its NPC types (set_npc_types) and its laws. Start here ' +
           'before exploring a world. ' +
           GRADE_HELP,
         inputSchema: { worldId },
@@ -213,6 +216,10 @@ function cartographerApp({ reader, writer, art, studio, systems }) {
             art: { set: art.name, ...(art.warning ? { warning: art.warning } : {}) },
             // The portraits it offers players for their own token (L-933).
             tokens: { player: portraitRows(world) },
+            // Its NPC types and laws (L-751): what people may be given, and
+            // what is a crime where no realm has laws of its own.
+            npcTypes: npcTypes.typesOf(world).map((type) => typeRow(world, type)),
+            laws: npcTypes.lawsOf(world),
           };
         },
       },
@@ -1161,6 +1168,8 @@ function cartographerApp({ reader, writer, art, studio, systems }) {
       ...patchTools({ writer, worldFor }),
       // Custom actions on characters, places and features (L-743).
       ...actionTools({ writer }),
+      // NPC types (L-751): a world's types over the built-ins.
+      ...npcTypeTools({ writer }),
       // Seeded generators (L-929): a first draft of a battle map to edit.
       ...generatorTools({ writer }),
       // Materials and the object catalog (L-925): list them, give a world's own art.

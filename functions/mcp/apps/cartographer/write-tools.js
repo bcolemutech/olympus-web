@@ -14,7 +14,11 @@ const {
   encounters,
   routeWaypoints,
   routeRules,
+  laws,
+  personTypes,
+  personRules,
 } = require('./schemas');
+const npcTypes = require('../../../loom-canon/npc-types');
 const routeLines = require('../../../loom-canon/routes');
 const { routeInput, extrasAfter } = require('./route-edit');
 const { SOURCES } = require('../../../cartographer/sources');
@@ -285,6 +289,21 @@ function reachWarnings(world, change, fallbackOrigin) {
 }
 
 // Groups field changes per document, so each document gets one update.
+// A person's types and rules (L-751): checked against the world's types.
+function checkTypes(world, args) {
+  const problems = npcTypes.checkPerson(world, args);
+  if (problems.length) throw new ToolError(problems.join(' '));
+}
+
+// The types and rules to store: on a new person only what is set; on an
+// update, null too for one cleared.
+function personStored(args, clearing = false) {
+  const out = npcTypes.personFields(args);
+  if (clearing) return out;
+  for (const field of Object.keys(out)) if (out[field] === null) delete out[field];
+  return out;
+}
+
 function patcher(e) {
   const docs = new Map();
   const patch = (kind, id, field, value) => {
@@ -781,7 +800,9 @@ function writeTools({ writer, systems, studio }) {
         'fields you give; "" clears one), or its art (art.set: the art set its maps are drawn with, ' +
         'from list_art_sets; "classic", the built-in one, unless set), or how it is played ' +
         '(play.suggestionTargets: false stops the map lighting what a suggested action is about ' +
-        'when a player hovers it; true, the default, lights it). Fields you omit are ' +
+        'when a player hovers it; true, the default, lights it), or its laws (laws: what is a ' +
+        'crime where no realm has laws of its own; "" clears them, and theft and violence are ' +
+        'crimes). Fields you omit are ' +
         'left unchanged. ' +
         editNote,
       inputSchema: {
@@ -868,6 +889,7 @@ function writeTools({ writer, systems, studio }) {
           .strict()
           .optional()
           .describe('How it is played: { suggestionTargets }.'),
+        laws: laws.optional(),
       },
       annotations: replacing,
       handler: async (ctx, args) => {
@@ -884,6 +906,7 @@ function writeTools({ writer, systems, studio }) {
           'brief',
           'art',
           'play',
+          'laws',
         ]);
         if (args.play && !playSettings.FIELDS.some((f) => args.play[f] !== undefined)) {
           throw new ToolError(
@@ -1000,6 +1023,10 @@ function writeTools({ writer, systems, studio }) {
           // How it is played (L-744): what differs from the default is kept.
           if (args.play)
             Object.assign(fields, playSettings.playChanges(world, args.play, FieldValue.delete()));
+          // Its laws (L-751; npc-types RU4), where no realm has its own.
+          if (args.laws !== undefined && args.laws !== (world.laws || '')) {
+            fields.laws = args.laws || FieldValue.delete();
+          }
           if (Object.keys(fields).length) e.updateWorld(fields);
           return {
             updated: Object.keys(fields).map((f) => f.replace('rules.', '')),
@@ -1482,7 +1509,8 @@ function writeTools({ writer, systems, studio }) {
         '(friendly, neutral or hostile), or its relations with other realms. Relations are ' +
         'kept mutual: setting A vassal of B makes B suzerain of A; other stances are the same ' +
         'both ways. colour (#rrggbb) is its colour on the map: its land’s edge, and the ' +
-        'realms overlay of view_image. ' +
+        'realms overlay of view_image. laws is what is a crime on its land, which the game ' +
+        'master and guards go by (L-751); "" clears them, and the world’s apply. ' +
         editNote,
       inputSchema: {
         worldId,
@@ -1498,10 +1526,11 @@ function writeTools({ writer, systems, studio }) {
             `Stances toward other realms, by faction id: ${RELATIONS.join(', ')}. Others are ` +
               'left unchanged.'
           ),
+        laws: laws.optional(),
       },
       annotations: replacing,
       handler: (ctx, args) => {
-        requireSome(args, ['name', 'description', 'disposition', 'relations', 'colour']);
+        requireSome(args, ['name', 'description', 'disposition', 'relations', 'colour', 'laws']);
         if (Object.keys(args.relations || {}).length > MAX_RELATIONS) {
           throw new ToolError(`Change at most ${MAX_RELATIONS} relations at a time.`);
         }
@@ -1530,6 +1559,11 @@ function writeTools({ writer, systems, studio }) {
           ) {
             patch('faction', faction.id, 'politics.color', args.colour.toLowerCase());
             updated.push('colour');
+          }
+          // Its laws (L-751; npc-types RU4): what is a crime on its land.
+          if (args.laws !== undefined && args.laws !== (faction.laws || '')) {
+            patch('faction', faction.id, 'laws', args.laws || FieldValue.delete());
+            updated.push('laws');
           }
           const current = (faction.politics || {}).relations || {};
           for (const [otherId, stance] of Object.entries(args.relations || {})) {
@@ -1747,7 +1781,10 @@ function writeTools({ writer, systems, studio }) {
         'at); about a settlement, or at a place in town without a map, a townPoint in the ' +
         'town’s 0–1000 square; at a point of interest without a map, none (its own position ' +
         'counts); in the wilderness (no locationId), a worldPoint on the world map. The name ' +
-        'must be unique in the world. Returns the new id and the position. ' +
+        'must be unique in the world. types are what they are (L-751: get_world lists the ' +
+        'world’s, such as merchant, guard or innkeeper), which tell the game master what they ' +
+        'do and give players their interactions; rules is how they act beyond their types. ' +
+        'Returns the new id and the position. ' +
         editNote,
       inputSchema: {
         worldId,
@@ -1774,6 +1811,8 @@ function writeTools({ writer, systems, studio }) {
           .describe('A named stat block’s id (L-393; list_stat_blocks): their sheet.'),
         overrides: overrides.optional(),
         token: tokenInput.optional(),
+        types: personTypes.optional(),
+        rules: personRules.optional(),
         cell: square.optional(),
         townPoint: townPoint.optional(),
         worldPoint: worldPoint.optional(),
@@ -1798,6 +1837,7 @@ function writeTools({ writer, systems, studio }) {
           };
           const { fields, warning, view } = positionFor(world, at, args);
           checkWary(world, at, args);
+          checkTypes(world, args);
           // Their sheet from a named stat block (L-393).
           const named = args.statBlock
             ? sheetFields(world, args.name, args, { creating: true }).fields
@@ -1824,6 +1864,7 @@ function writeTools({ writer, systems, studio }) {
             ...(args.side && args.side !== 'neutral' ? { side: args.side } : {}),
             ...(args.challenge ? { challenge: args.challenge } : {}),
             ...(args.triggers && args.triggers.length ? { triggers: args.triggers } : {}),
+            ...personStored(args),
             ...fields,
           });
           if (home) e.update(e.ref('locations', home.id), 'npcIds', FieldValue.arrayUnion(id));
@@ -1835,6 +1876,7 @@ function writeTools({ writer, systems, studio }) {
               ...(place ? { place: { id: place.id, name: place.name } } : {}),
               faction: faction ? { id: faction.id, name: faction.name } : null,
               side: args.side || 'neutral',
+              ...(args.types && args.types.length ? { types: args.types } : {}),
               position: view,
             },
             ...(warning ? { warnings: [warning] } : {}),
@@ -1848,7 +1890,8 @@ function writeTools({ writer, systems, studio }) {
         'Change a character’s name, description, where they are found (moves them: locationId, ' +
         'or null for the wilderness; placeId in their town, or null for about town), their ' +
         'position there (cell, townPoint or worldPoint, as add_character), or realm (null ' +
-        'removes it), or side in a fight. Moving them needs a position where they go, unless a point of interest ' +
+        'removes it), or side in a fight, or their types and rules (L-751; null or [] clears ' +
+        'them). Moving them needs a position where they go, unless a point of interest ' +
         'without a map; a refusal suggests one. Fields you omit are left unchanged. ' +
         editNote,
       inputSchema: {
@@ -1884,6 +1927,8 @@ function writeTools({ writer, systems, studio }) {
           ),
         overrides: overrides.nullable().optional().describe('What differs; null clears them.'),
         token: tokenInput.optional(),
+        types: personTypes.nullable().optional(),
+        rules: personRules.nullable().optional(),
         cell: square.nullable().optional(),
         townPoint: townPoint.nullable().optional(),
         worldPoint: worldPoint.nullable().optional(),
@@ -1902,6 +1947,8 @@ function writeTools({ writer, systems, studio }) {
           'statBlock',
           'overrides',
           'token',
+          'types',
+          'rules',
           ...POSITIONS,
         ]);
         return edit(ctx, args, async (e) => {
@@ -1992,6 +2039,14 @@ function writeTools({ writer, systems, studio }) {
           ) {
             fields.triggers = FieldValue.delete();
           } else if (args.triggers && args.triggers.length) fields.triggers = args.triggers;
+          // What they are, and how they act beyond it (L-751).
+          checkTypes(world, args);
+          for (const [field, value] of Object.entries(personStored(args, true))) {
+            const was = character[field];
+            if (value === null) {
+              if (was != null) fields[field] = FieldValue.delete();
+            } else if (JSON.stringify(value) !== JSON.stringify(was)) fields[field] = value;
+          }
           // Their named stat block, and what differs from it (L-393).
           if (args.statBlock !== undefined || args.overrides !== undefined) {
             const blockId = args.statBlock || character.statBlock;

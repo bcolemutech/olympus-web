@@ -22,6 +22,9 @@
  *     leader?    whether their fall shakes the rest (EN4)
  *     token?     their picture (L-931; ../../loom-canon/tokens.js), over
  *                their stat block's
+ *     types?     what they are (L-751; ../../loom-canon/npc-types.js): the
+ *                world's type ids, at most 4
+ *     rules?     how they act beyond their types, for the game master
  *     cells      the squares they stand on, one each
  *
  * A named character's role, posture and leader are on their canon record
@@ -40,6 +43,7 @@ const { attacksOf } = require('./attacks');
 const wary = require('./wary');
 const statBlocks = require('../../loom-canon/stat-blocks');
 const tokens = require('../../loom-canon/tokens');
+const npcTypes = require('../../loom-canon/npc-types');
 
 const ROLES = ['brute', 'skirmisher', 'archer', 'guard', 'caster', 'leader'];
 const POSTURES = ['cowardly', 'cautious', 'steady', 'bold', 'reckless'];
@@ -78,6 +82,8 @@ function instancesOf(system, group, world = null) {
     ...(group.challenge ? { challenge: copyOf(group.challenge) } : {}),
     ...(group.triggers ? { triggers: copyOf(group.triggers) } : {}),
     ...(token ? { token } : {}),
+    ...(Array.isArray(group.types) && group.types.length ? { types: [...group.types] } : {}),
+    ...(group.rules ? { rules: group.rules } : {}),
     sheet: copyOf(sheet),
   }));
 }
@@ -185,6 +191,8 @@ function validateFigures(world, system, map, list) {
     }
     errors.push(...validateTactics(g, at));
     errors.push(...wary.validateAgainst(system, map, g, at));
+    // What they are (L-751), from the world's types.
+    errors.push(...npcTypes.checkPerson(world || {}, g, at));
     if (typeof g.statBlock === 'string') {
       // One of the world's named stat blocks (L-393), with any overrides.
       errors.push(...statBlocks.validateOverrides(g.overrides, `${at}.overrides`));

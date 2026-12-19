@@ -118,6 +118,12 @@ const HOW_TO = {
     'master. A battle map wants a feature with one; a point of interest or a place in town ' +
     'wants one on itself, or on a feature or object of its own map. A small bonus: a place ' +
     'can reach the top band without it.',
+  types:
+    'Say what people are (L-751): update_character with types (merchant, guard, innkeeper ' +
+    'and the rest; get_world lists the world’s), or types on a group of figures ' +
+    '(place_figures). A settlement wants its named people to span several types, a town ' +
+    'its guards and merchants, a city its priests and crafters too; `lacking` names what it ' +
+    'still wants. A place’s kind suggests one: a tavern’s keeper is an innkeeper.',
   tokens:
     'Give each stat block placed on a battle map a token picture: set_token (target ' +
     'statBlock); `lacking` names them. Make them with studio_generate (from a stat block).',
