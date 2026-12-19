@@ -211,6 +211,10 @@ async function readFirestoreWorld(db, worldId, meta) {
     tokens: meta.tokens || {},
     // How it is played (L-744; ./play-settings.js): { suggestionTargets? }.
     play: meta.play || {},
+    // Its NPC types (L-751; ./npc-types.js): { [typeId]: entry } over the
+    // built-in types, and its laws (RU4), text, where no realm has its own.
+    npcTypes: meta.npcTypes || {},
+    laws: meta.laws || '',
   };
   ENTITY_COLLECTIONS.forEach(function (name, i) {
     world[name] = {};

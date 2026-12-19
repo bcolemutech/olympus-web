@@ -13,7 +13,15 @@ const mapAreas = require('../../../loom-canon/map-areas');
 const apRules = require('../../../loom-canon/ap');
 const hazards = require('../../../loom-canon/hazards');
 const { systemOf } = require('../../../loom-canon/checks');
-const { worldId, entityId, challenge, triggers, customActions } = require('./schemas');
+const {
+  worldId,
+  entityId,
+  challenge,
+  triggers,
+  customActions,
+  personTypes,
+  personRules,
+} = require('./schemas');
 const { helpers } = require('./write-tools');
 const views = require('./views');
 const figures = require('../../../loom-modules/combat/figures');
@@ -311,6 +319,8 @@ const figureGroup = z.strictObject({
     .optional()
     .describe('How much risk they take (default steady).'),
   leader: z.boolean().optional().describe('Whether their fall shakes the rest.'),
+  types: personTypes.optional(),
+  rules: personRules.optional(),
   token: tokenInput
     .optional()
     .describe(
@@ -821,7 +831,9 @@ function mapTools({ writer }) {
         'challenge first, with a challenge and triggers, L-392), how they ' +
         'fight (role: brute, skirmisher, archer, guard, caster or leader), how much risk they ' +
         'take (posture: cowardly, cautious, steady, bold or reckless; it sets when they break ' +
-        'and flee), whether one is a leader whose fall shakes the rest, and one square each. ' +
+        'and flee), whether one is a leader whose fall shakes the rest, what they are (types, ' +
+        'L-751: the world’s, as on characters; guards with a challenge stop a crime) and how ' +
+        'they act beyond them (rules), and one square each. ' +
         'In play each is numbered ("Bandit 3"), with its own health in each save. The list ' +
         'replaces the map’s figures; an empty list clears them. Each shows its token picture ' +
         '(token, or set_token), else its stat block’s, else its initials. get_battle_map ' +
@@ -846,6 +858,9 @@ function mapTools({ writer }) {
             args.figures.map((g) => {
               const copy = JSON.parse(JSON.stringify(g));
               delete copy.token;
+              // Types and rules (L-751): none is left out.
+              if (Array.isArray(copy.types) && !copy.types.length) delete copy.types;
+              if (typeof copy.rules === 'string' && !copy.rules.trim()) delete copy.rules;
               return copy;
             })
           );
