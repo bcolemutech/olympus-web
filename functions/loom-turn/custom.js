@@ -14,7 +14,13 @@
  *                                      not there, out of sight or reach, or
  *                                      what it `requires` isn't met
  *   priced(located, action)            what it costs on a battle map
- *   viewOf(canonWorld, save, kind, thing)
+ *   actionsOn(canonWorld, save, thing, { person })
+ *                                      the actions a thing has: its own and,
+ *                                      for a person, those their types give
+ *                                      them (L-754)
+ *   findAction(canonWorld, save, located, id)
+ *                                      one of them by id, or null
+ *   viewOf(canonWorld, save, thing, { person })
  *                                      the actions the click menu offers for
  *                                      a thing now (C9: those not possible
  *                                      for want of what they require are
@@ -38,6 +44,8 @@ const town = require('../loom-canon/town');
 const sight = require('../loom-canon/sight');
 const mapDoors = require('../loom-canon/doors');
 const custom = require('../loom-canon/custom-actions');
+const npcTypes = require('../loom-canon/npc-types');
+const people = require('./people');
 const { doorStatesOf, carries } = require('./steps');
 const { walksTown, atDoorOf } = require('./town-steps');
 
@@ -160,14 +168,46 @@ function priced(located, action) {
 }
 
 /**
+ * The interactions someone's types give them in this save (L-754; RF1): from
+ * their active types, less any set aside here, as custom actions in the Talk
+ * group. None for someone hostile or down: they are not asked things.
+ */
+function interactionsOf(canonWorld, save, person) {
+  if (!person || person.side === 'hostile') return [];
+  const state = save && save.figures && save.figures[person.id];
+  if (state && state.down) return [];
+  return npcTypes.interactionActions(people.typesIn(canonWorld, save, person).active);
+}
+
+/**
+ * The actions a thing has: its own, and for a person (`person`) the
+ * interactions their types give, an action of their own with the same id
+ * winning over one a type gives.
+ */
+function actionsOn(canonWorld, save, thing, { person = false } = {}) {
+  const own = custom.actionsOf(thing);
+  if (!person) return own;
+  const ids = new Set(own.map((a) => a.id));
+  return own.concat(interactionsOf(canonWorld, save, thing).filter((a) => !ids.has(a.id)));
+}
+
+/** One of a located thing's actions by id, or null. */
+function findAction(canonWorld, save, located, id) {
+  return (
+    actionsOn(canonWorld, save, located.thing, { person: located.kind === 'character' }).find(
+      (a) => a.id === id
+    ) || null
+  );
+}
+
+/**
  * The actions a thing's menu offers the save (C9): its valid ones, leaving
  * out any whose `requires` isn't met now, each `{ id, label, category, ap? }`
  * (`ap` its own price, for the page's cost). Reach is the page's to grey out
  * for something in sight; ADJUDICATE checks it again.
  */
-function viewOf(canonWorld, save, thing) {
-  return custom
-    .actionsOf(thing)
+function viewOf(canonWorld, save, thing, { person = false } = {}) {
+  return actionsOn(canonWorld, save, thing, { person })
     .filter((a) => !requiresRefusal(canonWorld, save, a))
     .map((a) => ({ ...custom.forPlayer(a), ...(a.ap !== undefined ? { ap: a.ap } : {}) }));
 }
@@ -179,5 +219,8 @@ module.exports = {
   refusal,
   requiresRefusal,
   priced,
+  interactionsOf,
+  actionsOn,
+  findAction,
   viewOf,
 };
