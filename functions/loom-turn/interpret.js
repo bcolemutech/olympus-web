@@ -12,6 +12,7 @@ const checks = require('../loom-canon/checks');
 const sheets = require('../loom-canon/sheets');
 const apRules = require('../loom-canon/ap');
 const { attacksOf } = require('../loom-modules/combat/attacks');
+const law = require('./law');
 
 /**
  * Stage 2 — INTERPRET (design doc §5).
@@ -63,6 +64,8 @@ function buildSystemInstruction(knownEntities, save, canonWorld, asked = null) {
     plausibilitySection(canonWorld, save) +
     tierSection(canonWorld) +
     attacksSection(canonWorld, save) +
+    // The laws where the player stands, and marking a crime (L-753; ./law.js).
+    law.interpretSection(canonWorld, save) +
     // Letting time pass (L-374; game time T12).
     'To let time pass ("wait an hour", "rest until evening", "sleep until dawn"), use the ' +
     'verb "wait" with params {"minutes": number} for a length of time, or {"until": part} ' +
@@ -453,9 +456,11 @@ async function interpretAction(params) {
     return fallbackProposedAction(actionText);
   }
 
-  const cleaned = withTier(
-    withPlausibility(
-      withCheck(raw.params && typeof raw.params === 'object' ? raw.params : {}, resolve)
+  const cleaned = withCrime(
+    withTier(
+      withPlausibility(
+        withCheck(raw.params && typeof raw.params === 'object' ? raw.params : {}, resolve)
+      )
     )
   );
   return {
@@ -491,6 +496,14 @@ function withTier(params) {
   const { tier, ...rest } = params;
   const named = typeof tier === 'string' ? tier.trim().toLowerCase() : '';
   return apRules.TIER_NAMES.includes(named) ? { ...rest, tier: named } : rest;
+}
+
+// A crime the model marked (L-753; ./law.js): `{ law, kind }`, cleaned, or dropped.
+function withCrime(params) {
+  if (!('crime' in params)) return params;
+  const { crime, ...rest } = params;
+  const clean = law.cleanCrime(crime);
+  return clean ? { ...rest, crime: clean } : rest;
 }
 
 function withCheck(params, resolve) {

@@ -29,6 +29,7 @@ const advancement = require('../loom-modules/advancement');
 const earning = require('../loom-modules/advancement/earn');
 const speakers = require('./speakers');
 const people = require('./people');
+const law = require('./law');
 
 /**
  * Stage 4 — NARRATE (design doc §5).
@@ -869,6 +870,7 @@ function buildUserMessage(params) {
     sheetSection,
     speakersSection,
     peopleSection,
+    lawSection,
   } = params;
   const rollSection = buildRollSection(resolution, canonWorld);
   const effectsSection = params.save
@@ -899,6 +901,8 @@ function buildUserMessage(params) {
     '\n\n' +
     (rollSection ? rollSection + '\n\n' : '') +
     (customSection ? customSection + '\n\n' : '') +
+    // The law's response to a crime seen (L-753): it must be narrated.
+    (lawSection ? lawSection + '\n\n' : '') +
     (fightSection ? fightSection + '\n\n' : '') +
     (levelsSection ? levelsSection + '\n\n' : '') +
     (fallenSection ? fallenSection + '\n\n' : '') +
@@ -1172,6 +1176,7 @@ async function narrateResolution(params) {
         sheetSection: buildSheetSection(save, canonWorld),
         speakersSection: buildSpeakersSection(canonWorld, present),
         peopleSection: people.peopleSection(canonWorld, save, position, present),
+        lawSection: law.lawSection(canonWorld, save, resolution.lawResponse, checkName(canonWorld)),
         save,
       }),
       maxOutputTokens: MAX_OUTPUT_TOKENS,

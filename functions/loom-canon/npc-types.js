@@ -31,6 +31,7 @@
  *   typesOf(world)               every type, resolved, hidden ones marked
  *   typeOf(world, id)            one resolved, or null
  *   activeTypes(world, person)   the types a person has that the world uses
+ *   lawChallengeOf(world, person)  what they say to a lawbreaker (L-753), or null
  *   checkPerson(world, given)    the problems with { types?, rules? }
  *   personFields(given)          those as stored
  *   checkEntry(id, entry, system, current)  the problems with one world entry
@@ -268,6 +269,15 @@ function activeTypes(world, person) {
     (id, i, all) => all.indexOf(id) === i
   );
   return ids.map((id) => typeOf(world, id)).filter((t) => t && !t.hidden);
+}
+
+/**
+ * What someone says to a lawbreaker (L-753; RF5): the challenge of the first
+ * type they have that enforces the law and has one, or null.
+ */
+function lawChallengeOf(world, person) {
+  const type = activeTypes(world, person).find((t) => t.enforcesLaw && t.challenge);
+  return type ? copy(type.challenge) : null;
 }
 
 /** The world's types a person may be given, for messages. */
@@ -542,6 +552,7 @@ module.exports = {
   typesOf,
   typeOf,
   activeTypes,
+  lawChallengeOf,
   checkPerson,
   personFields,
   checkEntry,

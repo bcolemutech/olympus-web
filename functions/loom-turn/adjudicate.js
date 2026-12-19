@@ -40,6 +40,7 @@ const wilds = require('../loom-modules/wilds');
 const { namedTurn } = require('./named-turns');
 const depth = require('./depth');
 const wildJourneys = require('./wild-journeys');
+const law = require('./law');
 
 // A lock's difficulty when its door gives none (L-626).
 const DEFAULT_LOCK_DIFFICULTY = 15;
@@ -2545,12 +2546,30 @@ function eventsOf(proposedAction, resolution, characterState, canonWorld) {
 // one, those turned hostile join it.
 function afterEvents(resolution, characterState, canonWorld, events, dice, choose = null) {
   if (!events.length) return resolution;
+  const after = stateAfter(resolution, characterState);
+  return afterTurned(
+    resolution,
+    after,
+    canonWorld,
+    combat.wary.react(canonWorld, after, events),
+    dice,
+    choose
+  );
+}
+
+// The save as the resolution leaves it, for what follows in the same turn.
+function stateAfter(resolution, characterState) {
   const after = JSON.parse(JSON.stringify(characterState));
   applyStateMutations(
     after,
     resolution.mutations.filter((m) => m.target === 'save')
   );
-  const turned = combat.wary.react(canonWorld, after, events);
+  return after;
+}
+
+// Those turned (wary.react's list) put on the resolution: their sides, a
+// line each, and the fight they join or start.
+function afterTurned(resolution, after, canonWorld, turned, dice, choose = null) {
   if (!turned.length) return resolution;
   const sided = combat.wary.withTurned(after, turned);
   const seen = combat.figures.withFigures(canonWorld, sided);
@@ -2585,6 +2604,24 @@ function afterEvents(resolution, characterState, canonWorld, events, dice, choos
     ...(fought.named ? { named: fought.named } : {}),
     ...(fought.playback ? { playback: fought.playback } : {}),
   };
+}
+
+// A guard sees a crime (L-753; planning/npc-types.md §4.4): the crime the
+// action is (./law.js crimeOf), and the response of everyone in sight who
+// enforces the law, through wary figures: they turn wary with their type's
+// challenge, or hostile at violence and join or start a fight. The response
+// is always narrated, however the action was ruled.
+function afterCrime(proposedAction, resolution, characterState, canonWorld, dice, choose = null) {
+  const crime = law.crimeOf(proposedAction, resolution, canonWorld);
+  if (!crime) return resolution;
+  const after = stateAfter(resolution, characterState);
+  const seen = combat.figures.withFigures(canonWorld, after);
+  const responded = law.respond(seen, after, crime);
+  if (!responded) return resolution;
+  const turned = afterTurned(resolution, after, canonWorld, responded.turned, dice, choose);
+  const told = { ...turned, lawResponse: responded.lawResponse };
+  delete told.ruled;
+  return told;
 }
 
 function evaluate(
@@ -2669,6 +2706,17 @@ function evaluate(
     );
   }
 
+  // A guard sees a crime (L-753; ./law.js): the law's enforcers in sight
+  // challenge, or turn on the player at violence.
+  resolution = afterCrime(
+    proposedAction,
+    resolution,
+    characterState,
+    canonWorld,
+    diceSource(dice),
+    choose
+  );
+
   // Hidden things now in sight get their passive check (L-927).
   resolution = afterNoticing(resolution, characterState, canonWorld, diceSource(dice));
 
@@ -2707,6 +2755,15 @@ function evaluate(
     ...(resolution.held ? { held: Object.freeze({ ...resolution.held }) } : {}),
     // What the named characters chose in the fight (L-825), for the GM.
     ...(resolution.named ? { named: Object.freeze(resolution.named.slice()) } : {}),
+    // The law's response to a crime seen (L-753), for the GM.
+    ...(resolution.lawResponse
+      ? {
+          lawResponse: Object.freeze({
+            ...resolution.lawResponse,
+            by: Object.freeze(resolution.lawResponse.by.slice()),
+          }),
+        }
+      : {}),
     // A custom action used (L-743) and its rule, for the GM.
     ...(resolution.custom ? { custom: Object.freeze({ ...resolution.custom }) } : {}),
     // A rest taken (L-827), for the GM.

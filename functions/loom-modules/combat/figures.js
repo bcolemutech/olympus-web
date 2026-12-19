@@ -268,6 +268,12 @@ function withFigures(world, save) {
   const characters = {};
   const sided = (c) => {
     const side = wary.sideIn(system, c, sides);
+    // Turned wary by the law (L-753): they challenge with their type's words.
+    const challenge =
+      sides[c.id] === wary.WARY && side === wary.WARY && !c.challenge
+        ? npcTypes.lawChallengeOf(world, c)
+        : null;
+    if (challenge) return { ...c, side, challenge };
     return side && side !== c.side ? { ...c, side } : c;
   };
   const place = (c) => {
