@@ -56,6 +56,7 @@
   "loom-verification.test.js": 7,
   "mcp-hardening-firestore.test.js": 7,
   "muse-rules.test.js": 7,
+  "palaestra-tournaments-page.test.js": 7,
   "studio-generate.test.js": 7,
   "cartographer-geometry-image.test.js": 6,
   "cartographer-mcp-scratch.test.js": 6,
