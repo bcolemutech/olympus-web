@@ -2013,6 +2013,8 @@ function evaluateCustom(proposedAction, characterState, canonWorld) {
       rule: action.rule,
       // A type's interaction (L-754): what NARRATE draws its answer from.
       ...(action.interaction ? { interaction: action.interaction, knows: action.knows } : {}),
+      // The law it breaks (L-756): a click that is a crime, for afterCrime.
+      ...(action.crime ? { crime: action.crime } : {}),
     },
   };
 }

@@ -227,8 +227,19 @@ const customAction = z
       .max(custom.MAX_AP)
       .optional()
       .describe('Its own cost in action points on a battle map, in place of using an object’s.'),
+    crime: z
+      .strictObject({
+        law: z.string().trim().min(1).max(custom.MAX_CRIME_LAW),
+        kind: z.enum(custom.CRIME_KINDS).optional(),
+      })
+      .optional()
+      .describe(
+        'The law it breaks (L-756): { law, kind? }, kind violence or other (the default). ' +
+          'Doing it is that crime: anyone in sight whose type enforces the law challenges the ' +
+          'player, or turns hostile at violence ("Pocket the purse": { law: "theft" }).'
+      ),
   })
-  .describe('A custom action: { id, label, category?, rule, requires?, ap? }.');
+  .describe('A custom action: { id, label, category?, rule, requires?, ap?, crime? }.');
 const customActions = z.array(customAction).max(custom.MAX_ACTIONS);
 
 // NPC types (L-751; loom-canon/npc-types.js): what a character or a group of
