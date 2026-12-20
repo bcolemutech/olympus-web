@@ -36,10 +36,12 @@ function actionTools({ writer }) {
         'master. target is character (id from get_world), place (a place in town, from ' +
         'get_town), location (a settlement or point of interest, from find_locations) or ' +
         'feature (id from get_battle_map, with mapId). An action is { id, label, category?, ' +
-        'rule, requires?, ap? }: `label` what the menu says ("Pull the lever"), `rule` what ' +
+        'rule, requires?, ap?, crime? }: `label` what the menu says ("Pull the lever"), `rule` what ' +
         'happens, written for the game master (players never see it), `requires` what the ' +
         'player must have for it to be offered ({ item } carried, or { door: { map, id, ' +
-        'state } }), `ap` its own cost on a battle map. `set` adds an action or replaces the ' +
+        'state } }), `ap` its own cost on a battle map, `crime` the law doing it breaks ' +
+        '({ law, kind? }: a theft by a click, which guards in sight challenge; L-756). `set` ' +
+        'adds an action or replaces the ' +
         'one with its id, whole; `remove` takes them away by id; at most ' +
         `${custom.MAX_ACTIONS} on a thing. Reach is the rules’: a feature needs the player ` +
         'beside it; a character within 6 squares and in sight (or, off a battle map, where ' +

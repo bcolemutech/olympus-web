@@ -11,7 +11,10 @@
  *   - a guard out of sight doesn't respond, nor one whose type is set aside;
  *   - INTERPRET is given the laws and marks the crime; an attack is violence
  *     by its target, whatever it marked;
- *   - NARRATE is told the response, with a corrupt guard's own rule.
+ *   - NARRATE is told the response, with a corrupt guard's own rule;
+ *   - a custom action an author marked with a crime (L-756) is that crime, so
+ *     a click can be a theft the watch challenges, or violence they fight;
+ *     one without is none, and one refused is none.
  *
  * Run: cd tests && npx jest loom-npc-types-law --verbose
  */
@@ -285,6 +288,107 @@ describe.each(Object.keys(CASES))('a guard sees a crime under %s', (id) => {
     expect(set(r, 'sides.fig-watch-1')).toBe('hostile');
     expect(r.lawResponse.kind).toBe('challenge');
     expect(set(r, 'fight')).toBeTruthy();
+  });
+});
+
+// A custom action on the stall (L-743) that is a crime (L-756): a click, no
+// INTERPRET.
+const pocket = (crime) => ({
+  id: 'pocket-apple',
+  label: 'Pocket an apple',
+  rule: 'The player slips an apple off the stall into their coat.',
+  ...(crime ? { crime } : {}),
+});
+const withStall = (world, actions) => {
+  const map = world.battleMaps.bm;
+  map.features = map.features.map((f) => (f.id === 'stall' ? { ...f, actions } : f));
+  return world;
+};
+const CLICK = { verb: 'custom', targets: ['feature:stall'], params: { actionId: 'pocket-apple' } };
+
+describe.each(Object.keys(CASES))('a click that is a crime (L-756) under %s', (id) => {
+  const c = CASES[id];
+
+  test('a custom action marked as theft makes the watch wary with their challenge', () => {
+    const world = withStall(worldOf(c.system, groupsFor(c.block)), [
+      pocket({ law: 'theft', kind: 'other' }),
+    ]);
+    const save = saveOf(c.system);
+    const r = play(world, save, CLICK);
+    expect(r.outcome).toBe('success');
+    expect(r.custom).toMatchObject({ label: 'Pocket an apple', crime: { law: 'theft' } });
+    expect(set(r, 'sides.fig-watch-1')).toBe('wary');
+    expect(set(r, 'sides.fig-watch-2')).toBe('wary');
+    expect(set(r, 'sides.fig-folk')).toBeUndefined();
+    expect(r.lawResponse).toEqual({
+      by: ['fig-watch-1', 'fig-watch-2'],
+      law: 'theft',
+      kind: 'challenge',
+    });
+    expect(set(r, 'fight')).toBeUndefined();
+  });
+
+  test('one marked as violence turns the watch hostile, and the fight starts', () => {
+    const world = withStall(worldOf(c.system, groupsFor(c.block)), [
+      pocket({ law: 'smashing the stall', kind: 'violence' }),
+    ]);
+    const r = play(world, saveOf(c.system), CLICK);
+    expect(set(r, 'sides.fig-watch-1')).toBe('hostile');
+    expect(r.lawResponse).toMatchObject({ law: 'smashing the stall', kind: 'violence' });
+    expect(set(r, 'fight')).toBeTruthy();
+  });
+
+  test('one without a crime is none; one refused (out of reach) is none either', () => {
+    const plain = withStall(worldOf(c.system, groupsFor(c.block)), [pocket(null)]);
+    const r = play(plain, saveOf(c.system), CLICK);
+    expect(r.outcome).toBe('success');
+    expect(r.lawResponse).toBeUndefined();
+    expect(set(r, 'sides.fig-watch-1')).toBeUndefined();
+    const marked = withStall(worldOf(c.system, groupsFor(c.block)), [pocket({ law: 'theft' })]);
+    // Across the market from the stall: not beside it, so turned down.
+    const far = play(marked, saveOf(c.system, { cell: sq(6, 5) }), CLICK);
+    expect(far.plain).toBe(true);
+    expect(far.lawResponse).toBeUndefined();
+  });
+
+  test('a guard whose type is set aside doesn’t respond to a clicked theft', () => {
+    const world = withStall(worldOf(c.system, groupsFor(c.block, { pike: false })), [
+      pocket({ law: 'theft' }),
+    ]);
+    const save = saveOf(c.system, {
+      typesSetAside: {
+        'fig-watch-1': { guard: { reason: 'Off duty.', atTurn: 1 } },
+        'fig-watch-2': { guard: { reason: 'Off duty.', atTurn: 1 } },
+      },
+    });
+    const r = play(world, save, CLICK);
+    expect(r.outcome).toBe('success');
+    expect(r.lawResponse).toBeUndefined();
+  });
+});
+
+describe('a custom action’s crime, as stored (L-756)', () => {
+  const customs = require('../functions/loom-canon/custom-actions');
+  test('{ law, kind? } is kept, kind other by default; the page is never sent it', () => {
+    const { action } = customs.normaliseOne(pocket({ law: ' theft ' }));
+    expect(action.crime).toEqual({ law: 'theft', kind: 'other' });
+    expect(customs.forPlayer(action)).toEqual({
+      id: 'pocket-apple',
+      label: 'Pocket an apple',
+      category: 'interact',
+    });
+  });
+  test('a crime without a law, of another kind or with other fields is refused', () => {
+    expect(customs.normaliseOne(pocket({ kind: 'other' })).problems.join(' ')).toMatch(
+      /crime.law must be/
+    );
+    expect(customs.normaliseOne(pocket({ law: 'x', kind: 'arson' })).problems.join(' ')).toMatch(
+      /crime.kind must be violence or other/
+    );
+    expect(customs.normaliseOne(pocket({ law: 'x', fine: 2 })).problems.join(' ')).toMatch(
+      /crime has no "fine"/
+    );
+    expect(customs.normaliseOne(pocket('theft')).problems.join(' ')).toMatch(/crime must be/);
   });
 });
 
