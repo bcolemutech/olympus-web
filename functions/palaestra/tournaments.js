@@ -21,6 +21,8 @@ const { canManage, actorOf } = require('./access');
  *   tournaments.setEntrants(caller, { tournamentId, entrantIds })
  *   tournaments.start(caller, { tournamentId })
  *   tournaments.get(caller, { tournamentId })
+ *   tournaments.forfeit(caller, { tournamentId, playerId, nodeId?, withdraw?, requestId? })
+ *   tournaments.cancel(caller, { tournamentId })
  *
  * A bracket match is played as any match (matches.js `start` with a
  * `tournamentId` and `nodeId`), its race locked with its stage's bonus; its
@@ -32,11 +34,26 @@ const { canManage, actorOf } = require('./access');
  * A node's `readyAt` (milliseconds) is when its second player arrived, by a
  * result, a walkover or the draw (TO10): `waitDays` after it, a ready match
  * unplayed is flagged as waiting long. Nothing settles by itself.
+ *
+ * The ways out and the fixes (TO7, TO8, D17, D19; P-503 / #1082): a player
+ * forfeits their match (the opponent goes on; in double elimination a
+ * winners'-side forfeiter drops to the losers' side), or withdraws (every
+ * match left a walkover, now and as each comes up: `withdrawnIds`), for
+ * themselves, or an admin for anyone (CY4). A forfeited match is a match with
+ * `status: 'forfeit'`, a live one conceded keeping its racks (CY5), never in
+ * the ratings. A decided bracket match's winner changed, or the match voided,
+ * takes its result back (`correctResult`, bracket.js `retract`) while the
+ * matches its players were sent to haven't started; otherwise the refusal
+ * names the match to void first. A tournament in setup can be deleted, and a
+ * live one cancelled, its live matches voided and its played ones kept.
  */
 
 const PLAYERS = 'palaestra_players';
 const LEAGUES = 'palaestra_leagues';
 const TOURNAMENTS = 'palaestra_tournaments';
+const MATCHES = 'palaestra_matches';
+const REQUEST = /^[A-Za-z0-9_-]{1,64}$/;
+const NODE = /^(?:[WL]\d{1,2}-\d{1,2}|GF2?)$/;
 
 const ID = /^[A-Za-z0-9_-]{1,128}$/;
 const NAME_MAX = 80;
@@ -98,6 +115,14 @@ function cleanRoundBonus(value) {
   return out;
 }
 
+function cleanRequestId(value) {
+  if (value === undefined || value === null) return null;
+  if (typeof value !== 'string' || !REQUEST.test(value)) {
+    throw bad('A request ID is up to 64 letters, digits, - or _.');
+  }
+  return value;
+}
+
 function cleanWaitDays(value) {
   if (value === undefined || value === null) return WAIT_DAYS_DEFAULT;
   if (!Number.isInteger(value) || value < 1 || value > WAIT_DAYS_MAX) {
@@ -125,37 +150,100 @@ function stampReady(plan, withdrawnIds, at) {
   return stamped;
 }
 
-// A bracket match's result on a tournament: the bracket moved on, as a
-// tournament's changes, and what moved. Throws a refusal, in words, when the
-// node can't take it.
-function applyResult(tournament, nodeId, winnerId, at) {
-  const before = tournament.bracket;
-  const withdrawn = tournament.withdrawnIds || [];
-  let next;
+// Why a tournament not under way refuses play, in words.
+function notLive(t) {
+  if (t.status === 'setup') return `${t.name} hasn’t started yet.`;
+  if (t.status === 'cancelled') return `${t.name} was cancelled.`;
+  return `${t.name} is over.`;
+}
+
+// bracket.js's refusals (RangeErrors) as the callables'.
+function guard(fn) {
   try {
-    next = bracket.advance(before, nodeId, winnerId, withdrawn);
+    return fn();
   } catch (err) {
     if (err instanceof RangeError) throw refused(err.message);
     throw err;
   }
-  const atMillis = millisOf(at);
-  const readied = stampReady(next, withdrawn, atMillis);
+}
+
+// What a change to a tournament's bracket did, as the tournament's changes:
+// the matches newly ready stamped (TO10), the walkovers it set off, and the
+// tournament done by it (D18), or no longer done (a correction, TO8).
+function moveOn(tournament, next, nodeId, at, withdrawnIds) {
+  const before = tournament.bracket;
+  const readied = stampReady(next, withdrawnIds, millisOf(at));
   const was = Object.fromEntries(before.nodes.map((nd) => [nd.id, nd]));
   const walkovers = next.nodes
-    .filter((nd) => nd.id !== nodeId && nd.done && !was[nd.id].done && nd.walkover)
+    .filter(
+      (nd) =>
+        nd.id !== nodeId &&
+        nd.done &&
+        nd.walkover &&
+        !(was[nd.id] && was[nd.id].done && was[nd.id].walkover)
+    )
     .map((nd) => nd.id);
-  const node = next.nodes.find((nd) => nd.id === nodeId);
+  const node = nodeId ? next.nodes.find((nd) => nd.id === nodeId) : null;
   const done = bracket.isDone(next);
   const changes = { bracket: next };
   if (done) {
     Object.assign(changes, {
       status: 'done',
-      doneAt: at,
+      doneAt: tournament.status === 'done' && tournament.doneAt ? tournament.doneAt : at,
       winnerId: bracket.champion(next),
       places: bracket.places(next),
     });
+  } else if (tournament.status === 'done') {
+    Object.assign(changes, { status: 'live', doneAt: null, winnerId: null, places: [] });
   }
-  return { changes, node, walkovers, readied, done, bracket: next };
+  const reopened = !done && tournament.status === 'done';
+  return { changes, node, walkovers, readied, done, reopened, bracket: next };
+}
+
+// A bracket match's result on a tournament: the bracket moved on, as a
+// tournament's changes, and what moved. Throws a refusal, in words, when the
+// node can't take it.
+function applyResult(tournament, nodeId, winnerId, at) {
+  const withdrawn = tournament.withdrawnIds || [];
+  const next = guard(() => bracket.advance(tournament.bracket, nodeId, winnerId, withdrawn));
+  return moveOn(tournament, next, nodeId, at, withdrawn);
+}
+
+// A decided bracket match corrected (TO8): its result taken back, then its
+// new winner sent on, or, for a void (`winnerId` null), the match freed to be
+// played again. `{ blockedBy }`, the node that has started, when a match its
+// players were sent to stops it.
+function correctResult(tournament, nodeId, winnerId, at) {
+  const withdrawn = tournament.withdrawnIds || [];
+  let next;
+  try {
+    next = bracket.retract(tournament.bracket, nodeId);
+  } catch (err) {
+    if (err instanceof RangeError && err.node) {
+      return { blockedBy: tournament.bracket.nodes.find((nd) => nd.id === err.node) };
+    }
+    if (err instanceof RangeError) throw refused(err.message);
+    throw err;
+  }
+  if (winnerId) {
+    const taken = next;
+    next = guard(() => bracket.advance(taken, nodeId, winnerId, withdrawn));
+  } else {
+    const nd = next.nodes.find((x) => x.id === nodeId);
+    nd.matchId = null;
+    delete nd.forfeitRequestId;
+    next = bracket.settle(next, withdrawn);
+  }
+  return moveOn(tournament, next, nodeId, at, withdrawn);
+}
+
+// The refusal for a correction a started match stops, naming it (TO8).
+function blockedMessage(t, node, names) {
+  const who = [node.slotA, node.slotB]
+    .filter(isPlayer)
+    .map((pid) => names[pid] || pid)
+    .join(' v ');
+  return `${node.id} of ${t.name} has started${who ? ` (${who})` : ''}: void it first.`;
 }
 
 // Where a node's winner went, in words for a message: "goes on to W3-1".
@@ -187,26 +275,27 @@ function describe(id, t, names, nowMillis) {
         matchId: nd.matchId || null,
       }))
     : [];
-  const ready = plan
-    ? bracket.ready(plan, withdrawn).map((nd) => {
-        const waited =
-          typeof nd.readyAt === 'number'
-            ? Math.max(0, Math.floor((nowMillis - nd.readyAt) / DAY))
-            : 0;
-        return {
-          id: nd.id,
-          stage: nd.stage,
-          bonus: nd.bonus,
-          playerA: name(nd.slotA),
-          playerB: name(nd.slotB),
-          playerIds: [nd.slotA, nd.slotB],
-          live: Boolean(nd.matchId),
-          matchId: nd.matchId || null,
-          daysWaiting: waited,
-          waitingLong: waited > (t.waitDays || WAIT_DAYS_DEFAULT),
-        };
-      })
-    : [];
+  const ready =
+    plan && t.status === 'live'
+      ? bracket.ready(plan, withdrawn).map((nd) => {
+          const waited =
+            typeof nd.readyAt === 'number'
+              ? Math.max(0, Math.floor((nowMillis - nd.readyAt) / DAY))
+              : 0;
+          return {
+            id: nd.id,
+            stage: nd.stage,
+            bonus: nd.bonus,
+            playerA: name(nd.slotA),
+            playerB: name(nd.slotB),
+            playerIds: [nd.slotA, nd.slotB],
+            live: Boolean(nd.matchId),
+            matchId: nd.matchId || null,
+            daysWaiting: waited,
+            waitingLong: waited > (t.waitDays || WAIT_DAYS_DEFAULT),
+          };
+        })
+      : [];
   return {
     id,
     leagueId: t.leagueId,
@@ -218,6 +307,7 @@ function describe(id, t, names, nowMillis) {
     waitDays: t.waitDays,
     entrants: (t.entrantIds || []).map((pid) => ({ id: pid, name: names[pid] || pid })),
     excluded: (t.excludedIds || []).map((pid) => ({ id: pid, name: names[pid] || pid })),
+    withdrawn: withdrawn.map((pid) => ({ id: pid, name: names[pid] || pid })),
     drawSeed: t.drawSeed === undefined ? null : t.drawSeed,
     size: plan ? plan.size : null,
     byes: plan ? plan.byes : null,
@@ -236,6 +326,7 @@ function createTournamentService({
   const playersRef = db.collection(PLAYERS);
   const leaguesRef = db.collection(LEAGUES);
   const tournamentsRef = db.collection(TOURNAMENTS);
+  const matchesRef = db.collection(MATCHES);
 
   function requireAdmin(caller, league, what) {
     if (!canManage(caller, [league])) {
@@ -369,9 +460,7 @@ function createTournamentService({
       const { ref, t, league } = await readTournament(tx, data.tournamentId);
       requireAdmin(caller, league, 'start a tournament');
       if (t.status !== 'setup') {
-        throw refused(
-          t.status === 'live' ? `${t.name} has started already.` : `${t.name} is over.`
-        );
+        throw refused(t.status === 'live' ? `${t.name} has started already.` : notLive(t));
       }
       if (!league || league.status === 'archived') {
         throw refused('Its league is archived: the tournament can’t start.');
@@ -441,19 +530,287 @@ function createTournamentService({
       message:
         t.status === 'done'
           ? `${t.name} is over: ${view.champion ? view.champion.name : 'nobody'} won it.`
-          : t.status === 'live'
-            ? `${t.name} is under way: ${view.ready.length} ${view.ready.length === 1 ? 'match' : 'matches'} ready.`
-            : `${t.name} is being set up, with ${view.entrants.length} entrants.`,
+          : t.status === 'cancelled'
+            ? `${t.name} was cancelled.`
+            : t.status === 'live'
+              ? `${t.name} is under way: ${view.ready.length} ${view.ready.length === 1 ? 'match' : 'matches'} ready.`
+              : `${t.name} is being set up, with ${view.entrants.length} entrants.`,
       data: { tournament: view },
     };
   }
 
-  return { create, setEntrants, start, get };
+  // ── Forfeit one match, or withdraw (TO7, CY4, CY5, D17) ──
+  async function forfeit(caller, data) {
+    const playerId = cleanId(data.playerId, 'A player ID');
+    if (data.withdraw !== undefined && typeof data.withdraw !== 'boolean') {
+      throw bad('Withdraw is true or false.');
+    }
+    const withdraw = data.withdraw === true;
+    let nodeId = null;
+    if (data.nodeId !== undefined && data.nodeId !== null) {
+      if (typeof data.nodeId !== 'string' || !NODE.test(data.nodeId)) {
+        throw bad('Name the bracket match, such as W2-1, L3-2 or GF.');
+      }
+      if (withdraw) throw bad('A withdrawal is from every match left: name no match.');
+      nodeId = data.nodeId;
+    }
+    const requestId = cleanRequestId(data.requestId);
+    return db.runTransaction(async (tx) => {
+      const { ref, t, league } = await readTournament(tx, data.tournamentId);
+      const playerSnap = await tx.get(playersRef.doc(playerId));
+      const player = playerSnap.exists ? playerSnap.data() : null;
+      if (!canManage(caller, [league]) && !(player && player.uid && player.uid === caller.uid)) {
+        throw denied(
+          'A player may only forfeit for themselves. An admin of the league, or an app admin, records another player’s.'
+        );
+      }
+      if (!player) throw gone(`No such player (${playerId}).`);
+      const name = nameOf(player, playerId);
+      if (!(t.entrantIds || []).includes(playerId)) {
+        throw refused(`${name} isn’t playing in ${t.name}.`);
+      }
+      const withdrawn = t.withdrawnIds || [];
+      const plan = t.bracket;
+      // The same request again (a lost answer): it was taken, so done.
+      if (requestId && plan && plan.nodes.some((nd) => nd.forfeitRequestId === requestId)) {
+        return {
+          success: true,
+          message: 'This forfeit is recorded already.',
+          data: { done: true },
+        };
+      }
+      if (withdraw && withdrawn.includes(playerId)) {
+        return {
+          success: true,
+          message: `${name} has withdrawn from ${t.name} already.`,
+          data: { done: true },
+        };
+      }
+      if (t.status !== 'live') throw refused(notLive(t));
+      if (withdrawn.includes(playerId)) {
+        throw refused(`${name} has withdrawn from ${t.name}: every match left is a walkover.`);
+      }
+      const current = bracket.nextFor(plan, playerId);
+      if (!current) throw refused(`${name} is out of ${t.name} already.`);
+      const node = nodeId ? plan.nodes.find((nd) => nd.id === nodeId) : current;
+      if (!node) throw gone(`There is no match ${nodeId} in ${t.name}.`);
+      if (node.id !== current.id) {
+        throw refused(`${name} isn’t in ${node.id} of ${t.name}: their match is ${current.id}.`);
+      }
+      const opponent = node.slotA === playerId ? node.slotB : node.slotA;
+      const facing = isPlayer(opponent) && !withdrawn.includes(opponent);
+      if (!withdraw && !facing) {
+        throw refused(
+          `${node.id} of ${t.name} doesn’t have ${name}’s opponent yet: withdraw to leave the tournament.`
+        );
+      }
+
+      // CY5: a live match on it is the one conceded.
+      let liveRef = null;
+      let live = null;
+      if (node.matchId) {
+        liveRef = matchesRef.doc(node.matchId);
+        const liveSnap = await tx.get(liveRef);
+        if (liveSnap.exists && liveSnap.data().status === 'live') live = liveSnap.data();
+      }
+
+      const at = now();
+      const nowWithdrawn = withdraw ? withdrawn.concat([playerId]) : withdrawn;
+      const after = { ...t, withdrawnIds: nowWithdrawn };
+      // A match forfeited: this one, or the live one a withdrawal concedes.
+      // A withdrawal with nothing live: walkovers, as each comes up.
+      const forfeiting = !withdraw || Boolean(live);
+      const move = forfeiting
+        ? applyResult(after, node.id, opponent, at)
+        : moveOn(t, bracket.settle(plan, nowWithdrawn), null, at, nowWithdrawn);
+      const champion = move.done ? move.changes.winnerId : null;
+      const names = await namesIn(tx, [playerId, opponent, champion]);
+
+      let matchRef = null;
+      let match = null;
+      if (forfeiting) {
+        const mark = { byIds: [playerId], kind: 'explicit', cycle: null };
+        if (live) {
+          matchRef = liveRef;
+          const changes = {
+            status: 'forfeit',
+            score: null,
+            winnerId: opponent,
+            forfeit: mark,
+            recordedBy: caller.uid,
+            finalAt: at,
+          };
+          tx.update(matchRef, changes);
+          match = { ...live, ...changes };
+        } else {
+          matchRef = matchesRef.doc();
+          match = {
+            leagueId: t.leagueId,
+            tournamentId: ref.id,
+            round: node.id,
+            playerIds: [node.slotA, node.slotB],
+            status: 'forfeit',
+            gameType: null,
+            race: null,
+            score: null,
+            winnerId: opponent,
+            forfeit: mark,
+            startedBy: caller.uid,
+            startedAt: at,
+            recordedBy: caller.uid,
+            finalAt: at,
+          };
+          tx.set(matchRef, match);
+        }
+        const decided = move.bracket.nodes.find((nd) => nd.id === node.id);
+        decided.matchId = matchRef.id;
+        if (requestId) decided.forfeitRequestId = requestId;
+      }
+      const changes = { ...move.changes, ...(withdraw ? { withdrawnIds: nowWithdrawn } : {}) };
+      tx.update(ref, changes);
+      addAudit(tx, db, {
+        actor: actorOf(caller),
+        action: withdraw ? 'tournament.withdraw' : 'tournament.forfeit',
+        leagueId: t.leagueId,
+        target: { type: 'tournament', id: ref.id },
+        before: live ? { matchId: matchRef.id, status: 'live' } : null,
+        after: {
+          playerId,
+          node: forfeiting ? node.id : null,
+          matchId: matchRef ? matchRef.id : null,
+          winnerId: forfeiting ? opponent : null,
+          conceded: Boolean(live),
+          ...(withdraw ? { withdrawnIds: nowWithdrawn } : {}),
+          walkovers: move.walkovers,
+          ready: move.readied,
+          done: move.done,
+          ...(move.done ? { champion } : {}),
+        },
+      });
+
+      const decided = forfeiting ? move.node : null;
+      let text;
+      if (withdraw) {
+        text =
+          `${name} withdrew from ${t.name}` +
+          (live ? `, conceding ${node.id} to ${names[opponent]}` : '') +
+          ': every match left is a walkover.';
+      } else {
+        text = `${name} forfeited ${node.id} of ${t.name}${live ? ', the live match' : ''}: ${names[opponent]} goes on${decided.nextWin && !move.done ? ` to ${decided.nextWin.node}` : ''}.`;
+        if (decided.nextLose) text += ` ${name} drops to ${decided.nextLose.node}.`;
+      }
+      if (move.done) {
+        text += champion ? ` ${names[champion]} wins ${t.name}.` : ` ${t.name} is over.`;
+      }
+      return {
+        success: true,
+        message: text,
+        data: {
+          tournament: {
+            id: ref.id,
+            status: changes.status || t.status,
+            winnerId: changes.winnerId || null,
+            withdrawnIds: nowWithdrawn,
+          },
+          ...(match ? { match: { id: matchRef.id, ...plain(match) } } : {}),
+        },
+      };
+    });
+  }
+
+  // ── Delete in setup; cancel while live (D19) ──────────
+  async function cancel(caller, data) {
+    return db.runTransaction(async (tx) => {
+      const { ref, t, league } = await readTournament(tx, data.tournamentId);
+      requireAdmin(caller, league, 'cancel a tournament');
+      if (t.status === 'setup') {
+        tx.delete(ref);
+        addAudit(tx, db, {
+          actor: actorOf(caller),
+          action: 'tournament.cancel',
+          leagueId: t.leagueId,
+          target: { type: 'tournament', id: ref.id },
+          before: { name: t.name, status: 'setup' },
+          after: { deleted: true },
+        });
+        return {
+          success: true,
+          message: `Deleted ${t.name}: it hadn’t started.`,
+          data: { deleted: true },
+        };
+      }
+      if (t.status !== 'live') {
+        throw refused(
+          t.status === 'done'
+            ? `${t.name} is over: it can’t be cancelled.`
+            : `${t.name} is cancelled already.`
+        );
+      }
+      const nodes = t.bracket.nodes;
+      const open = nodes.filter((nd) => nd.matchId && !nd.done);
+      const snaps = await Promise.all(open.map((nd) => tx.get(matchesRef.doc(nd.matchId))));
+      const at = now();
+      const reason = `${t.name} was cancelled.`;
+      const voided = [];
+      snaps.forEach((snap) => {
+        if (!snap.exists || snap.get('status') !== 'live') return;
+        tx.update(snap.ref, {
+          status: 'void',
+          voidedBy: caller.uid,
+          voidedAt: at,
+          voidReason: reason,
+        });
+        voided.push(snap.id);
+        addAudit(tx, db, {
+          actor: actorOf(caller),
+          action: 'match.void',
+          leagueId: t.leagueId,
+          target: { type: 'match', id: snap.id },
+          before: { status: 'live' },
+          after: { status: 'void', reason },
+        });
+      });
+      const plan = {
+        ...t.bracket,
+        nodes: nodes.map((nd) => (voided.includes(nd.matchId) ? { ...nd, matchId: null } : nd)),
+      };
+      const decided = nodes.filter((nd) => nd.done && nd.matchId).length;
+      const changes = {
+        status: 'cancelled',
+        cancelledAt: at,
+        cancelledBy: caller.uid,
+        bracket: plan,
+      };
+      tx.update(ref, changes);
+      addAudit(tx, db, {
+        actor: actorOf(caller),
+        action: 'tournament.cancel',
+        leagueId: t.leagueId,
+        target: { type: 'tournament', id: ref.id },
+        before: { status: 'live' },
+        after: { status: 'cancelled', voided, decided },
+      });
+      return {
+        success: true,
+        message:
+          `Cancelled ${t.name}: its ${decided} decided ${decided === 1 ? 'match is' : 'matches are'} kept` +
+          (voided.length
+            ? `, and ${voided.length} live ${voided.length === 1 ? 'match is' : 'matches are'} voided.`
+            : '.'),
+        data: { tournament: { id: ref.id, status: 'cancelled' }, voided },
+      };
+    });
+  }
+
+  return { create, setEntrants, start, get, forfeit, cancel };
 }
 
 module.exports = {
   createTournamentService,
   applyResult,
+  correctResult,
+  blockedMessage,
+  notLive,
   stampReady,
   onward,
   describe,

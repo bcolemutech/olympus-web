@@ -35,6 +35,9 @@
   // the losers'-side player wins it, the reset (GF2) is played, since the
   // other has lost only once (§8.2); otherwise the reset is `dropped`.
   //
+  // A result taken back (`retract`, TO8) undoes what it did, walkovers that
+  // followed included, unless a match it sent a player to has started.
+  //
   // A walkover: a match with a bye or a withdrawn player in it is settled as
   // soon as both its places are known, without a match (D16, TO7). The
   // player there goes on, and nobody drops to the losers' side (a bye goes
@@ -421,6 +424,67 @@
     return out;
   }
 
+  // Taking a result back (TO8; P-503): what a decided match did is undone,
+  // with every walkover that followed from it, so the match can be decided
+  // again (`advance`) or played again. A match its players were sent to that
+  // has started (a match on it, live or decided) stops it: a RangeError,
+  // naming that match in `node`, the one to void first.
+  function blocked(nd) {
+    var err = new RangeError('Match ' + nd.id + ' has started: void it first.');
+    err.node = nd.id;
+    throw err;
+  }
+
+  function started(nd) {
+    return Boolean(nd.matchId) || (nd.done && !nd.walkover && !nd.dropped);
+  }
+
+  // Empties the place a decided match sent someone to, first undoing what
+  // that place's match did if it was a walkover.
+  function unplace(byId, next) {
+    if (!next) return;
+    var target = byId[next.node];
+    if (started(target)) blocked(target);
+    if (target.done) undo(byId, target);
+    target[next.slot === 'A' ? 'slotA' : 'slotB'] = null;
+    delete target.readyAt;
+  }
+
+  function undo(byId, nd) {
+    if (nd.id === 'GF') {
+      var reset = byId.GF2;
+      if (reset.dropped) {
+        reset.done = false;
+        delete reset.dropped;
+      } else {
+        if (started(reset)) blocked(reset);
+        if (reset.done) undo(byId, reset);
+        reset.slotA = null;
+        reset.slotB = null;
+        delete reset.readyAt;
+      }
+    } else {
+      unplace(byId, nd.nextWin);
+      unplace(byId, nd.nextLose);
+    }
+    nd.done = false;
+    nd.walkover = false;
+    nd.winnerId = null;
+    nd.loserId = null;
+  }
+
+  function retract(bracket, nodeId) {
+    var out = copy(bracket);
+    var byId = index(out);
+    var nd = byId[nodeId];
+    if (!nd) throw new RangeError('There is no match ' + nodeId + ' in this bracket.');
+    if (!nd.done || nd.walkover || nd.dropped) {
+      throw new RangeError('Match ' + nodeId + ' has no result to take back.');
+    }
+    undo(byId, nd);
+    return out;
+  }
+
   // A match's result: its winner, one of its two players. Throws, in words,
   // for a match that isn't there, is decided, or hasn't both players.
   function advance(bracket, nodeId, winnerId, withdrawnIds) {
@@ -542,6 +606,7 @@
     plan: plan,
     settle: settle,
     advance: advance,
+    retract: retract,
     ready: ready,
     nextFor: nextFor,
     isDone: isDone,

@@ -522,25 +522,14 @@ describe('results move the bracket on (D16, D18)', () => {
     expect(done.after).toMatchObject({ node: 'W2-1', champion: winner });
   });
 
-  test('a live bracket match voided frees its match; a decided one can’t be voided or change winner yet', async () => {
+  test('a live bracket match voided frees its match (decided ones: P-503’s suite)', async () => {
     const { id } = await started(4, 'single');
     const live = await matches.start(BOSS, { tournamentId: id, nodeId: 'W1-1' });
     await matches.void(BOSS, { matchId: live.data.match.id, reason: 'wrong table' });
-    let t = await get('palaestra_tournaments', id);
+    const t = await get('palaestra_tournaments', id);
     expect(nodeOf(t, 'W1-1')).toMatchObject({ matchId: null, done: false });
-    const { match, winner, loser } = await play(id, 'W1-1');
-    await refused(
-      matches.void(BOSS, { matchId: match.id }),
-      'failed-precondition',
-      'This bracket match is decided: it can’t be voided yet.'
-    );
-    await refused(
-      matches.edit(BOSS, { matchId: match.id, score: { [winner]: 0, [loser]: match.race[loser] } }),
-      'failed-precondition',
-      'The winner of a decided bracket match can’t be changed yet.'
-    );
-    t = await get('palaestra_tournaments', id);
-    expect(nodeOf(t, 'W2-1').slotA).toBe(winner);
+    const { winner } = await play(id, 'W1-1');
+    expect(nodeOf(await get('palaestra_tournaments', id), 'W2-1').slotA).toBe(winner);
   });
 });
 

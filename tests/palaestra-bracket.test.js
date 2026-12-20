@@ -486,3 +486,88 @@ describe('refusals, in words', () => {
     );
   });
 });
+
+describe('taking a result back (TO8; P-503)', () => {
+  const json = (b) => JSON.stringify(b);
+
+  test('undone and decided the other way, as if it had gone that way at first', () => {
+    const b = bracket.plan({ format: 'single', entrantIds: ids(4), seed: 3 });
+    const w11 = byId(b)['W1-1'];
+    const first = bracket.advance(b, 'W1-1', w11.slotA);
+    const back = bracket.retract(first, 'W1-1');
+    expect(byId(back)['W1-1']).toMatchObject({ done: false, winnerId: null, loserId: null });
+    expect(byId(back)['W2-1'].slotA).toBeNull();
+    expect(json(back)).toBe(json(b));
+    expect(json(bracket.advance(back, 'W1-1', w11.slotB))).toBe(
+      json(bracket.advance(b, 'W1-1', w11.slotB))
+    );
+    expect(json(first)).toBe(json(bracket.advance(b, 'W1-1', w11.slotA))); // left alone
+  });
+
+  test('the walkovers that followed are undone too, through the losers’ side', () => {
+    // Three in double elimination: the real match's loser drops against a bye,
+    // walked over at once into losers' round 2.
+    const b = bracket.plan({ format: 'double', entrantIds: ids(3), seed: 5 });
+    const real = bracket.ready(b)[0];
+    const decided = bracket.advance(b, real.id, real.slotA);
+    const l1 = byId(decided)[byId(decided)[real.id].nextLose.node];
+    expect(l1).toMatchObject({ done: true, walkover: true, winnerId: real.slotB });
+    const back = bracket.retract(decided, real.id);
+    expect(json(back)).toBe(json(b));
+    expect(json(bracket.advance(back, real.id, real.slotB))).toBe(
+      json(bracket.advance(b, real.id, real.slotB))
+    );
+  });
+
+  test('the grand final, with and without its reset', () => {
+    const b = bracket.plan({ format: 'double', entrantIds: ids(2), seed: 1 });
+    const w = byId(b)['W1-1'];
+    const atGF = bracket.advance(b, 'W1-1', w.slotA);
+    const gf = byId(atGF).GF;
+    const reset = bracket.advance(atGF, 'GF', gf.slotB);
+    expect(byId(reset).GF2).toMatchObject({ slotA: gf.slotA, slotB: gf.slotB, done: false });
+    expect(json(bracket.retract(reset, 'GF'))).toBe(json(atGF));
+    const over = bracket.advance(atGF, 'GF', gf.slotA);
+    expect(bracket.isDone(over)).toBe(true);
+    const back = bracket.retract(over, 'GF');
+    expect(bracket.isDone(back)).toBe(false);
+    expect(json(back)).toBe(json(atGF));
+  });
+
+  test('a match its players were sent to that has started stops it, named', () => {
+    const b = bracket.plan({ format: 'single', entrantIds: ids(4), seed: 3 });
+    let next = bracket.advance(b, 'W1-1', byId(b)['W1-1'].slotA);
+    next = bracket.advance(next, 'W1-2', byId(next)['W1-2'].slotA);
+    const live = JSON.parse(json(next));
+    byId(live)['W2-1'].matchId = 'm1';
+    let caught;
+    try {
+      bracket.retract(live, 'W1-1');
+    } catch (err) {
+      caught = err;
+    }
+    expect(caught).toBeInstanceOf(RangeError);
+    expect(caught.message).toBe('Match W2-1 has started: void it first.');
+    expect(caught.node).toBe('W2-1');
+    const final = bracket.advance(next, 'W2-1', byId(next)['W2-1'].slotA);
+    expect(() => bracket.retract(final, 'W1-2')).toThrow('Match W2-1 has started');
+    // The final itself, with nothing after it, can be taken back.
+    expect(json(bracket.retract(final, 'W2-1'))).toBe(json(next));
+  });
+
+  test('refusals: no match, or no result to take back', () => {
+    const b = bracket.plan({ format: 'double', entrantIds: ids(3), seed: 5 });
+    expect(() => bracket.retract(b, 'W9-1')).toThrow('There is no match W9-1 in this bracket.');
+    expect(() => bracket.retract(b, 'W2-1')).toThrow('Match W2-1 has no result to take back.');
+    const bye = b.nodes.find((nd) => nd.walkover);
+    expect(() => bracket.retract(b, bye.id)).toThrow(`Match ${bye.id} has no result to take back.`);
+  });
+
+  test('the page’s copy takes back the same', () => {
+    const page = pageCopy();
+    const b = bracket.plan({ format: 'double', entrantIds: ids(6), seed: 9 });
+    const nd = bracket.ready(b)[0];
+    const decided = bracket.advance(b, nd.id, nd.slotA);
+    expect(json(page.retract(decided, nd.id))).toBe(json(bracket.retract(decided, nd.id)));
+  });
+});
