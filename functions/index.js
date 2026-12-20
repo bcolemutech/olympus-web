@@ -830,6 +830,17 @@ exports.palaestraStartTournament = onCall(async (request) =>
   palaestraTournaments().start(palaestraAccess.callerOf(request), request.data || {})
 );
 
+// Forfeit one tournament match, or withdraw: players for themselves, admins
+// for anyone (TO7; P-503).
+exports.palaestraTournamentForfeit = onCall(async (request) =>
+  palaestraTournaments().forfeit(palaestraAccess.callerOf(request), request.data || {})
+);
+
+// Delete a tournament in setup, or cancel a live one (D19; P-503).
+exports.palaestraCancelTournament = onCall(async (request) =>
+  palaestraTournaments().cancel(palaestraAccess.callerOf(request), request.data || {})
+);
+
 // Void a live or final match (admins); its pairing gives the count back.
 exports.palaestraVoidMatch = onCall(async (request) =>
   palaestraMatches().void(palaestraAccess.callerOf(request), request.data || {})

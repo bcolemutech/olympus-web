@@ -105,8 +105,13 @@ const tournaments = require('./tournaments');
  * cycle or the standings; the ratings count it. A player has one live match
  * at a time across a league and its tournaments (TO11): a bracket match
  * waits for any other live match of either player, and a league match for a
- * live tournament match. Voiding a live bracket match frees its node; a
- * decided one can't be voided, nor its winner changed, yet (TO8, P-503).
+ * live tournament match. Voiding a live bracket match frees its node. A
+ * decided one's score can always be edited keeping its winner; a new winner,
+ * or a void, takes its result back out of the bracket while the matches its
+ * players were sent to haven't started, then puts the right players there
+ * (or frees the match to be played again), and takes back a `done`; otherwise
+ * it is refused, naming the match to void first (TO8; P-503). A cancelled
+ * tournament's bracket is kept as it stood.
  */
 
 const PLAYERS = 'palaestra_players';
@@ -294,6 +299,61 @@ function createMatchService({ db, now = () => Timestamp.now() }) {
     winnerId: match.winnerId || null,
   });
 
+  // A decided bracket match given a new winner, or voided (`winnerId` null):
+  // the bracket's correction, worked out before anything is written, or the
+  // refusal naming the match that has started (TO8). Null when its bracket
+  // doesn't move (a cancelled tournament's, kept as it stood).
+  async function correction(tx, match, winnerId, names) {
+    const tRef = tournamentsRef.doc(match.tournamentId);
+    const tSnap = await tx.get(tRef);
+    if (!tSnap.exists) return null;
+    const t = tSnap.data();
+    if (t.status !== 'live' && t.status !== 'done') return null;
+    if (!winnerId && match.status === 'forfeit') {
+      const out = ((match.forfeit && match.forfeit.byIds) || []).find((id) =>
+        (t.withdrawnIds || []).includes(id)
+      );
+      if (out) throw refused(`${names[out] || out} withdrew from ${t.name}: the forfeit stands.`);
+    }
+    const move = tournaments.correctResult(t, match.round, winnerId, now());
+    if (move.blockedBy) {
+      const ids = [move.blockedBy.slotA, move.blockedBy.slotB].filter(
+        (id) => typeof id === 'string' && id !== bracket.BYE && !names[id]
+      );
+      const snaps = await Promise.all(ids.map((id) => tx.get(playersRef.doc(id))));
+      const all = { ...names };
+      snaps.forEach((snap, i) => (all[ids[i]] = nameOf(snap.exists ? snap.data() : null, ids[i])));
+      throw refused(tournaments.blockedMessage(t, move.blockedBy, all));
+    }
+    return { tRef, t, move };
+  }
+
+  // A correction written, with what it did for the audit entry and the message.
+  function writeCorrection(tx, fix, winnerId, names) {
+    if (!fix) return { audit: {}, text: '' };
+    const { tRef, t, move } = fix;
+    tx.update(tRef, move.changes);
+    const champion = move.done ? move.changes.winnerId : null;
+    const audit = {
+      bracket: {
+        tournamentId: tRef.id,
+        node: move.node.id,
+        walkovers: move.walkovers,
+        ready: move.readied,
+        done: move.done,
+        reopened: move.reopened,
+        ...(move.done ? { champion } : {}),
+      },
+    };
+    let text;
+    if (!winnerId) text = ` ${move.node.id} of ${t.name} can be played again.`;
+    else if (move.done) text = ` ${names[champion] || champion} wins ${t.name}.`;
+    else if (move.node.nextWin) text = ` ${names[winnerId]} goes on to ${move.node.nextWin.node}.`;
+    else text = '';
+    if (move.reopened) text += ` ${t.name} is under way again.`;
+    return { audit, text };
+  }
+
   // ── Start ─────────────────────────────────────────────
   async function start(caller, data) {
     if (data.tournamentId !== undefined && data.tournamentId !== null) {
@@ -442,11 +502,7 @@ function createMatchService({ db, now = () => Timestamp.now() }) {
           'Only one of the two players, an admin of the league, or an app admin may start this match.'
         );
       }
-      if (t.status !== 'live') {
-        throw refused(
-          t.status === 'setup' ? `${t.name} hasn’t started yet.` : `${t.name} is over.`
-        );
-      }
+      if (t.status !== 'live') throw refused(tournaments.notLive(t));
       if (league.status === 'archived') {
         throw refused(`${league.name} is archived: its matches can’t be started.`);
       }
@@ -968,26 +1024,29 @@ function createMatchService({ db, now = () => Timestamp.now() }) {
       if (match.status === 'final') {
         // Still a finished match: exactly one at their target.
         winnerId = checkScore(match, score, names).winnerId;
-        if (match.tournamentId && winnerId !== match.winnerId) {
-          throw refused('The winner of a decided bracket match can’t be changed yet.');
-        }
         Object.assign(changes, { winnerId, editedBy: caller.uid, editedAt: now() });
       }
+      // A new winner of a bracket match puts the bracket right (TO8).
+      const fix =
+        match.tournamentId && match.status === 'final' && winnerId !== match.winnerId
+          ? await correction(tx, match, winnerId, names)
+          : null;
       tx.update(ref, changes);
+      const fixed = writeCorrection(tx, fix, winnerId, names);
       addAudit(tx, db, {
         actor: actorOf(caller),
         action: 'match.games',
         leagueId: match.leagueId,
         target: { type: 'match', id: ref.id },
         before: { games: gist(held), score: match.score || null, winnerId: match.winnerId || null },
-        after: { games: gist(next), score, winnerId },
+        after: { games: gist(next), score, winnerId, ...fixed.audit },
       });
       const result = `${names[a]} ${score[a]}–${score[b]} ${names[b]}`;
       return {
         success: true,
         message:
           match.status === 'final'
-            ? `Saved ${next.length} racks: ${result}. ${names[winnerId]} won.`
+            ? `Saved ${next.length} racks: ${result}. ${names[winnerId]} won.${fixed.text}`
             : `Saved ${next.length} ${next.length === 1 ? 'rack' : 'racks'}: ${result}.`,
         data: { match: { id: ref.id, ...plain({ ...match, ...changes }) } },
       };
@@ -1024,26 +1083,29 @@ function createMatchService({ db, now = () => Timestamp.now() }) {
         );
       }
       const { score, winnerId } = checkScore(match, data.score, names);
-      if (match.tournamentId && winnerId !== match.winnerId) {
-        throw refused('The winner of a decided bracket match can’t be changed yet.');
-      }
       const [a, b] = match.playerIds;
       if (score[a] === match.score[a] && score[b] === match.score[b]) {
         return { success: true, message: 'Nothing changed.', data: { match: { id: ref.id } } };
       }
+      // A new winner of a bracket match puts the bracket right (TO8).
+      const fix =
+        match.tournamentId && winnerId !== match.winnerId
+          ? await correction(tx, match, winnerId, names)
+          : null;
       const changes = { score, winnerId, editedBy: caller.uid, editedAt: now() };
       tx.update(ref, changes);
+      const fixed = writeCorrection(tx, fix, winnerId, names);
       addAudit(tx, db, {
         actor: actorOf(caller),
         action: 'match.edit',
         leagueId: match.leagueId,
         target: { type: 'match', id: ref.id },
         before: summary(match),
-        after: summary({ ...match, ...changes }),
+        after: { ...summary({ ...match, ...changes }), ...fixed.audit },
       });
       return {
         success: true,
-        message: `The score is now ${names[a]} ${score[a]}–${score[b]} ${names[b]}.`,
+        message: `The score is now ${names[a]} ${score[a]}–${score[b]} ${names[b]}.${fixed.text}`,
         data: { match: { id: ref.id, ...plain({ ...match, ...changes }) } },
       };
     });
@@ -1069,21 +1131,21 @@ function createMatchService({ db, now = () => Timestamp.now() }) {
           throw refused('This match is voided already.');
         }
       }
-      // A bracket match: a live one frees its node; a decided one waits (TO8).
+      // A bracket match: a live one frees its node; a decided one is taken
+      // back out of the bracket, while what it fed hasn't started (TO8).
       const inBracket = Boolean(match.tournamentId);
-      if (inBracket && match.status !== 'live') {
-        throw refused('This bracket match is decided: it can’t be voided yet.');
-      }
-      const tRef = inBracket ? tournamentsRef.doc(match.tournamentId) : null;
-      const tSnap = inBracket ? await tx.get(tRef) : null;
+      const decided = inBracket && match.status !== 'live';
+      const fix = decided ? await correction(tx, match, null, names) : null;
+      const tRef = inBracket && !decided ? tournamentsRef.doc(match.tournamentId) : null;
+      const tSnap = tRef ? await tx.get(tRef) : null;
       // A forfeit counts its pairing like a result, but isn't one its last (P-402).
-      forfeited = match.status === 'forfeit' ? match.leagueId : null;
+      forfeited = match.status === 'forfeit' && !inBracket ? match.leagueId : null;
       const [a, b] = match.playerIds;
       const pairingRef = leaguesRef.doc(match.leagueId).collection('pairings').doc(pairingId(a, b));
       const pairingSnap = inBracket ? null : await tx.get(pairingRef);
       // The pair's other final matches in this league, for the pairing's last.
       const others =
-        match.status === 'final'
+        match.status === 'final' && !inBracket
           ? (await tx.get(matchesRef.where('playerIds', 'array-contains', a))).docs.filter((d) => {
               const m = d.data();
               return (
@@ -1105,6 +1167,7 @@ function createMatchService({ db, now = () => Timestamp.now() }) {
           ),
         });
       }
+      const fixed = writeCorrection(tx, fix, null, names);
       if (pairingSnap && pairingSnap.exists) {
         const pairing = pairingSnap.data();
         const update = {};
@@ -1128,14 +1191,14 @@ function createMatchService({ db, now = () => Timestamp.now() }) {
         leagueId: match.leagueId,
         target: { type: 'match', id: ref.id },
         before: summary(match),
-        after: { ...summary({ ...match, ...changes }), reason },
+        after: { ...summary({ ...match, ...changes }), reason, ...fixed.audit },
       });
       return {
         success: true,
         message:
-          match.status === 'forfeit'
+          (match.status === 'forfeit'
             ? `Voided the forfeit between ${names[a]} and ${names[b]}.`
-            : `Voided ${names[a]} v ${names[b]}.`,
+            : `Voided ${names[a]} v ${names[b]}.`) + fixed.text,
         data: { match: { id: ref.id, ...plain({ ...match, ...changes }) } },
       };
     });

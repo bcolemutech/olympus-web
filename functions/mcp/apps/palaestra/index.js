@@ -36,7 +36,9 @@ const { pairingId } = require('../../../palaestra/players');
 // `get_match`, P-402; `list_audit`, the change log, P-403) and tournaments'
 // (P-500: `list_tournaments`, `create_tournament`, `set_tournament_entrants`,
 // `start_tournament`, `get_tournament`, and `record_match` on a bracket match,
-// P-502). Tournaments are named as leagues are.
+// P-502; `tournament_forfeit` and `cancel_tournament`, and `edit_match`,
+// `edit_games` and `void_match` putting a bracket right, P-503). Tournaments
+// are named as leagues are.
 
 const APP_ID = 'palaestra';
 const ID = /^[A-Za-z0-9_-]{1,128}$/;
@@ -1090,7 +1092,7 @@ function palaestraApp({ db, services }) {
     inputSchema: {
       league: LEAGUE.optional().describe('Only this league’s tournaments.'),
       status: z
-        .enum(['setup', 'live', 'done'])
+        .enum(['setup', 'live', 'done', 'cancelled'])
         .optional()
         .describe('Only tournaments in this state.'),
     },
@@ -1209,6 +1211,49 @@ function palaestraApp({ db, services }) {
       const { id } = await tournamentsNamed()(args.tournament);
       return run(async () =>
         answer(await services().tournaments.start(callerOf(ctx), { tournamentId: id }))
+      );
+    },
+  };
+
+  const tournamentForfeit = {
+    name: 'tournament_forfeit',
+    description:
+      'A player forfeits their match in a live tournament (the opponent goes on; in double ' +
+      'elimination a winners’-side forfeiter drops to the losers’ side and plays on), or, ' +
+      'with withdraw, leaves it: every match they have left is a walkover, now and as each ' +
+      'comes up. A live match on it is the one conceded, its racks kept and counting for ' +
+      'nothing. A forfeit is never in the ratings.',
+    inputSchema: {
+      tournament: TOURNAMENT,
+      player: PLAYER,
+      withdraw: z.boolean().optional().describe('Leave the tournament, not just this match.'),
+      bracketMatch: NODE.optional().describe(
+        'The match forfeited, if you want it checked: the player’s match now.'
+      ),
+    },
+    annotations: destructive,
+    handler: async (ctx, args) => {
+      const { id } = await tournamentsNamed()(args.tournament);
+      const { id: playerId } = await players()(args.player);
+      const data = { tournamentId: id, playerId };
+      if (args.withdraw) data.withdraw = true;
+      if (args.bracketMatch) data.nodeId = args.bracketMatch;
+      return run(async () => answer(await services().tournaments.forfeit(callerOf(ctx), data)));
+    },
+  };
+
+  const cancelTournament = {
+    name: 'cancel_tournament',
+    description:
+      'Delete a tournament not yet started, or cancel a live one: its live matches are ' +
+      'voided, the matches played are kept and stay in the ratings, and nothing more is ' +
+      'played in it. A finished tournament can’t be cancelled.',
+    inputSchema: { tournament: TOURNAMENT },
+    annotations: destructive,
+    handler: async (ctx, args) => {
+      const { id } = await tournamentsNamed()(args.tournament);
+      return run(async () =>
+        answer(await services().tournaments.cancel(callerOf(ctx), { tournamentId: id }))
       );
     },
   };
@@ -1379,7 +1424,7 @@ function palaestraApp({ db, services }) {
       'who broke, in order (a rack is its place in the list; add or take out racks by what you ' +
       'send). Held to the race: nobody past their target, no rack after someone reached it, ' +
       'and a final match must still end with one player at theirs. Its score and the ratings ' +
-      'follow. Pass the match’s gamesVersion from get_match, so an edit made from racks that ' +
+      'follow; in a tournament, a new winner puts the bracket right as edit_match does. Pass the match’s gamesVersion from get_match, so an edit made from racks that ' +
       'changed meanwhile is refused; left out, the current version is used.',
     inputSchema: {
       match: MATCH,
@@ -1435,7 +1480,9 @@ function palaestraApp({ db, services }) {
     description:
       'Correct the score of a final match that was entered by its final score, held to its ' +
       'locked race. Ratings and standings follow. A match scored rack by rack has its racks ' +
-      'edited with edit_games instead.',
+      'edited with edit_games instead. In a tournament, a new winner puts the bracket right ' +
+      'while the matches its players were sent to haven’t started; otherwise it is refused, ' +
+      'naming the match to void first.',
     inputSchema: {
       match: MATCH,
       games: z
@@ -1460,7 +1507,9 @@ function palaestraApp({ db, services }) {
     name: 'void_match',
     description:
       'Void a live or final match, with a reason: it no longer counts, and its pairing gets ' +
-      'its count back. Ratings and standings follow.',
+      'its count back. Ratings and standings follow. A decided tournament match is taken back ' +
+      'out of its bracket, to be played again, while the matches its players were sent to ' +
+      'haven’t started; otherwise it is refused, naming the match to void first.',
     inputSchema: { match: MATCH, reason: z.string().max(200).optional() },
     annotations: destructive,
     handler: async (ctx, args) =>
@@ -1518,6 +1567,8 @@ function palaestraApp({ db, services }) {
       createTournament,
       setTournamentEntrants,
       startTournament,
+      tournamentForfeit,
+      cancelTournament,
       recordMatch,
       editMatch,
       editGames,

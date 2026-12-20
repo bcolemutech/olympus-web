@@ -12,7 +12,8 @@
  * race refused in the callable's own words, with nothing written; names that
  * two players share; edits, voids and the match list; every write
  * audited as the connector's; and an 8-player single elimination set up,
- * started and played to its champion (P-502).
+ * started and played to its champion (P-502); and a forfeit, a withdrawal, a
+ * correction that moves the bracket, one it refuses, and a cancel (P-503).
  *
  * Run: firebase emulators:exec --only firestore --project demo-olympus-rules-test \
  *        "cd tests && npx jest palaestra-mcp --verbose"
@@ -349,7 +350,7 @@ describe('app admins only', () => {
     ).rejects.toThrow(/requires getClaims/);
   });
 
-  test('it offers the tools of §12 that P-200, P-401, P-402, P-403 and P-502 ship', async () => {
+  test('it offers the tools of §12 that P-200, P-401, P-402, P-403, P-502 and P-503 ship', async () => {
     const { tools } = await boss.listTools();
     expect(tools.map((t) => t.name).sort()).toEqual(
       [
@@ -380,6 +381,8 @@ describe('app admins only', () => {
         'create_tournament',
         'set_tournament_entrants',
         'start_tournament',
+        'tournament_forfeit',
+        'cancel_tournament',
         'record_match',
         'edit_match',
         'edit_games',
@@ -1175,5 +1178,95 @@ describe('a tournament of eight', () => {
     });
     expect(won.message).toMatch(/Cy Young wins Spring Cup\.$/);
     expect(won.tournament).toMatchObject({ status: 'done', winnerId: cy });
+  });
+
+  test('a forfeit, a withdrawal, a correction and a cancel (P-503)', async () => {
+    await leagueOfEight();
+    await call(boss, 'create_tournament', {
+      league: 'Tuesday 8-ball',
+      name: 'Spring Cup',
+      format: 'double',
+      gameType: 9,
+    });
+    await call(boss, 'set_tournament_entrants', {
+      tournament: 'Spring Cup',
+      players: ['Ann Lee', 'Cy Young', 'Dee Wu', 'Eli Fox'],
+    });
+    await call(boss, 'start_tournament', { tournament: 'Spring Cup' });
+    const ready = async () =>
+      (await call(boss, 'get_tournament', { tournament: 'Spring Cup' })).tournament;
+
+    // W1-1's first player forfeits: the other goes on, the forfeiter drops.
+    let t = await ready();
+    const w11 = t.ready.find((m) => m.id === 'W1-1');
+    const [quit, stay] = w11.playerIds;
+    const forfeited = await call(boss, 'tournament_forfeit', {
+      tournament: 'Spring Cup',
+      player: quit,
+      bracketMatch: 'W1-1',
+    });
+    expect(forfeited.message).toBe(
+      `${w11.playerA} forfeited W1-1 of Spring Cup: ${w11.playerB} goes on to W2-1. ${w11.playerA} drops to L1-1.`
+    );
+    expect(forfeited.match).toMatchObject({ status: 'forfeit', winnerId: stay });
+
+    // W1-2 recorded, then its winner changed before W2-1 starts: the bracket follows.
+    const w12 = (await ready()).ready.find((m) => m.id === 'W1-2');
+    const [a, b] = w12.playerIds;
+    const preview = await call(boss, 'preview_race', {
+      playerA: a,
+      playerB: b,
+      league: 'Tuesday 8-ball',
+    });
+    const recorded = await call(boss, 'record_match', {
+      tournament: 'Spring Cup',
+      playerA: a,
+      playerB: b,
+      gamesA: preview.race[a],
+      gamesB: 0,
+    });
+    const fixed = await call(boss, 'edit_match', {
+      match: recorded.match.id,
+      games: { [a]: 0, [b]: preview.race[b] },
+    });
+    expect(fixed.message).toMatch(new RegExp(`${w12.playerB} goes on to W2-1\\.$`));
+    t = await ready();
+    expect(t.matches.find((m) => m.id === 'W2-1')).toMatchObject({
+      playerA: w11.playerB,
+      playerB: w12.playerB,
+    });
+    expect(t.matches.find((m) => m.id === 'L1-1')).toMatchObject({
+      playerA: w11.playerA,
+      playerB: w12.playerA,
+    });
+
+    // L1-1 under way: W1-2 can't change back, and the refusal names it.
+    await built.matches.start(
+      { uid: 'boss', appAdmin: true },
+      { tournamentId: t.id, nodeId: 'L1-1' }
+    );
+    await expect(call(boss, 'void_match', { match: recorded.match.id })).rejects.toThrow(
+      `L1-1 of Spring Cup has started (${w11.playerA} v ${w12.playerA}): void it first.`
+    );
+
+    // The forfeiter withdraws, conceding L1-1; then the tournament is cancelled.
+    const out = await call(boss, 'tournament_forfeit', {
+      tournament: 'Spring Cup',
+      player: quit,
+      withdraw: true,
+    });
+    expect(out.message).toBe(
+      `${w11.playerA} withdrew from Spring Cup, conceding L1-1 to ${w12.playerA}: every match left is a walkover.`
+    );
+    const cancelled = await call(boss, 'cancel_tournament', { tournament: 'Spring Cup' });
+    expect(cancelled.message).toMatch(/^Cancelled Spring Cup: its 3 decided matches are kept/);
+    expect((await call(boss, 'list_tournaments', { status: 'cancelled' })).tournaments).toEqual([
+      expect.objectContaining({ name: 'Spring Cup', status: 'cancelled' }),
+    ]);
+    expect((await ready()).ready).toEqual([]);
+    const log = (await audits()).map((e) => e.action);
+    expect(log).toEqual(
+      expect.arrayContaining(['tournament.forfeit', 'tournament.withdraw', 'tournament.cancel'])
+    );
   });
 });
