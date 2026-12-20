@@ -12,7 +12,7 @@
  *                 interest (a location)
  *   features      `actions` on a battle map's feature
  *
- * An action is `{ id, label, category?, rule, requires?, ap? }`:
+ * An action is `{ id, label, category?, rule, requires?, ap?, crime? }`:
  *
  *   id          lowercase letters, digits and dashes, unique on its thing
  *   label       what the menu says: "Pull the lever"
@@ -23,6 +23,10 @@
  *               { door: { map, id, state } } a door in a state
  *   ap          its own cost on a battle map, in place of the system's for
  *               using an object
+ *   crime       the law it breaks (L-756; planning/npc-types.md §4.4):
+ *               { law, kind? }, kind violence or other (the default), as
+ *               INTERPRET marks a typed one, so a click can be a theft that
+ *               the guards in sight challenge (../loom-turn/law.js)
  *
  *   TARGETS               the kinds of thing, as the tool names them
  *   normalise(list)       a list as stored, or the problems with it
@@ -45,6 +49,8 @@ const MAX_LABEL = 40;
 const MAX_RULE = 600;
 const MAX_ITEM = 80;
 const MAX_AP = 1000;
+const MAX_CRIME_LAW = 160;
+const CRIME_KINDS = Object.freeze(['violence', 'other']);
 
 const ID = /^[a-z0-9][a-z0-9-]{0,39}$/;
 const isObject = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
@@ -93,6 +99,25 @@ function checkRequires(requires, where) {
   return problems.length ? { problems } : { requires: out };
 }
 
+/** The problems with `crime`, or none; and it as stored: `{ law, kind }`. */
+function checkCrime(crime, where) {
+  if (!isObject(crime)) return { problems: [`${where}crime must be { law, kind? }.`] };
+  const problems = [];
+  for (const key of Object.keys(crime)) {
+    if (key !== 'law' && key !== 'kind') {
+      problems.push(`${where}crime has no "${key}": it is { law, kind? }.`);
+    }
+  }
+  const law = text(crime.law);
+  if (!law || law.length > MAX_CRIME_LAW) {
+    problems.push(`${where}crime.law must be 1 to ${MAX_CRIME_LAW} characters: the law it breaks.`);
+  }
+  if (crime.kind !== undefined && !CRIME_KINDS.includes(crime.kind)) {
+    problems.push(`${where}crime.kind must be ${CRIME_KINDS.join(' or ')}.`);
+  }
+  return problems.length ? { problems } : { crime: { law, kind: crime.kind || 'other' } };
+}
+
 /**
  * One action as stored, from what a tool was given: `{ action }`, or
  * `{ problems }` naming each fault. Only the fields it has are kept.
@@ -101,7 +126,7 @@ function normaliseOne(raw, where = '') {
   const problems = [];
   if (!isObject(raw)) return { problems: [`${where}must be { id, label, rule }.`] };
   const prefix = where ? `${where}: ` : '';
-  const known = ['id', 'label', 'category', 'rule', 'requires', 'ap'];
+  const known = ['id', 'label', 'category', 'rule', 'requires', 'ap', 'crime'];
   for (const key of Object.keys(raw)) {
     if (!known.includes(key)) problems.push(`${prefix}"${key}" is not a field of an action.`);
   }
@@ -135,6 +160,11 @@ function normaliseOne(raw, where = '') {
     const checked = checkRequires(raw.requires, prefix);
     if (checked.problems) problems.push(...checked.problems);
     else out.requires = checked.requires;
+  }
+  if (raw.crime !== undefined) {
+    const checked = checkCrime(raw.crime, prefix);
+    if (checked.problems) problems.push(...checked.problems);
+    else out.crime = checked.crime;
   }
   return problems.length ? { problems } : { action: out };
 }
@@ -202,7 +232,7 @@ function find(thing, id) {
   return actionsOf(thing).find((a) => a.id === id) || null;
 }
 
-/** What the page is sent of an action: never its rule or what it requires. */
+/** What the page is sent of an action: never its rule, what it requires or its crime. */
 function forPlayer(action) {
   return {
     id: action.id,
@@ -231,6 +261,8 @@ module.exports = {
   MAX_LABEL,
   MAX_RULE,
   MAX_AP,
+  MAX_CRIME_LAW,
+  CRIME_KINDS,
   normalise,
   normaliseOne,
   merge,

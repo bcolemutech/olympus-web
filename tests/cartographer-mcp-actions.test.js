@@ -8,6 +8,8 @@
  *     place in town, a location and a battle map's feature, and the reads
  *     (get_character, get_town, get_location, get_battle_map) show them;
  *   - a bad action is refused with its reason, and nothing is written;
+ *   - an action may carry the crime doing it is (L-756), read back with it,
+ *     and a crime of another kind is refused;
  *   - a feature keeps its actions when it is moved, and the new criteria
  *     (battleMap.actions, place.actions) are met by them.
  *
@@ -333,6 +335,36 @@ describe('set_actions', () => {
     expect(await doc('characters', 'chr_hale')).not.toHaveProperty('actions');
     const read = await ok('get_character', { worldId: W, characterId: 'chr_hale' });
     expect(read.actions).toBeUndefined();
+  });
+
+  test('an action may carry its crime (L-756), stored and read back; another kind is refused', async () => {
+    const steal = {
+      id: 'take-offering',
+      label: 'Take the offering',
+      rule: 'The player pockets the coins on the altar.',
+      crime: { law: 'theft from the shrine' },
+    };
+    await ok('set_actions', { worldId: W, target: 'feature', mapId: M, id: 'altar', set: [steal] });
+    const stored = (await ok('get_battle_map', { worldId: W, mapId: M })).features.find(
+      (f) => f.id === 'altar'
+    ).actions;
+    expect(stored).toEqual([{ ...steal, crime: { law: 'theft from the shrine', kind: 'other' } }]);
+    expect(
+      await refused('set_actions', {
+        worldId: W,
+        target: 'feature',
+        mapId: M,
+        id: 'altar',
+        set: [{ ...steal, crime: { law: 'arson', kind: 'fire' } }],
+      })
+    ).toMatch(/kind/);
+    await ok('set_actions', {
+      worldId: W,
+      target: 'feature',
+      mapId: M,
+      id: 'altar',
+      remove: ['take-offering'],
+    });
   });
 });
 
