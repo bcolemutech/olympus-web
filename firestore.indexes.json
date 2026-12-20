@@ -201,6 +201,20 @@
       ]
     },
     {
+      "collectionGroup": "palaestra_matches",
+      "queryScope": "COLLECTION",
+      "fields": [
+        {
+          "fieldPath": "playerIds",
+          "arrayConfig": "CONTAINS"
+        },
+        {
+          "fieldPath": "status",
+          "order": "ASCENDING"
+        }
+      ]
+    },
+    {
       "collectionGroup": "palaestra_audit",
       "queryScope": "COLLECTION",
       "fields": [

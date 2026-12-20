@@ -804,6 +804,32 @@ exports.palaestraApplySweep = onCall({ timeoutSeconds: 240 }, async (request) =>
   palaestraForfeits().sweep(palaestraAccess.callerOf(request), request.data || {})
 );
 
+// Tournaments (P-502, §8): set up by a league's admins or app admins, every
+// league player entered; Start draws the bracket from a kept seed and locks the
+// field. A bracket match is started with palaestraStartMatch ({ tournamentId,
+// nodeId }), and its result moves the bracket on.
+let _palaestraTournaments;
+function palaestraTournaments() {
+  if (!_palaestraTournaments) {
+    _palaestraTournaments = require('./palaestra/tournaments').createTournamentService({
+      db: getFirestore(),
+    });
+  }
+  return _palaestraTournaments;
+}
+
+exports.palaestraCreateTournament = onCall(async (request) =>
+  palaestraTournaments().create(palaestraAccess.callerOf(request), request.data || {})
+);
+
+exports.palaestraSetEntrants = onCall(async (request) =>
+  palaestraTournaments().setEntrants(palaestraAccess.callerOf(request), request.data || {})
+);
+
+exports.palaestraStartTournament = onCall(async (request) =>
+  palaestraTournaments().start(palaestraAccess.callerOf(request), request.data || {})
+);
+
 // Void a live or final match (admins); its pairing gives the count back.
 exports.palaestraVoidMatch = onCall(async (request) =>
   palaestraMatches().void(palaestraAccess.callerOf(request), request.data || {})

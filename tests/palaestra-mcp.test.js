@@ -10,8 +10,9 @@
  * recorded and its standings read back once the ratings are refitted (the
  * trigger, run here as Firestore would run it); a score that doesn't fit the
  * race refused in the callable's own words, with nothing written; names that
- * two players share; edits, voids and the match list; and every write
- * audited as the connector's.
+ * two players share; edits, voids and the match list; every write
+ * audited as the connector's; and an 8-player single elimination set up,
+ * started and played to its champion (P-502).
  *
  * Run: firebase emulators:exec --only firestore --project demo-olympus-rules-test \
  *        "cd tests && npx jest palaestra-mcp --verbose"
@@ -49,6 +50,7 @@ const { createPlayerService } = require('../functions/palaestra/players');
 const { createLeagueService } = require('../functions/palaestra/leagues');
 const { createMatchService } = require('../functions/palaestra/matches');
 const { createForfeitService } = require('../functions/palaestra/forfeits');
+const { createTournamentService } = require('../functions/palaestra/tournaments');
 const { createRacePreviewService } = require('../functions/palaestra/preview');
 const { createRecomputeService } = require('../functions/palaestra/recompute');
 
@@ -61,6 +63,7 @@ const COLLECTIONS = [
   'palaestra_players',
   'palaestra_leagues',
   'palaestra_matches',
+  'palaestra_tournaments',
   'palaestra_audit',
   'palaestra_meta',
 ];
@@ -92,6 +95,7 @@ const built = {
   leagues: createLeagueService({ db, auth }),
   matches: createMatchService({ db }),
   forfeits: createForfeitService({ db }),
+  tournaments: createTournamentService({ db }),
   preview: createRacePreviewService({ db }),
   ratings: createRecomputeService({ db }),
 };
@@ -345,7 +349,7 @@ describe('app admins only', () => {
     ).rejects.toThrow(/requires getClaims/);
   });
 
-  test('it offers the tools of §12 that P-200, P-401, P-402 and P-403 ship', async () => {
+  test('it offers the tools of §12 that P-200, P-401, P-402, P-403 and P-502 ship', async () => {
     const { tools } = await boss.listTools();
     expect(tools.map((t) => t.name).sort()).toEqual(
       [
@@ -371,6 +375,11 @@ describe('app admins only', () => {
         'record_forfeit',
         'overdue_report',
         'apply_sweep',
+        'list_tournaments',
+        'get_tournament',
+        'create_tournament',
+        'set_tournament_entrants',
+        'start_tournament',
         'record_match',
         'edit_match',
         'edit_games',
@@ -1025,5 +1034,146 @@ describe('naming, matches and players', () => {
       expect.arrayContaining(['player.update', 'ratings.recompute'])
     );
     expect(log.every((e) => e.actor === 'mcp:boss')).toBe(true);
+  });
+});
+
+// ── A tournament from Claude (P-502) ──────────────────────
+describe('a tournament of eight', () => {
+  test('set up, started and played to the end, single elimination', async () => {
+    const { leagueId } = await leagueOfEight();
+    const made = await call(boss, 'create_tournament', {
+      league: 'Tuesday 8-ball',
+      name: 'Spring Cup',
+      format: 'single',
+      gameType: 9,
+    });
+    expect(made.message).toBe(
+      'Set up Spring Cup in Tuesday 8-ball: single elimination, 9-ball, with 8 entrants.'
+    );
+    // The field, set by name and nickname: all eight.
+    const field = await call(boss, 'set_tournament_entrants', {
+      tournament: 'Spring Cup',
+      players: EIGHT.map((p) => (p.nickname ? p.nickname : p.name)),
+    });
+    expect(field.message).toBe('Spring Cup has 8 entrants.');
+    const started = await call(boss, 'start_tournament', { tournament: 'Spring Cup' });
+    expect(started.message).toBe(
+      'Started Spring Cup: 8 players drawn into a bracket of 8. 4 matches are ready to play.'
+    );
+    await expect(
+      call(boss, 'set_tournament_entrants', { tournament: 'Spring Cup', players: ['Ann Lee'] })
+    ).rejects.toThrow('Spring Cup has started: its field is locked.');
+
+    // Each round's ready matches, each won by its first player at their race.
+    const bonuses = [];
+    let played = 0;
+    let last;
+    for (;;) {
+      const t = await call(boss, 'get_tournament', { tournament: 'Spring Cup' });
+      expect(t.tournament.status).toBe('live');
+      expect(t.page).toBe(`https://bcoletech.com/apps/palaestra/#league/${leagueId}/tournaments`);
+      if (!t.tournament.ready.length) break;
+      for (const m of t.tournament.ready) {
+        expect(m).toMatchObject({ daysWaiting: 0, waitingLong: false, live: false });
+        const [a, b] = m.playerIds;
+        const preview = await call(boss, 'preview_race', {
+          playerA: a,
+          playerB: b,
+          league: leagueId,
+          roundBonus: m.bonus,
+        });
+        bonuses.push(m.bonus);
+        last = await call(boss, 'record_match', {
+          tournament: 'Spring Cup',
+          playerA: a,
+          playerB: b,
+          gamesA: preview.race[a],
+          gamesB: 0,
+        });
+        played++;
+        expect(last.match).toMatchObject({ status: 'final', winner: { id: a } });
+        if (last.tournament.status === 'done') break;
+        expect(last.message).toMatch(/goes on to W\d-\d\.$/);
+      }
+      if (last && last.tournament.status === 'done') break;
+    }
+    expect(played).toBe(7);
+    expect(bonuses).toEqual([0, 0, 0, 0, 1, 1, 2]);
+    expect(last.message).toMatch(/ wins Spring Cup\.$/);
+
+    const done = await call(boss, 'get_tournament', { tournament: 'Spring Cup' });
+    expect(done.message).toBe(`Spring Cup is over: ${done.tournament.champion.name} won it.`);
+    expect(done.tournament).toMatchObject({ status: 'done', ready: [] });
+    expect(done.tournament.places.map((p) => p.place)).toEqual([1, 2, 3, 3, 5, 5, 5, 5]);
+    expect(done.tournament.places[0].playerId).toBe(last.tournament.winnerId);
+
+    const listed = await call(boss, 'list_tournaments', { league: 'Tuesday 8-ball' });
+    expect(listed.tournaments).toEqual([
+      expect.objectContaining({
+        name: 'Spring Cup',
+        status: 'done',
+        entrants: 8,
+        champion: { id: done.tournament.champion.id, name: done.tournament.champion.name },
+      }),
+    ]);
+    // A tournament match touches no pairing, and every write is the connector's.
+    const pairings = (await db.collection(`palaestra_leagues/${leagueId}/pairings`).get()).docs;
+    expect(pairings.every((d) => d.get('played') === 0)).toBe(true);
+    const log = await audits();
+    expect(log.filter((e) => e.action === 'tournament.advance')).toHaveLength(7);
+    expect(
+      log.filter((e) => e.action.startsWith('tournament.')).every((e) => e.actor === 'mcp:boss')
+    ).toBe(true);
+  });
+
+  test('record_match on a bracket match is checked before anything is written', async () => {
+    await leagueOfEight();
+    await call(boss, 'create_tournament', {
+      league: 'Tuesday 8-ball',
+      name: 'Spring Cup',
+      format: 'single',
+      gameType: 9,
+    });
+    await call(boss, 'set_tournament_entrants', {
+      tournament: 'Spring Cup',
+      players: ['Ann Lee', 'Cy Young'],
+    });
+    const base = { tournament: 'Spring Cup', playerA: 'Ann Lee', playerB: 'Cy Young' };
+    await expect(call(boss, 'record_match', { ...base, gamesA: 5, gamesB: 0 })).rejects.toThrow(
+      'Spring Cup hasn’t started yet: start_tournament starts it.'
+    );
+    await call(boss, 'start_tournament', { tournament: 'Spring Cup' });
+    await expect(
+      call(boss, 'record_match', { ...base, league: 'Tuesday 8-ball', gamesA: 5, gamesB: 0 })
+    ).rejects.toThrow('Name the league or the tournament, not both.');
+    await expect(
+      call(boss, 'record_match', { ...base, gamesA: 5, gamesB: 0, gameType: 8 })
+    ).rejects.toThrow('Spring Cup plays 9-ball.');
+    await expect(
+      call(boss, 'record_match', { ...base, playerB: 'Bob Marsh', gamesA: 5, gamesB: 0 })
+    ).rejects.toThrow('Ann Lee and Bob Marsh have no match ready in Spring Cup.');
+    // Two in a final: the race has the final's 2 on top; one short is refused.
+    const preview = await call(boss, 'preview_race', {
+      playerA: 'Ann Lee',
+      playerB: 'Cy Young',
+      league: 'Tuesday 8-ball',
+      roundBonus: 2,
+    });
+    const ann = preview.players[0].id;
+    const cy = preview.players[1].id;
+    await expect(
+      call(boss, 'record_match', { ...base, gamesA: preview.race[ann] - 1, gamesB: 0 })
+    ).rejects.toThrow(
+      `Nobody has won yet: Ann Lee needs ${preview.race[ann]} and Cy Young ${preview.race[cy]}.`
+    );
+    expect((await db.collection('palaestra_matches').get()).size).toBe(0);
+    const won = await call(boss, 'record_match', {
+      ...base,
+      bracketMatch: 'W1-1',
+      gamesA: 0,
+      gamesB: preview.race[cy],
+    });
+    expect(won.message).toMatch(/Cy Young wins Spring Cup\.$/);
+    expect(won.tournament).toMatchObject({ status: 'done', winnerId: cy });
   });
 });
