@@ -136,6 +136,11 @@
   var LIFT = 0.35; // how far a standing disc's bottom is off the floor, in radii (its stem)
   var GREY = 0x9e9e9e; // someone down
   var MARK = 0x3a0d0d; // the cross on someone down
+  var BADGE_BACK = 0x1c2230; // a type's badge (L-755): its disc,
+  var BADGE_RIM = 0xe9edf5; // its rim,
+  var BADGE_INK = 0xffffff; // and its icon
+  var BADGE_SHARE = 0.55; // its radius as a share of the token's,
+  var BADGE_MIN = 7; // and at least this many px
 
   /**
    * A token (A6; planning/tokens.md §4.2, TK3, TK5; L-932): a person's picture
@@ -151,7 +156,9 @@
    * `standing` stands the disc upright on a small base with its foot at
    * (x, y), as the grid view's three-quarter view draws people (else it lies
    * on its point, as the town view's); `down` lays it flat on the floor,
-   * greyed, with a cross; `onLoad` is called when its picture arrives.
+   * greyed, with a cross; `badge` an NPC type's icon (L-755; Loom.badges), a
+   * small monochrome mark on the rim's lower right; `onLoad` is called when
+   * its picture arrives.
    */
   function token() {
     var PIXI = window.PIXI;
@@ -163,6 +170,7 @@
     var clip = new PIXI.Graphics();
     var frame = new PIXI.Graphics();
     var mark = new PIXI.Graphics();
+    var badge = new PIXI.Graphics(); // the type's icon on the rim (L-755)
     var text = new PIXI.Text({
       text: '',
       style: { fontFamily: FONT, fontSize: 10, fontWeight: '700', fill: DARK },
@@ -170,7 +178,7 @@
     text.anchor.set(0.5, 0.5);
     photo.visible = false;
     photo.mask = clip;
-    face.addChild(back, photo, clip, text, frame, mark);
+    face.addChild(back, photo, clip, text, frame, mark, badge);
     container.addChild(base, face);
     var shadow = null;
     var last = null;
@@ -180,6 +188,10 @@
       /** Whether its picture is drawn (not initials). */
       get pictured() {
         return photo.visible;
+      },
+      /** The badge it carries (L-755), or null. */
+      get badge() {
+        return options && options.badge && Loom.badges ? options.badge : null;
       },
       update: function (o) {
         container.position.set(o.x, o.y);
@@ -199,6 +211,7 @@
           o.shadow,
           o.standing,
           o.down,
+          o.badge,
           link,
           Boolean(texture),
           crop.x,
@@ -318,6 +331,22 @@
           .moveTo(m, -m)
           .lineTo(-m, m)
           .stroke({ width: Math.max(2, r * 0.18), color: MARK, alpha: 0.85 });
+      }
+
+      // The type's badge (L-755): a dark disc with a pale rim and the icon in
+      // white, on the lower right of the rim, drawn in code. Its size
+      // follows the token's, with a floor so it reads on a phone.
+      badge.clear();
+      var badges = Loom.badges;
+      if (o.badge && badges) {
+        var br = Math.max(BADGE_MIN, r * BADGE_SHARE);
+        var bx = r * 0.74;
+        var by = r * 0.74;
+        badge
+          .circle(bx, by, br)
+          .fill({ color: BADGE_BACK })
+          .stroke({ width: Math.max(1, br * 0.14), color: BADGE_RIM });
+        badges.draw(badge, o.badge, bx, by, br * 1.25, BADGE_INK);
       }
     }
 
