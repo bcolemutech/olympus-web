@@ -13,6 +13,11 @@
   //   a line of their description and where they were met. Back returns to
   //   the list, Escape does the same, and Escape on the list shuts it.
   //
+  // - Their types (L-755; planning/npc-types.md §4.6, DI1): under the name in
+  //   the list and on the card, primary first, each with its icon (the same
+  //   one as its token's badge, badges.js). A type this save has set aside
+  //   is struck through, with the reason beside it.
+  //
   // The map reloads after every turn, so the list follows who has been met.
 
   var Loom = window.Loom;
@@ -75,6 +80,50 @@
     >`;
   }
 
+  // A type's icon, the token badge's own shapes as an inline SVG.
+  function TypeIcon(props) {
+    var badges = Loom.badges;
+    if (!badges) return null;
+    return html`<svg
+      class="loom-type-icon"
+      viewBox="0 0 24 24"
+      width="14"
+      height="14"
+      fill="currentColor"
+      fill-rule="evenodd"
+      aria-hidden="true"
+      focusable="false"
+    >
+      <path d=${badges.pathOf(props.icon)} />
+    </svg>`;
+  }
+
+  // Their types, primary first, then any set aside: struck through, with the
+  // reason. Nothing for someone with none.
+  function Types(props) {
+    var types = props.person.types || [];
+    var aside = props.person.setAside || [];
+    if (!types.length && !aside.length) return null;
+    return html`<span class="loom-person-types" data-types=${types.length + aside.length}>
+      ${types.map(function (t) {
+        return html`<span class="loom-person-type" key=${t.id} data-type=${t.id}>
+          <${TypeIcon} icon=${t.icon} />${t.label}
+        </span>`;
+      })}
+      ${aside.map(function (t) {
+        return html`<span
+          class="loom-person-type is-aside"
+          key=${t.id}
+          data-type=${t.id}
+          title=${t.reason ? 'Set aside: ' + t.reason : 'Set aside'}
+        >
+          <${TypeIcon} icon=${t.icon} /><s>${t.label}</s>${t.reason &&
+          html`<span class="loom-person-type-reason">${t.reason}</span>`}
+        </span>`;
+      })}
+    </span>`;
+  }
+
   function Entry(props) {
     var person = props.person;
     return html`<li class="loom-person-item">
@@ -89,6 +138,7 @@
         <${Face} person=${person} size=${LIST_FACE} />
         <span class="loom-person-text">
           <span class="loom-person-name">${person.name}</span>
+          <${Types} person=${person} />
           <span class="loom-person-where">${metText(person)}</span>
         </span>
         <${Feeling} feeling=${person.feeling} />
@@ -113,6 +163,7 @@
           ${person.gone && html`<span class="loom-person-gone">Gone from the story</span>`}
         </div>
       </div>
+      <${Types} person=${person} />
       ${person.line && html`<p class="loom-person-line">${person.line}</p>`}
       <p class="loom-person-met">${metText(person)}</p>
       <button class="loom-back-link" type="button" id="loom-person-back" onClick=${props.onBack}>

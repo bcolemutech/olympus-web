@@ -931,6 +931,8 @@
               ? COLOURS.wary
               : COLOURS.person,
       picture: person.token || null,
+      // The badge of their first type in play (L-755); none without one.
+      badge: person.types && person.types.length ? person.types[0].icon : null,
       standing: true,
       down: Boolean(person.down),
       turn: turn ? COLOURS.turn : null,
@@ -2715,7 +2717,7 @@
     /**
      * The tokens drawn (L-932), for tests: each person's id, whether their
      * picture shows, whether they stand, their radius in map coordinates
-     * and where their foot is.
+     * and where their foot is, and the badge they carry (L-755), or null.
      */
     tokens: function () {
       return Object.keys(battle.tokens)
@@ -2727,6 +2729,7 @@
           return {
             id: id,
             pictured: t.pictured,
+            badge: t.badge,
             standing: Boolean(t.container.__loomStanding),
             radius: t.container.__loomFoot,
             x: t.container.position.x,

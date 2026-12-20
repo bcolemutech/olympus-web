@@ -2853,6 +2853,38 @@ body.loom-playing .app-divider {
   white-space: nowrap;
 }
 
+.loom-person-types {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.15rem 0.7rem;
+  margin: 0.1rem 0 0.15rem;
+  color: var(--loom-text-soft);
+  font-size: 0.8rem;
+}
+
+.loom-person-type {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3rem;
+  max-width: 100%;
+}
+
+.loom-type-icon {
+  flex: none;
+}
+
+.loom-person-type.is-aside {
+  color: var(--loom-muted);
+}
+
+.loom-person-type.is-aside s {
+  text-decoration-thickness: 2px;
+}
+
+.loom-person-type-reason {
+  font-style: italic;
+}
+
 .loom-person-feeling {
   flex: none;
   padding: 0.1rem 0.55rem;
