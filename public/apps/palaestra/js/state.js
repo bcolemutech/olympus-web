@@ -93,7 +93,9 @@
   // '#audit' the Audit screen (P-403), '#league/<id>' a league's page, on its tab: '#league/<id>/players', and
   // on the Matches tab a match or the setup: '#league/<id>/matches/<matchId>'
   // or '.../matches/new' (P-205), the setup with an opponent chosen:
-  // '.../matches/new/<playerId>', and on the Players tab a player's profile:
+  // '.../matches/new/<playerId>', on the Tournaments tab '.../tournaments',
+  // '.../tournaments/new', '.../tournaments/<id>' and '.../tournaments/<id>/<nodeId>'
+  // (P-504), and on the Players tab a player's profile:
   // '#league/<id>/players/<playerId>' (P-206). The address makes the browser's back button
   // work. A screen the user may not open is the home screen; the rules decide
   // what a league lets them read.
@@ -105,10 +107,14 @@
     if (parts[0] === 'leagues' && admin) return { screen: 'leagues' };
     if (parts[0] === 'audit' && admin) return { screen: 'audit' };
     if (parts[0] === 'league' && LEAGUE_ID.test(parts[1] || '')) {
-      var deep = parts[2] === 'matches' || parts[2] === 'players';
+      var deep = parts[2] === 'matches' || parts[2] === 'players' || parts[2] === 'tournaments';
       var sub = deep && LEAGUE_ID.test(parts[3] || '') ? parts[3] : '';
       var extra =
-        parts[2] === 'matches' && sub === 'new' && LEAGUE_ID.test(parts[4] || '') ? parts[4] : '';
+        ((parts[2] === 'matches' && sub === 'new') ||
+          (parts[2] === 'tournaments' && sub && sub !== 'new')) &&
+        LEAGUE_ID.test(parts[4] || '')
+          ? parts[4]
+          : '';
       return {
         screen: 'league',
         id: parts[1],

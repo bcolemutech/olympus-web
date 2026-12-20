@@ -5,7 +5,7 @@
   // #959): tabs Standings · Matches · Players · Tournaments, and for its
   // admins (an app admin, or one named in the league's `admins`) a Settings
   // tab. Standings is standings.js's (P-206) and Matches matches.js's
-  // (P-205); Tournaments is empty until P-500. Players lists the members with
+  // (P-205); Tournaments is tournaments.js's (P-504). Players lists the members with
   // their tier, each opening their profile (profile.js, P-206), and lets an
   // admin add and remove them. The page only reads; every change
   // is a callable's (§9), and the page says what came back, in words.
@@ -34,7 +34,7 @@
 
   var current = null; // { id, data, members, pairings, admin } while a league is shown
   var tab = 'standings';
-  var sub = ''; // Matches: '' the list, 'new' the setup, or a match ID; Players: a profile
+  var sub = ''; // Matches: '' the list, 'new' the setup, or a match ID; Players: a profile; Tournaments: 'new' or a tournament ID
   var extra = ''; // the opponent chosen in the setup (from Play next)
 
   function plural(n, one, many) {
@@ -257,6 +257,7 @@
     });
     if (tab === 'standings') Palaestra.standings.show(current);
     if (tab === 'matches') Palaestra.matches.show(current, sub, extra);
+    if (tab === 'tournaments') Palaestra.tournaments.show(current, sub, extra);
     if (tab === 'maintenance') Palaestra.maintenance.show(current);
     if (tab === 'audit') Palaestra.audit.showLeague(current);
     var profile = tab === 'players' && !!sub;

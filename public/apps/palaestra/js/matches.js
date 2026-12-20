@@ -119,6 +119,11 @@
     );
   }
 
+  // A bracket match says so, with its place in the bracket (P-504).
+  function tournamentTag(match) {
+    return 'Tournament' + (match.round ? ' · ' + match.round : '');
+  }
+
   // `Ann Lee v Bob Marsh`: a match with no race (a forfeit).
   function versus(match) {
     return nameOf(match.playerIds[0]) + ' v ' + nameOf(match.playerIds[1]);
@@ -193,6 +198,7 @@
     var tags = el('p', 'pal-league-tags');
     tags.appendChild(el('span', 'pal-tag', STATUS[match.status] || match.status));
     if (match.gameType) tags.appendChild(el('span', 'pal-tag', match.gameType + '-ball'));
+    if (match.tournamentId) tags.appendChild(el('span', 'pal-tag', tournamentTag(match)));
     if (match.status === 'forfeit') {
       tags.appendChild(el('span', 'pal-tag', forfeitSays(match)));
     }
@@ -884,6 +890,90 @@
     return wrap;
   }
 
+  // A bracket match is conceded through the tournament (P-503, P-504): one
+  // player forfeits, themselves, or either for an admin, and the other goes on.
+  // The live match becomes the forfeit, its games kept.
+  function tournamentForfeitPanel(match, done) {
+    var wrap = el('div', 'pal-forfeit');
+    wrap.dataset.pal = 'forfeit';
+    var open = button('Forfeit…', 'pal-btn-danger');
+    open.dataset.action = 'forfeit';
+    var error = el('p', 'pal-error hidden');
+    error.setAttribute('role', 'alert');
+    var mine = me();
+    open.addEventListener('click', function () {
+      var extra = null;
+      var radios = {};
+      if (league.admin) {
+        extra = el('fieldset', 'pal-checks');
+        extra.appendChild(el('legend', 'pal-label', 'Who forfeits'));
+        match.playerIds.forEach(function (pid, i) {
+          var label = el('label', 'pal-check');
+          var radio = el('input');
+          radio.type = 'radio';
+          radio.name = 'pal-forfeit-who';
+          radio.value = pid;
+          radio.checked = mine ? pid === mine.id : i === 0;
+          radios[pid] = radio;
+          label.appendChild(radio);
+          label.appendChild(el('span', '', nameOf(pid)));
+          extra.appendChild(label);
+        });
+      }
+      confirm(
+        wrap,
+        'Forfeit ' +
+          (match.round || 'this match') +
+          '? ' +
+          (league.admin ? 'The player you choose' : nameOf(mine.id)) +
+          ' loses it, keeping the games played, and the other goes on. Only an admin can correct it afterwards.',
+        'Forfeit',
+        function () {
+          if (Palaestra.offline()) {
+            Palaestra.say(
+              error,
+              'Forfeiting needs a connection. Try again when you are back online.'
+            );
+            return Promise.reject(new Error('offline'));
+          }
+          Palaestra.say(error, '');
+          var who = league.admin
+            ? match.playerIds.filter(function (pid) {
+                return radios[pid].checked;
+              })[0]
+            : mine.id;
+          return call('palaestraTournamentForfeit', {
+            tournamentId: match.tournamentId,
+            playerId: who,
+            nodeId: match.round,
+            requestId: Array.prototype.map
+              .call(window.crypto.getRandomValues(new Uint8Array(12)), function (n) {
+                return ('0' + n.toString(16)).slice(-2);
+              })
+              .join(''),
+          }).then(
+            function (result) {
+              var reply = result.data || {};
+              done(
+                reply.message || 'Forfeited.',
+                reply.data && reply.data.match ? reply.data.match.id : ''
+              );
+            },
+            function (err) {
+              Palaestra.say(error, err.message || 'That didn’t work.');
+              throw err;
+            }
+          );
+        },
+        extra,
+        true
+      );
+    });
+    wrap.appendChild(open);
+    wrap.appendChild(error);
+    return wrap;
+  }
+
   function showMatch(id) {
     var view = $('pal-match-view');
     view.textContent = '';
@@ -929,9 +1019,15 @@
     var tags = el('p', 'pal-league-tags');
     tags.appendChild(el('span', 'pal-tag', STATUS[match.status] || match.status));
     if (match.gameType) tags.appendChild(el('span', 'pal-tag', match.gameType + '-ball'));
+    if (match.tournamentId) tags.appendChild(el('span', 'pal-tag', tournamentTag(match)));
     var date = when(match.finalAt || match.startedAt);
     if (date) tags.appendChild(el('span', 'pal-tag', date));
     card.appendChild(tags);
+    if (match.tournamentId) {
+      var bracketLink = el('a', 'pal-link pal-match-bracket', 'View the bracket');
+      bracketLink.href = '#league/' + league.id + '/tournaments/' + match.tournamentId;
+      card.appendChild(bracketLink);
+    }
 
     var weak = forfeited ? null : weakerOf(match);
     if (!forfeited) {
@@ -1129,11 +1225,14 @@
       if (actions.children.length) body.appendChild(actions);
       // A live match is conceded by one of its players, or by an admin for either (CY4, CY5).
       if (match.status === 'live' && mayPlay(match.playerIds)) {
+        var conceded = function (message, matchId) {
+          notice = message;
+          showMatch(matchId || id);
+        };
         body.appendChild(
-          forfeitPanel(match.playerIds, true, function (message, matchId) {
-            notice = message;
-            showMatch(matchId || id);
-          })
+          match.tournamentId
+            ? tournamentForfeitPanel(match, conceded)
+            : forfeitPanel(match.playerIds, true, conceded)
         );
       }
     }

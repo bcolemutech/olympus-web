@@ -17,6 +17,12 @@
   // opponents first, each with an icon and the word Overdue (never colour
   // alone), then due, then one ahead, and leaves off the ones that can't be
   // played; a card says the league's cycle and the user's behind count.
+  //
+  // With tournaments (P-504 / #1083; D20): a tournament match ready for the
+  // user is listed first in Play next, with its bonus race and a Play button
+  // to the tournament's match setup, and a **My next match** pill above it
+  // opens the one that has waited longest. A ready match unplayed past the
+  // tournament's `waitDays` reads `⏳ Waiting n days` (TO10), with its icon.
 
   var Palaestra = window.Palaestra;
   var state = Palaestra.state;
@@ -146,12 +152,41 @@
           .limit(MEMBERS_LIMIT)
           .get(),
         leagueRef.collection('pairings').where('a', '==', league.me.id).get(),
-        leagueRef.collection('pairings').where('b', '==', league.me.id).get()
+        leagueRef.collection('pairings').where('b', '==', league.me.id).get(),
+        state.db
+          .collection(Palaestra.COLLECTIONS.tournaments)
+          .where('leagueId', '==', league.id)
+          .where('status', '==', 'live')
+          .get()
       );
     }
     return Promise.all(reads).then(function (results) {
       league.standing = results[0].exists ? results[0].data() : null;
+      league.tournamentMatches = [];
       if (league.archived) return;
+      var members = {};
+      results[1].forEach(function (doc) {
+        members[doc.id] = doc.data();
+      });
+      results[4].forEach(function (doc) {
+        var t = doc.data();
+        Palaestra.tournaments.readyFor(t, league.me.id).forEach(function (nd) {
+          var rivalId = nd.slotA === league.me.id ? nd.slotB : nd.slotA;
+          league.tournamentMatches.push({
+            tournamentId: doc.id,
+            tournament: t,
+            node: nd,
+            rivalId: rivalId,
+            rival: members[rivalId] || null,
+          });
+        });
+      });
+      // The one that has waited longest first.
+      league.tournamentMatches.sort(function (a, b) {
+        var x = typeof a.node.readyAt === 'number' ? a.node.readyAt : Infinity;
+        var y = typeof b.node.readyAt === 'number' ? b.node.readyAt : Infinity;
+        return x - y;
+      });
       var pairings = {};
       [results[2], results[3]].forEach(function (snapshot) {
         snapshot.forEach(function (doc) {
@@ -250,22 +285,129 @@
     return item;
   }
 
+  // A tournament match ready for the user (D20): the rival, the race with the
+  // round's bonus, how long it has waited, and Play to its setup.
+  function tournamentRow(league, tm, at) {
+    var tournaments = Palaestra.tournaments;
+    var nd = tm.node;
+    var rival = tm.rival;
+    var rivalName = rival ? rival.name : 'A former player';
+    var item = Palaestra.el('li', 'pal-card pal-next pal-next-tournament');
+    item.dataset.tournament = tm.tournamentId;
+    item.dataset.node = nd.id;
+    var head = Palaestra.el('div', 'pal-next-head');
+    head.appendChild(Palaestra.el('span', 'pal-next-name', rivalName));
+    head.appendChild(
+      Palaestra.el('span', 'pal-tag', 'Tournament · ' + tm.tournament.name + ' · ' + nd.id)
+    );
+    if (tournaments.waitingLong(nd, tm.tournament, at)) {
+      var late = Palaestra.el('span', 'pal-tag pal-tag-overdue', tournaments.waitText(nd, at));
+      late.dataset.waiting = String(tournaments.daysWaiting(nd, at));
+      head.appendChild(late);
+    } else {
+      head.appendChild(Palaestra.el('span', 'pal-tag pal-tag-quiet', '▶ Ready'));
+    }
+    item.appendChild(head);
+    if (rival && typeof rival.displayRating === 'number') {
+      var plan = Palaestra.race.race(league.me.displayRating, rival.displayRating, {
+        settings: league.settings,
+        roundBonus: nd.bonus || 0,
+      });
+      var names = [league.me.name, rival.name];
+      var strong = plan.weaker === 0 ? 1 : 0;
+      var weak = 1 - strong;
+      item.appendChild(
+        Palaestra.el(
+          'p',
+          'pal-race-line',
+          names[strong] +
+            ' ' +
+            plan.targets[strong] +
+            ' : ' +
+            plan.targets[weak] +
+            ' ' +
+            names[weak]
+        )
+      );
+      if (nd.bonus > 0) {
+        item.appendChild(Palaestra.el('p', 'pal-hint', 'Includes the round’s +' + nd.bonus + '.'));
+      }
+    }
+    var play = Palaestra.el(
+      'a',
+      'pal-btn pal-btn-primary pal-next-play',
+      nd.matchId ? 'Open match' : 'Play'
+    );
+    play.href = nd.matchId
+      ? '#league/' + league.id + '/matches/' + nd.matchId
+      : '#league/' + league.id + '/tournaments/' + tm.tournamentId + '/' + nd.id;
+    play.setAttribute('aria-label', 'Play ' + rivalName + ' in ' + tm.tournament.name);
+    item.appendChild(play);
+    return item;
+  }
+
+  // The pill above Play next: the user's longest-waiting tournament match.
+  function drawMyNext(at) {
+    var pill = Palaestra.$('pal-my-next');
+    var found = null;
+    state.leagues.forEach(function (league) {
+      (league.tournamentMatches || []).forEach(function (tm) {
+        var x = typeof tm.node.readyAt === 'number' ? tm.node.readyAt : Infinity;
+        var best =
+          found && (typeof found.tm.node.readyAt === 'number' ? found.tm.node.readyAt : Infinity);
+        if (!found || x < best) found = { league: league, tm: tm };
+      });
+    });
+    pill.textContent = '';
+    Palaestra.show(pill, !!found);
+    if (!found) return;
+    var nd = found.tm.node;
+    pill.href = nd.matchId
+      ? '#league/' + found.league.id + '/matches/' + nd.matchId
+      : '#league/' + found.league.id + '/tournaments/' + found.tm.tournamentId + '/' + nd.id;
+    pill.appendChild(Palaestra.el('span', 'pal-mynext-label', '▶ My next match'));
+    pill.appendChild(
+      Palaestra.el(
+        'span',
+        'pal-mynext-text',
+        'v ' +
+          (found.tm.rival ? found.tm.rival.name : 'A former player') +
+          ' · ' +
+          found.tm.tournament.name
+      )
+    );
+    if (Palaestra.tournaments.waitingLong(nd, found.tm.tournament, at)) {
+      pill.appendChild(
+        Palaestra.el('span', 'pal-tag pal-tag-overdue', Palaestra.tournaments.waitText(nd, at))
+      );
+    }
+  }
+
   function drawPlayNext() {
     var holder = Palaestra.$('pal-play-next-list');
     holder.textContent = '';
+    var at = Date.now();
+    drawMyNext(at);
     var groups = state.leagues.filter(function (league) {
-      return league.me && league.opponents && league.opponents.length;
+      return (
+        league.me &&
+        ((league.opponents && league.opponents.length) ||
+          (league.tournamentMatches && league.tournamentMatches.length))
+      );
     });
     groups.forEach(function (league) {
       var group = Palaestra.el('section', 'pal-next-group');
       group.dataset.league = league.id;
       if (groups.length > 1) group.appendChild(Palaestra.el('h3', 'pal-subheading', league.name));
       var list = Palaestra.el('ul', 'pal-next-list');
-      league.opponents.slice(0, PLAY_NEXT).forEach(function (opp) {
+      (league.tournamentMatches || []).forEach(function (tm) {
+        list.appendChild(tournamentRow(league, tm, at));
+      });
+      (league.opponents || []).slice(0, PLAY_NEXT).forEach(function (opp) {
         list.appendChild(opponentRow(league, opp));
       });
       group.appendChild(list);
-      if (league.opponents.length > PLAY_NEXT) {
+      if ((league.opponents || []).length > PLAY_NEXT) {
         var more = Palaestra.el(
           'a',
           'pal-link',

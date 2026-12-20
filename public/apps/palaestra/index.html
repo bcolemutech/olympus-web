@@ -43,6 +43,9 @@
         <h2 class="pal-heading">Your leagues</h2>
         <ul class="pal-leagues" id="pal-leagues"></ul>
 
+        <!-- A tournament match ready for the user (P-504, D20) -->
+        <a class="pal-mynext hidden" id="pal-my-next" data-pal="my-next" href="#"></a>
+
         <!-- Who to play: the opponents played least, with the race (P-206) -->
         <section class="hidden" id="pal-play-next" aria-labelledby="pal-play-next-title">
           <h2 class="pal-heading" id="pal-play-next-title">Play next</h2>
@@ -222,10 +225,8 @@
         </div>
 
         <div role="tabpanel" id="pal-tab-tournaments" class="hidden">
-          <div class="pal-card pal-empty">
-            <p class="pal-empty-title">No tournaments yet.</p>
-            <p>A league’s tournaments, each with its bracket, will show here.</p>
-          </div>
+          <!-- The league's tournaments, setup and brackets (P-504) -->
+          <div id="pal-tournaments"></div>
         </div>
 
         <div role="tabpanel" id="pal-tab-maintenance" class="hidden">
@@ -263,6 +264,7 @@
     <script src="/apps/palaestra/js/live.js"></script>
     <script src="/apps/palaestra/js/games.js"></script>
     <script src="/apps/palaestra/js/matches.js"></script>
+    <script src="/apps/palaestra/js/tournaments.js"></script>
     <script src="/apps/palaestra/js/standings.js"></script>
     <script src="/apps/palaestra/js/profile.js"></script>
     <script src="/apps/palaestra/js/maintenance.js"></script>
