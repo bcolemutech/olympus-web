@@ -33,13 +33,17 @@ const { pairingId } = require('../../../palaestra/players');
 // rolling round-robin's (P-400: `advance_cycle`, and the cycle in
 // `get_league`, `get_standings` and `preview_race`, P-401; `record_forfeit`,
 // `overdue_report` and `apply_sweep`, with forfeits in `list_matches` and
-// `get_match`, P-402; `list_audit`, the change log, P-403) and tournaments' (P-500).
+// `get_match`, P-402; `list_audit`, the change log, P-403) and tournaments'
+// (P-500: `list_tournaments`, `create_tournament`, `set_tournament_entrants`,
+// `start_tournament`, `get_tournament`, and `record_match` on a bracket match,
+// P-502). Tournaments are named as leagues are.
 
 const APP_ID = 'palaestra';
 const ID = /^[A-Za-z0-9_-]{1,128}$/;
 const PLAYERS = 'palaestra_players';
 const LEAGUES = 'palaestra_leagues';
 const MATCHES = 'palaestra_matches';
+const TOURNAMENTS = 'palaestra_tournaments';
 const AUDIT = 'palaestra_audit';
 const AUDIT_MAX = 100;
 const LIST_MAX = 500;
@@ -61,6 +65,28 @@ const LEAGUE = z
   .max(200)
   .describe('A league: its id (list_leagues), or a name only it has.');
 const MATCH = z.string().regex(ID, 'a match id, from list_matches').describe('A match id.');
+const TOURNAMENT = z
+  .string()
+  .min(1)
+  .max(200)
+  .describe('A tournament: its id (list_tournaments), or a name only it has.');
+const NODE = z
+  .string()
+  .regex(
+    /^(?:[WL]\d{1,2}-\d{1,2}|GF2?)$/,
+    'a bracket match, as get_tournament names it: W2-1, L3-2, GF'
+  )
+  .describe('A bracket match by its place: W2-1 (winners’ round 2, match 1), L3-2, GF or GF2.');
+const ROUND_BONUS = z
+  .object({
+    early: z.number().int().min(0).max(races.ROUND_BONUS_MAX).optional(),
+    semifinals: z.number().int().min(0).max(races.ROUND_BONUS_MAX).optional(),
+    finals: z.number().int().min(0).max(races.ROUND_BONUS_MAX).optional(),
+  })
+  .strict()
+  .describe(
+    'Games added to both players’ races by stage, over the defaults (early 0, semifinals 1, finals 2).'
+  );
 const SEED = z
   .number()
   .int()
@@ -268,7 +294,7 @@ function gamesView(m, names) {
 /**
  *   palaestraApp({ db, services })
  *     db: firebase-admin's Firestore
- *     services(): { players, leagues, matches, forfeits, preview, ratings }, the
+ *     services(): { players, leagues, matches, forfeits, tournaments, preview, ratings }, the
  *       callables' services (functions/palaestra/*.js), built on first use
  */
 function palaestraApp({ db, services }) {
@@ -326,6 +352,8 @@ function palaestraApp({ db, services }) {
   }
   const players = () => resolver(PLAYERS, 'player', 'players', 'list_players', { nicknames: true });
   const leagues = () => resolver(LEAGUES, 'league', 'leagues', 'list_leagues');
+  const tournamentsNamed = () =>
+    resolver(TOURNAMENTS, 'tournament', 'tournaments', 'list_tournaments');
 
   async function namesOf(ids) {
     const unique = [...new Set(ids.filter(Boolean))];
@@ -1053,28 +1081,219 @@ function palaestraApp({ db, services }) {
     },
   };
 
+  // ── Tournaments (P-502) ───────────────────────────────
+  const listTournaments = {
+    name: 'list_tournaments',
+    description:
+      'List the tournaments: id, name, league, status (setup, live or done), format, game, ' +
+      'how many entrants, and the champion once done.',
+    inputSchema: {
+      league: LEAGUE.optional().describe('Only this league’s tournaments.'),
+      status: z
+        .enum(['setup', 'live', 'done'])
+        .optional()
+        .describe('Only tournaments in this state.'),
+    },
+    annotations: readOnly,
+    handler: async (ctx, args) => {
+      let q = db.collection(TOURNAMENTS);
+      let leagueName = null;
+      if (args.league) {
+        const league = await leagues()(args.league);
+        q = q.where('leagueId', '==', league.id);
+        leagueName = league.data.name;
+      }
+      if (args.status) q = q.where('status', '==', args.status);
+      const snap = await q.limit(LIST_MAX).get();
+      const leagueIds = [...new Set(snap.docs.map((d) => d.get('leagueId')).filter(Boolean))];
+      const leagueSnaps = leagueIds.length
+        ? await db.getAll(...leagueIds.map((id) => db.collection(LEAGUES).doc(id)))
+        : [];
+      const leagueNames = {};
+      leagueSnaps.forEach((s) => (leagueNames[s.id] = s.exists ? s.get('name') : s.id));
+      const names = await namesOf(snap.docs.map((d) => d.get('winnerId')));
+      const list = snap.docs
+        .map((d) => {
+          const t = d.data();
+          return {
+            id: d.id,
+            name: t.name,
+            league: { id: t.leagueId, name: leagueName || leagueNames[t.leagueId] || t.leagueId },
+            status: t.status,
+            format: t.format,
+            gameType: t.gameType,
+            entrants: (t.entrantIds || []).length,
+            champion: t.winnerId ? { id: t.winnerId, name: names[t.winnerId] } : null,
+          };
+        })
+        .sort((x, y) => x.name.localeCompare(y.name));
+      return out({ tournaments: list });
+    },
+  };
+
+  const getTournament = {
+    name: 'get_tournament',
+    description:
+      'A tournament: its settings, entrants and those left out, the draw’s seed, every bracket ' +
+      'match (W2-1 is winners’ round 2, match 1; L for the losers’ side; GF the grand final) ' +
+      'with its players, winner, walkover and live match, the matches ready to play with how ' +
+      'many days each has waited and whether past its waitDays, and the places once done.',
+    inputSchema: { tournament: TOURNAMENT },
+    annotations: readOnly,
+    handler: async (ctx, args) => {
+      const { id, data } = await tournamentsNamed()(args.tournament);
+      return run(async () => {
+        const result = await services().tournaments.get(callerOf(ctx), { tournamentId: id });
+        return { ...answer(result), page: page(`league/${data.leagueId}/tournaments`) };
+      });
+    },
+  };
+
+  const createTournament = {
+    name: 'create_tournament',
+    description:
+      'Set up a tournament for a league: a name, single or double elimination, the game, ' +
+      'round bonuses over the defaults, and waitDays (after how long a ready match is flagged ' +
+      'as waiting; 7 unless given). Every league player is entered to start with: change the ' +
+      'field with set_tournament_entrants, then start_tournament draws the bracket.',
+    inputSchema: {
+      league: LEAGUE,
+      name: z.string().min(1).max(80),
+      format: z.enum(['single', 'double']).describe('Single or double elimination.'),
+      gameType: GAME,
+      roundBonus: ROUND_BONUS.optional(),
+      waitDays: z.number().int().min(1).max(90).optional(),
+    },
+    annotations: writes,
+    handler: async (ctx, args) => {
+      const { id: leagueId } = await leagues()(args.league);
+      const data = { leagueId, name: args.name, format: args.format, gameType: args.gameType };
+      if (args.roundBonus) data.roundBonus = args.roundBonus;
+      if (args.waitDays !== undefined) data.waitDays = args.waitDays;
+      return run(async () => answer(await services().tournaments.create(callerOf(ctx), data)));
+    },
+  };
+
+  const setTournamentEntrants = {
+    name: 'set_tournament_entrants',
+    description:
+      'Set who plays in a tournament not yet started, the whole field: players of its ' +
+      'league, by id or name. The league’s other players are left out.',
+    inputSchema: {
+      tournament: TOURNAMENT,
+      players: z.array(PLAYER).min(1).max(64),
+    },
+    annotations: writes,
+    handler: async (ctx, args) => {
+      const { id } = await tournamentsNamed()(args.tournament);
+      const resolve = players();
+      const entrantIds = [];
+      for (const named of args.players) entrantIds.push((await resolve(named)).id);
+      return run(async () =>
+        answer(
+          await services().tournaments.setEntrants(callerOf(ctx), { tournamentId: id, entrantIds })
+        )
+      );
+    },
+  };
+
+  const startTournament = {
+    name: 'start_tournament',
+    description:
+      'Start a tournament: the bracket drawn at random on the server, byes walked over, the ' +
+      'field locked. get_tournament then shows the matches ready to play; record_match records ' +
+      'one.',
+    inputSchema: { tournament: TOURNAMENT },
+    annotations: writes,
+    handler: async (ctx, args) => {
+      const { id } = await tournamentsNamed()(args.tournament);
+      return run(async () =>
+        answer(await services().tournaments.start(callerOf(ctx), { tournamentId: id }))
+      );
+    },
+  };
+
+  // The bracket match two players have ready in a tournament: by its place if
+  // named, else the one ready match between them.
+  async function bracketMatchOf(tournament, a, b, nodeId) {
+    const t = tournament.data;
+    if (t.status !== 'live') {
+      throw new ToolError(
+        t.status === 'done'
+          ? `${t.name} is over.`
+          : `${t.name} hasn’t started yet: start_tournament starts it.`
+      );
+    }
+    const nodes = (t.bracket && t.bracket.nodes) || [];
+    const pair = (nd) =>
+      (nd.slotA === a.id && nd.slotB === b.id) || (nd.slotA === b.id && nd.slotB === a.id);
+    if (nodeId) {
+      const node = nodes.find((nd) => nd.id === nodeId);
+      if (!node)
+        throw new ToolError(`There is no match ${nodeId} in ${t.name}. get_tournament lists them.`);
+      if (!pair(node)) {
+        throw new ToolError(
+          `${a.data.name} and ${b.data.name} don’t meet in ${nodeId} of ${t.name}. get_tournament shows who does.`
+        );
+      }
+      return node;
+    }
+    const node = nodes.find((nd) => !nd.done && pair(nd));
+    if (!node) {
+      throw new ToolError(
+        `${a.data.name} and ${b.data.name} have no match ready in ${t.name}. get_tournament shows the ready ones.`
+      );
+    }
+    return node;
+  }
+
   // ── Write: matches ────────────────────────────────────
   const recordMatch = {
     name: 'record_match',
     description:
-      'Record a match played in a league: starts it with the race locked from the two ' +
-      'players’ ratings now, then records the final score. The winner must be at their ' +
-      'race and the loser under theirs (preview_race shows the race). Ratings and standings ' +
-      'follow within seconds.',
+      'Record a match played in a league, or in a tournament: starts it with the race locked ' +
+      'from the two players’ ratings now, then records the final score. The winner must be ' +
+      'at their race and the loser under theirs (preview_race shows a league race; a ' +
+      'bracket match’s adds its round’s bonus). Ratings and standings follow within seconds. ' +
+      'For a tournament, name it instead of the league: the game is the tournament’s, the ' +
+      'match is the one the two players have ready (or name its place, bracketMatch), and the ' +
+      'result moves the bracket on.',
     inputSchema: {
-      league: LEAGUE,
+      league: LEAGUE.optional().describe('The league, for a league match.'),
+      tournament: TOURNAMENT.optional().describe('The tournament, for a bracket match.'),
+      bracketMatch: NODE.optional(),
       playerA: PLAYER,
       playerB: PLAYER,
       gamesA: z.number().int().min(0).max(50).describe('Games playerA won.'),
       gamesB: z.number().int().min(0).max(50).describe('Games playerB won.'),
-      gameType: GAME,
+      gameType: GAME.optional().describe(
+        'The game: 8, 9 or 10 (-ball). Needed for a league match; a tournament has its own.'
+      ),
       firstBreak: PLAYER.optional().describe(
         'Who broke the first rack, one of the two players, if known.'
       ),
     },
     annotations: writes,
     handler: async (ctx, args) => {
-      const { id: leagueId, data: league } = await leagues()(args.league);
+      if (args.tournament && args.league) {
+        throw new ToolError('Name the league or the tournament, not both.');
+      }
+      if (!args.tournament && !args.league) {
+        throw new ToolError('Name the league, or the tournament for a bracket match.');
+      }
+      if (args.bracketMatch && !args.tournament) {
+        throw new ToolError('A bracket match is in a tournament: name it.');
+      }
+      if (!args.tournament && args.gameType === undefined) {
+        throw new ToolError('Name the game: 8, 9 or 10.');
+      }
+      const tournament = args.tournament ? await tournamentsNamed()(args.tournament) : null;
+      if (tournament && args.gameType !== undefined && args.gameType !== tournament.data.gameType) {
+        throw new ToolError(`${tournament.data.name} plays ${tournament.data.gameType}-ball.`);
+      }
+      const { id: leagueId, data: league } = tournament
+        ? await leagues()(tournament.data.leagueId)
+        : await leagues()(args.league);
       const resolve = players();
       const a = await resolve(args.playerA);
       const b = await resolve(args.playerB);
@@ -1088,6 +1307,7 @@ function palaestraApp({ db, services }) {
       }
       const score = { [a.id]: args.gamesA, [b.id]: args.gamesB };
       const names = { [a.id]: a.data.name, [b.id]: b.data.name };
+      const node = tournament ? await bracketMatchOf(tournament, a, b, args.bracketMatch) : null;
 
       // The score against the race it would lock, before anything is written,
       // in the words the callable refuses it with (matches.js checkScore).
@@ -1096,7 +1316,10 @@ function palaestraApp({ db, services }) {
         const race = races.forMatch(
           a.id,
           b.id,
-          races.race(ratings[0], ratings[1], { settings: league.settings })
+          races.race(ratings[0], ratings[1], {
+            settings: league.settings,
+            ...(node ? { roundBonus: node.bonus || 0 } : {}),
+          })
         );
         await run(async () => checkScore({ playerIds: [a.id, b.id], race }, score, names));
       }
@@ -1104,12 +1327,12 @@ function palaestraApp({ db, services }) {
       const caller = callerOf(ctx);
       const { matches } = services();
       const started = await run(() =>
-        matches.start(caller, {
-          leagueId,
-          playerIds: [a.id, b.id],
-          gameType: args.gameType,
-          firstBreak,
-        })
+        matches.start(
+          caller,
+          node
+            ? { tournamentId: tournament.id, nodeId: node.id, playerIds: [a.id, b.id], firstBreak }
+            : { leagueId, playerIds: [a.id, b.id], gameType: args.gameType, firstBreak }
+        )
       );
       const matchId = started.data.match.id;
       try {
@@ -1117,6 +1340,9 @@ function palaestraApp({ db, services }) {
         return {
           message: recorded.message,
           match: matchView(matchId, await readMatch(matchId), names),
+          ...(recorded.data && recorded.data.tournament
+            ? { tournament: out(recorded.data.tournament) }
+            : {}),
           warning: started.data.warning || null,
         };
       } catch (err) {
@@ -1287,6 +1513,11 @@ function palaestraApp({ db, services }) {
       recordForfeit,
       overdueReport,
       applySweep,
+      listTournaments,
+      getTournament,
+      createTournament,
+      setTournamentEntrants,
+      startTournament,
       recordMatch,
       editMatch,
       editGames,
@@ -1316,6 +1547,7 @@ function register(registry) {
         leagues: require('../../../palaestra/leagues').createLeagueService({ db, auth }),
         matches: require('../../../palaestra/matches').createMatchService({ db }),
         forfeits: require('../../../palaestra/forfeits').createForfeitService({ db }),
+        tournaments: require('../../../palaestra/tournaments').createTournamentService({ db }),
         preview: require('../../../palaestra/preview').createRacePreviewService({ db }),
         ratings: require('../../../palaestra/recompute').createRecomputeService({ db }),
       };

@@ -11,6 +11,8 @@ const { pairingId } = require('./players');
 const cycles = require('./cycles');
 const { readPairings, withPairing, advanceIn } = require('./advance');
 const { createStandingsService } = require('./standings');
+const bracket = require('./bracket');
+const tournaments = require('./tournaments');
 
 /**
  * The Palaestra's matches (planning/the-palaestra-design.md §5.3, §6.2, §6.3,
@@ -93,11 +95,25 @@ const { createStandingsService } = require('./standings');
  * moved since (`aborted`). A rack left as it was keeps its own record (who
  * scored it, when, its request); a changed one is the editor's. The match's
  * steppers' edit (`edit`) refuses a match with racks and points here.
+ *
+ * **Tournaments** (§8.2; TO4, TO6, TO9–TO11, D15, D16; P-502 / #1081): a
+ * bracket match starts from its tournament and node (`tournamentId`,
+ * `nodeId`) once both its players are there, its race locked with the node's
+ * round bonus and the tournament's game. It keeps `tournamentId` and its node
+ * as `round` ('W2-1'), and no pairing: its result moves the bracket on in
+ * the same transaction (tournaments.js `applyResult`), never a pairing, the
+ * cycle or the standings; the ratings count it. A player has one live match
+ * at a time across a league and its tournaments (TO11): a bracket match
+ * waits for any other live match of either player, and a league match for a
+ * live tournament match. Voiding a live bracket match frees its node; a
+ * decided one can't be voided, nor its winner changed, yet (TO8, P-503).
  */
 
 const PLAYERS = 'palaestra_players';
 const LEAGUES = 'palaestra_leagues';
 const MATCHES = 'palaestra_matches';
+const TOURNAMENTS = 'palaestra_tournaments';
+const NODE = /^(?:[WL]\d{1,2}-\d{1,2}|GF2?)$/;
 
 const ID = /^[A-Za-z0-9_-]{1,128}$/;
 const GAME_TYPES = [8, 9, 10];
@@ -215,11 +231,41 @@ function createMatchService({ db, now = () => Timestamp.now() }) {
   const playersRef = db.collection(PLAYERS);
   const leaguesRef = db.collection(LEAGUES);
   const matchesRef = db.collection(MATCHES);
+  const tournamentsRef = db.collection(TOURNAMENTS);
   const standings = createStandingsService({ db });
 
   // Whether the caller may start or record a match between these players (D6).
   function mayPlay(caller, league, players) {
     return canManage(caller, [league]) || players.some((p) => p && p.uid === caller.uid);
+  }
+
+  // A live match in the way of a new one (TO11): the words for the first
+  // found of the players' live matches (only tournament ones, when told), or
+  // null. `names` are the players' names by id.
+  async function inTheWay(tx, ids, names, { tournamentsOnly = false } = {}) {
+    for (const id of ids) {
+      const snap = await tx.get(
+        matchesRef.where('playerIds', 'array-contains', id).where('status', '==', 'live')
+      );
+      const hit = snap.docs.find((d) => !tournamentsOnly || d.get('tournamentId'));
+      if (!hit) continue;
+      const m = hit.data();
+      const otherId = (m.playerIds || []).find((pid) => pid !== id);
+      let other = names[otherId];
+      if (!other && otherId) {
+        const o = await tx.get(playersRef.doc(otherId));
+        other = nameOf(o.exists ? o.data() : null, otherId);
+      }
+      if (m.tournamentId) {
+        const t = await tx.get(tournamentsRef.doc(m.tournamentId));
+        const where = t.exists ? t.get('name') : 'a tournament';
+        return `${names[id]} is playing a tournament match: ${names[id]} v ${other}, ${m.round} in ${where}. Record or void it first.`;
+      }
+      const l = await tx.get(leaguesRef.doc(m.leagueId));
+      const where = l.exists ? l.get('name') : 'a league';
+      return `${names[id]} has a match going in ${where}: ${names[id]} v ${other}. Record or void it first.`;
+    }
+    return null;
   }
 
   async function readMatch(tx, matchId) {
@@ -250,6 +296,9 @@ function createMatchService({ db, now = () => Timestamp.now() }) {
 
   // ── Start ─────────────────────────────────────────────
   async function start(caller, data) {
+    if (data.tournamentId !== undefined && data.tournamentId !== null) {
+      return startBracket(caller, data);
+    }
     const leagueId = cleanId(data.leagueId, 'A league ID');
     if (!Array.isArray(data.playerIds) || data.playerIds.length !== 2) {
       throw bad('A match is between two players.');
@@ -306,6 +355,14 @@ function createMatchService({ db, now = () => Timestamp.now() }) {
           );
         }
       }
+      // Not while either is playing a tournament match (TO11).
+      const blocked = await inTheWay(
+        tx,
+        [a, b],
+        { [a]: nameOf(players[0], a), [b]: nameOf(players[1], b) },
+        { tournamentsOnly: true }
+      );
+      if (blocked) throw refused(blocked);
       const ratings = players.map((p) => p.displayRating);
       if (!ratings.every((r) => typeof r === 'number' && Number.isFinite(r))) {
         throw refused('Both players need a rating to set the race.');
@@ -350,6 +407,135 @@ function createMatchService({ db, now = () => Timestamp.now() }) {
         message:
           `Started ${names[0]} v ${names[1]}, ${gameType}-ball: ` +
           `${names[strong]} ${result.targets[strong]} : ${result.targets[weak]} ${names[weak]}.` +
+          (breaker ? ` ${breaker} breaks.` : ''),
+        data: { match: { id: ref.id, ...plain(match) }, warning: result.warning },
+      };
+    });
+  }
+
+  // ── Start a bracket match (P-502) ─────────────────────
+  async function startBracket(caller, data) {
+    const tournamentId = cleanId(data.tournamentId, 'A tournament ID');
+    if (typeof data.nodeId !== 'string' || !NODE.test(data.nodeId)) {
+      throw bad('Name the bracket match, such as W2-1, L3-2 or GF.');
+    }
+    const nodeId = data.nodeId;
+    return db.runTransaction(async (tx) => {
+      const tRef = tournamentsRef.doc(tournamentId);
+      const tSnap = await tx.get(tRef);
+      if (!tSnap.exists) throw gone('No such tournament.');
+      const t = tSnap.data();
+      const leagueSnap = await tx.get(leaguesRef.doc(t.leagueId));
+      if (!leagueSnap.exists) throw gone('No such league.');
+      const league = leagueSnap.data();
+      const nodes = (t.bracket && t.bracket.nodes) || [];
+      const node = nodes.find((nd) => nd.id === nodeId);
+      const withdrawn = t.withdrawnIds || [];
+      const present = (slot) =>
+        typeof slot === 'string' && slot !== bracket.BYE && !withdrawn.includes(slot);
+      const ids = node ? [node.slotA, node.slotB].filter(present) : [];
+      const snaps = await Promise.all(ids.map((pid) => tx.get(playersRef.doc(pid))));
+      const players = snaps.map((s) => (s.exists ? s.data() : null));
+      if (!canManage(caller, [league]) && !players.some((p) => p && p.uid === caller.uid)) {
+        throw new HttpsError(
+          'permission-denied',
+          'Only one of the two players, an admin of the league, or an app admin may start this match.'
+        );
+      }
+      if (t.status !== 'live') {
+        throw refused(
+          t.status === 'setup' ? `${t.name} hasn’t started yet.` : `${t.name} is over.`
+        );
+      }
+      if (league.status === 'archived') {
+        throw refused(`${league.name} is archived: its matches can’t be started.`);
+      }
+      if (!node) throw gone(`There is no match ${nodeId} in ${t.name}.`);
+      if (node.done) throw refused(`Match ${nodeId} of ${t.name} is decided already.`);
+      if (ids.length !== 2) {
+        throw refused(`Match ${nodeId} of ${t.name} doesn’t have both its players yet.`);
+      }
+      const [a, b] = ids;
+      const names = { [a]: nameOf(players[0], a), [b]: nameOf(players[1], b) };
+      if (players.some((p) => !p)) throw gone('No such player.');
+      if (Array.isArray(data.playerIds)) {
+        const given = data.playerIds.slice().sort().join();
+        if (given !== [a, b].sort().join()) {
+          throw refused(`Match ${nodeId} of ${t.name} is ${names[a]} v ${names[b]}.`);
+        }
+      }
+      if (data.gameType !== undefined && data.gameType !== null && data.gameType !== t.gameType) {
+        throw refused(`${t.name} plays ${t.gameType}-ball.`);
+      }
+      const firstBreak = cleanFirstBreak(data.firstBreak, [a, b]);
+      if (node.matchId) {
+        const liveSnap = await tx.get(matchesRef.doc(node.matchId));
+        if (liveSnap.exists && liveSnap.data().status === 'live') {
+          throw refused(
+            `${names[a]} and ${names[b]} have their match going already. Record or void it first.`
+          );
+        }
+      }
+      // One live match at a time for each, league or tournament (TO11).
+      const blocked = await inTheWay(tx, [a, b], names);
+      if (blocked) throw refused(blocked);
+      const ratings = players.map((p) => p.displayRating);
+      if (!ratings.every((r) => typeof r === 'number' && Number.isFinite(r))) {
+        throw refused('Both players need a rating to set the race.');
+      }
+
+      // The race, locked with the round's bonus (TO3, TO5).
+      const result = races.race(ratings[0], ratings[1], {
+        settings: league.settings,
+        roundBonus: node.bonus || 0,
+      });
+      const race = races.forMatch(a, b, result);
+      const ref = matchesRef.doc();
+      const match = {
+        leagueId: t.leagueId,
+        tournamentId,
+        round: nodeId,
+        playerIds: [a, b],
+        status: 'live',
+        gameType: t.gameType,
+        firstBreak,
+        breakFormat: breaks.formatOf(league.settings && league.settings.breakFormat),
+        race,
+        score: { [a]: 0, [b]: 0 },
+        winnerId: null,
+        startedBy: caller.uid,
+        startedAt: now(),
+        recordedBy: null,
+        finalAt: null,
+      };
+      tx.set(ref, match);
+      tx.update(tRef, {
+        'bracket.nodes': nodes.map((nd) => (nd.id === nodeId ? { ...nd, matchId: ref.id } : nd)),
+      });
+      addAudit(tx, db, {
+        actor: actorOf(caller),
+        action: 'match.start',
+        leagueId: t.leagueId,
+        target: { type: 'match', id: ref.id },
+        after: {
+          playerIds: [a, b],
+          tournamentId,
+          round: nodeId,
+          gameType: t.gameType,
+          firstBreak,
+          breakFormat: match.breakFormat,
+          race,
+        },
+      });
+      const [strong, weak] = result.weaker === 0 ? [b, a] : [a, b];
+      const breaker = firstBreak ? names[firstBreak] : null;
+      return {
+        success: true,
+        message:
+          `Started ${names[a]} v ${names[b]}, ${nodeId} of ${t.name}, ${t.gameType}-ball: ` +
+          `${names[strong]} ${race[strong]} : ${race[weak]} ${names[weak]}` +
+          (node.bonus ? ` (the round adds ${node.bonus})` : '') +
+          '.' +
           (breaker ? ` ${breaker} breaks.` : ''),
         data: { match: { id: ref.id, ...plain(match) }, warning: result.warning },
       };
@@ -409,16 +595,46 @@ function createMatchService({ db, now = () => Timestamp.now() }) {
       const { score, winnerId } = checkScore(match, given, names);
       const leagueRef = leaguesRef.doc(match.leagueId);
       const pairingRef = leagueRef.collection('pairings').doc(pairingId(a, b));
-      const pairingSnap = await tx.get(pairingRef);
+      // A bracket match moves its bracket on, never a pairing (TO9).
+      const inBracket = Boolean(match.tournamentId);
+      const tRef = inBracket ? tournamentsRef.doc(match.tournamentId) : null;
+      const tSnap = inBracket ? await tx.get(tRef) : null;
+      if (inBracket && !tSnap.exists) throw gone('No such tournament.');
+      const pairingSnap = inBracket ? null : await tx.get(pairingRef);
       // The league's pairings, to move its cycle on with this result (D8).
-      const pairings = league ? await readPairings(tx, leagueRef) : [];
+      const pairings = league && !inBracket ? await readPairings(tx, leagueRef) : [];
 
       const finalAt = now();
+      const t = inBracket ? tSnap.data() : null;
+      const bracketMove = inBracket
+        ? tournaments.applyResult(t, match.round, winnerId, finalAt)
+        : null;
       const changes = { status: 'final', score, winnerId, recordedBy: caller.uid, finalAt };
       if (requestId) changes.recordRequestId = requestId;
       tx.update(ref, changes);
       let moved = null;
-      if (pairingSnap.exists) {
+      if (bracketMove) {
+        tx.update(tRef, bracketMove.changes);
+        addAudit(tx, db, {
+          actor: actorOf(caller),
+          action: 'tournament.advance',
+          leagueId: match.leagueId,
+          target: { type: 'tournament', id: tRef.id },
+          after: {
+            node: match.round,
+            matchId: ref.id,
+            winnerId,
+            loserId: winnerId === a ? b : a,
+            nextWin: bracketMove.node.nextWin,
+            nextLose: bracketMove.node.nextLose,
+            walkovers: bracketMove.walkovers,
+            ready: bracketMove.readied,
+            done: bracketMove.done,
+            ...(bracketMove.done ? { champion: bracketMove.changes.winnerId } : {}),
+          },
+        });
+      }
+      if (pairingSnap && pairingSnap.exists) {
         const pairing = pairingSnap.data();
         const counted = {
           played: (pairing.played || 0) + 1,
@@ -445,14 +661,33 @@ function createMatchService({ db, now = () => Timestamp.now() }) {
         after: summary({ ...match, ...changes }),
       });
       const loser = winnerId === a ? b : a;
+      let onward = '';
+      if (bracketMove) {
+        const champion = bracketMove.changes.winnerId;
+        onward = bracketMove.done
+          ? ` ${champion ? names[champion] || 'The winner' : 'Nobody'} wins ${t.name}.`
+          : bracketMove.node.nextWin
+            ? ` ${names[winnerId]} goes on to ${bracketMove.node.nextWin.node}.`
+            : '';
+      }
       return {
         success: true,
         message:
           `${names[winnerId]} won ${score[winnerId]}–${score[loser]} against ${names[loser]}.` +
-          (moved ? ` ${league.name} moves on to cycle ${moved.to}.` : ''),
+          (moved ? ` ${league.name} moves on to cycle ${moved.to}.` : '') +
+          onward,
         data: {
           match: { id: ref.id, ...plain({ ...match, ...changes }) },
           ...(moved ? { cycle: moved.to } : {}),
+          ...(bracketMove
+            ? {
+                tournament: {
+                  id: tRef.id,
+                  status: bracketMove.done ? 'done' : t.status,
+                  winnerId: bracketMove.changes.winnerId || null,
+                },
+              }
+            : {}),
         },
       };
     });
@@ -733,6 +968,9 @@ function createMatchService({ db, now = () => Timestamp.now() }) {
       if (match.status === 'final') {
         // Still a finished match: exactly one at their target.
         winnerId = checkScore(match, score, names).winnerId;
+        if (match.tournamentId && winnerId !== match.winnerId) {
+          throw refused('The winner of a decided bracket match can’t be changed yet.');
+        }
         Object.assign(changes, { winnerId, editedBy: caller.uid, editedAt: now() });
       }
       tx.update(ref, changes);
@@ -786,6 +1024,9 @@ function createMatchService({ db, now = () => Timestamp.now() }) {
         );
       }
       const { score, winnerId } = checkScore(match, data.score, names);
+      if (match.tournamentId && winnerId !== match.winnerId) {
+        throw refused('The winner of a decided bracket match can’t be changed yet.');
+      }
       const [a, b] = match.playerIds;
       if (score[a] === match.score[a] && score[b] === match.score[b]) {
         return { success: true, message: 'Nothing changed.', data: { match: { id: ref.id } } };
@@ -828,11 +1069,18 @@ function createMatchService({ db, now = () => Timestamp.now() }) {
           throw refused('This match is voided already.');
         }
       }
+      // A bracket match: a live one frees its node; a decided one waits (TO8).
+      const inBracket = Boolean(match.tournamentId);
+      if (inBracket && match.status !== 'live') {
+        throw refused('This bracket match is decided: it can’t be voided yet.');
+      }
+      const tRef = inBracket ? tournamentsRef.doc(match.tournamentId) : null;
+      const tSnap = inBracket ? await tx.get(tRef) : null;
       // A forfeit counts its pairing like a result, but isn't one its last (P-402).
       forfeited = match.status === 'forfeit' ? match.leagueId : null;
       const [a, b] = match.playerIds;
       const pairingRef = leaguesRef.doc(match.leagueId).collection('pairings').doc(pairingId(a, b));
-      const pairingSnap = await tx.get(pairingRef);
+      const pairingSnap = inBracket ? null : await tx.get(pairingRef);
       // The pair's other final matches in this league, for the pairing's last.
       const others =
         match.status === 'final'
@@ -849,7 +1097,15 @@ function createMatchService({ db, now = () => Timestamp.now() }) {
 
       const changes = { status: 'void', voidedBy: caller.uid, voidedAt: now(), voidReason: reason };
       tx.update(ref, changes);
-      if (pairingSnap.exists) {
+      if (tSnap && tSnap.exists) {
+        const nodes = (tSnap.get('bracket') || {}).nodes || [];
+        tx.update(tRef, {
+          'bracket.nodes': nodes.map((nd) =>
+            nd.matchId === ref.id ? { ...nd, matchId: null } : nd
+          ),
+        });
+      }
+      if (pairingSnap && pairingSnap.exists) {
         const pairing = pairingSnap.data();
         const update = {};
         if (pairing.liveMatchId === ref.id) update.liveMatchId = null;
