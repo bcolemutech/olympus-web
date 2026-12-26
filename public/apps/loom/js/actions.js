@@ -895,7 +895,21 @@
   // feature's are greyed out, with the reason, out of reach (the server
   // checks it again).
 
-  var TALK_RANGE = 6; // squares: a character's custom action, as Talk (§4.3)
+  // Squares: how near talk and a character's custom actions need you (§4.3;
+  // L-757; the server's is in functions/loom-turn/adjudicate.js).
+  var TALK_RANGE = 6;
+
+  /**
+   * Whether someone is too far off to talk to: a double-click on them walks
+   * into range (L-757). Never a foe, someone down, or in a fight, where
+   * words carry and a double-click is a move toward them.
+   */
+  function outOfTalk(ctx, thing) {
+    if (thing.kind !== 'person' || ctx.fight) return false;
+    var p = thing.person;
+    if (p.down || p.side === 'hostile') return false;
+    return distance(thing.here, thing.cell) > TALK_RANGE;
+  }
 
   /** The custom actions on a row, or none. */
   function customOf(row) {
@@ -1052,7 +1066,8 @@
    * a door, an object's, never an attack). { entry } when it can be done now;
    * { entry, approach: true } when it is only out of reach, so the level walks
    * to the nearest spot it can be done from; null otherwise (the menu opens,
-   * saying why).
+   * saying why). On someone too far off to talk to, the walk is into range
+   * (L-757), `entry` still their Go to for when there is no such walk.
    */
   function primary(ctx, thing) {
     if (ctx.busy) return null;
@@ -1060,6 +1075,7 @@
       return e.primary;
     })[0];
     if (!first) return null;
+    if (outOfTalk(ctx, thing)) return { entry: first, approach: true };
     if (!first.disabled) return { entry: first };
     return first.outOfReach ? { entry: first, approach: true } : null;
   }
@@ -1157,6 +1173,7 @@
 
   var api = {
     LONG: LONG,
+    TALK_RANGE: TALK_RANGE,
     CATEGORIES: CATEGORIES,
     register: register,
     get: get,

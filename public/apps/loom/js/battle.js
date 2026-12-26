@@ -2178,8 +2178,9 @@
   /**
    * A double-click (CK1): the menu's first action, not the menu. On ground a
    * move, on a door opening or closing it, on an object its first action;
-   * out of reach, a walk to the nearest square it can be done from. Never an
-   * attack: on a foe, a move toward them. Where there's nothing it can do
+   * out of reach, a walk to the nearest square it can be done from (for
+   * someone too far off to talk to, one in range that sees them; L-757).
+   * Never an attack: on a foe, a move toward them. Where there's nothing it can do
    * (a turn under way, too few AP), the menu, saying why.
    */
   function doubleTap(point, view) {
@@ -2194,6 +2195,11 @@
       return;
     }
     if (first && approach(picked.thing, ctx)) return;
+    // Nowhere to talk to them from: beside them, if there's a way.
+    if (first && !first.entry.disabled) {
+      first.entry.onSelect();
+      return;
+    }
     openMenuFor(point, picked, ctx);
   }
 
@@ -2225,13 +2231,68 @@
     return spots;
   }
 
+  // Whether nothing that hides stands between two points, in feet: walls,
+  // shut doors and tall objects, by what is seen of the map. The server's
+  // sight (sight.js) sees round corners too, so it agrees wherever this does.
+  function clearSight(compiled, a, b) {
+    var p = [a.x, a.y];
+    var q = [b.x, b.y];
+    var geo = Loom.mapGeometry;
+    if (geo.hits(compiled, p, q, { sight: true }).length) return false;
+    return !compiled.objects.some(function (ob) {
+      var kind = Loom.materials.objectKind(ob.item.kind);
+      var hides =
+        typeof ob.item.blocksSight === 'boolean'
+          ? ob.item.blocksSight
+          : Boolean(kind && kind.blocksSight);
+      return (
+        hides &&
+        ob.rings.some(function (ring) {
+          return ring.some(function (r, i) {
+            return Boolean(geo.meet(p, q, r, ring[(i + 1) % ring.length]));
+          });
+        })
+      );
+    });
+  }
+
   /**
-   * Walks to the nearest square a thing can be used from (CK1): of those in
-   * the grid, seen and free, the one the shortest way leads to, moved to as a
-   * click's Move would (beyond this turn, the rest kept as the plan). False
-   * when no way leads to any.
+   * The square to talk to someone from (L-757): the cheapest to walk to,
+   * seen and free, within the talk range that sees them; null when no way
+   * leads to one. The server's is worked out the same (reach.js).
    */
-  function approach(thing, ctx) {
+  function talkSpot(thing) {
+    var d = battle.data;
+    var range = Loom.actions.TALK_RANGE;
+    var costTo = MP.costsFrom(planFor(null), hereFeet());
+    var compiled = Loom.mapGeometry.compile(MP.geometryOf(d));
+    var them = MP.centreOf(thing.cell);
+    var spots = [];
+    for (var y = Math.max(0, thing.cell.y - range); y <= thing.cell.y + range; y++) {
+      for (var x = Math.max(0, thing.cell.x - range); x <= thing.cell.x + range; x++) {
+        var c = { x: x, y: y };
+        if (x >= d.width || y >= d.height || !known(c) || personAt(c)) continue;
+        var cost = costTo(c);
+        if (cost) spots.push({ cell: c, spot: cost.spot, weight: cost.weight });
+      }
+    }
+    spots.sort(function (a, b) {
+      return (
+        a.weight - b.weight ||
+        distance(a.cell, d.here) - distance(b.cell, d.here) ||
+        a.cell.y - b.cell.y ||
+        a.cell.x - b.cell.x
+      );
+    });
+    for (var i = 0; i < spots.length; i++) {
+      if (clearSight(compiled, spots[i].spot, them)) return spots[i].cell;
+    }
+    return null;
+  }
+
+  // The square to use a door, an object or a feature from: of those in the
+  // grid, seen and free, the one the shortest way leads to, or null.
+  function useSpot(thing) {
     var d = battle.data;
     var best = null;
     spotsFor(thing).forEach(function (c) {
@@ -2241,16 +2302,32 @@
       if (!move || move.beside || !move.path || !same(move.goal, c)) return;
       if (!best || move.path.feet < best.feet) best = { cell: c, feet: move.path.feet };
     });
-    if (!best) return false;
+    return best && best.cell;
+  }
+
+  /**
+   * Walks to the nearest square a thing can be used from (CK1), or someone
+   * talked to from (L-757), moved to as a click's Move would (beyond this
+   * turn, the rest kept as the plan). False when no way leads to any.
+   */
+  function approach(thing, ctx) {
+    var cell = thing.kind === 'person' ? talkSpot(thing) : useSpot(thing);
+    if (!cell) return false;
+    var was = battle.selected;
     battle.selectedDoor = null;
     battle.selectedObject = null;
-    battle.selected = best.cell;
+    battle.selected = cell;
     computePreview();
     Loom.map.render();
-    var move = Loom.actions.entries(ctx, squareThing(best.cell)).filter(function (e) {
+    var move = Loom.actions.entries(ctx, squareThing(cell)).filter(function (e) {
       return e.id === 'battle.move';
     })[0];
-    if (!move || move.disabled) return false;
+    if (!move || move.disabled) {
+      battle.selected = was;
+      computePreview();
+      Loom.map.render();
+      return false;
+    }
     move.onSelect();
     return true;
   }

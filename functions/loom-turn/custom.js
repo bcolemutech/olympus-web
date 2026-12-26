@@ -30,7 +30,8 @@
  * else the id of a character, a place in the save's town, or a location.
  *
  * Reach (§4.3): on a battle map, a feature needs the player in sight and
- * beside it, a character in sight and within TALK_RANGE squares, and a place
+ * beside it, a character in sight and within TALK_RANGE squares (as talk is,
+ * ./adjudicate.js; L-757), and a place
  * or a location needs the player on its own map. Off a battle map, a place
  * in town needs the player standing at it (or, in a town with ground, at its
  * door), a location needs them to be in it, and a character needs them to be
@@ -48,10 +49,6 @@ const npcTypes = require('../loom-canon/npc-types');
 const people = require('./people');
 const { doorStatesOf, carries } = require('./steps');
 const { walksTown, atDoorOf } = require('./town-steps');
-
-// How far from someone a custom action at them can be made, on a battle map,
-// in squares (§4.3: as Talk is).
-const TALK_RANGE = 6;
 
 const live = (e) => Boolean(e) && !e.retired;
 const chebyshev = (a, b) => Math.max(Math.abs(a.x - b.x), Math.abs(a.y - b.y));
@@ -85,7 +82,7 @@ function locate(canonWorld, save, target) {
 
 // What a battle map's reach and sight say of a located thing, or null.
 function onMapRefusal(canonWorld, save, located, map, cell) {
-  const { NOT_SEEN, NOBODY_SEEN, mapTarget } = adjudicate();
+  const { NOT_SEEN, NOBODY_SEEN, TALK_RANGE, tooFarToTalk, mapTarget } = adjudicate();
   if (located.kind === 'place' || located.kind === 'location') {
     const host = maps.hostOf(canonWorld, save);
     return host && host.id === located.id ? null : "You aren't at " + located.name + '.';
@@ -99,9 +96,7 @@ function onMapRefusal(canonWorld, save, located, map, cell) {
   const far = Math.min(...there.squares.map((s) => chebyshev(s, cell)));
   if (located.kind === 'feature')
     return far > 1 ? 'You need to be beside ' + located.name + '.' : null;
-  return far > TALK_RANGE
-    ? 'You need to be closer to ' + located.name + ' (within ' + TALK_RANGE + ' squares).'
-    : null;
+  return far > TALK_RANGE ? tooFarToTalk(located.name) : null;
 }
 
 // Where a character is, off a battle map: with no square of their own, at
@@ -213,7 +208,6 @@ function viewOf(canonWorld, save, thing, { person = false } = {}) {
 }
 
 module.exports = {
-  TALK_RANGE,
   locate,
   reachRefusal,
   refusal,

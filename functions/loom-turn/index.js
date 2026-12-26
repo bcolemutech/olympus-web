@@ -1076,7 +1076,8 @@ async function previewTurn({ save, saveRef, canonWorld }, actionText, proposedAc
     lines.push(
       'Walk ' +
         far(walk) +
-        ' to ' +
+        // Into range to talk (L-757), else beside it.
+        (walk.toward ? ' toward ' : ' to ') +
         walk.name +
         (walk.thisTurn
           ? '.'

@@ -182,9 +182,10 @@ describe('ADJUDICATE: out of sight, out of reach', () => {
     expect(act('open', 'feature:chest', standing(sq(4, 4))).outcome).toBe('success');
   });
 
-  test('looking needs only sight; talking, out of a fight, needs them beside you (#673)', () => {
+  test('looking needs only sight; talking, them near (L-757); a whisper, them beside you', () => {
     expect(act('look', 'feature:chest').outcome).toBe('success');
-    expect(act('talk', 'chr_hermit').constraints).toEqual(['You need to be beside the hermit.']);
+    expect(act('talk', 'chr_hermit').outcome).toBe('success');
+    expect(act('whisper', 'chr_hermit').constraints).toEqual(['You need to be beside the hermit.']);
     expect(act('shove', 'chr_hermit').constraints).toEqual(['You need to be beside the hermit.']);
   });
 
@@ -314,12 +315,11 @@ describe('the GM knows who is where (L-643)', () => {
     expect(entityRefs).toEqual(['chr_ghost']);
   });
 
-  test('beside counts as reach for a hand on someone, and for talk (#673)', () => {
+  test('beside counts as reach for a hand on someone; talk only needs them near (L-757)', () => {
     expect(act('shove', 'chr_hermit', standing(sq(1, 3))).outcome).toBe('success');
     expect(act('shove', 'chr_hermit').constraints).toEqual(['You need to be beside the hermit.']);
-    // Talking too, out of a fight (#673): beside them, not across the room.
     expect(act('talk', 'chr_hermit', standing(sq(1, 3))).outcome).toBe('success');
-    expect(act('talk', 'chr_hermit').constraints).toEqual(['You need to be beside the hermit.']);
+    expect(act('talk', 'chr_hermit').outcome).toBe('success');
     expect(act('talk', 'chr_ghost', standing(sq(1, 3))).constraints).toEqual([NOBODY_SEEN]);
   });
 });
