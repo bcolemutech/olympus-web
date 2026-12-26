@@ -219,6 +219,7 @@ describe('the tools', () => {
       name: 'Chest',
       group: 'furniture',
       size: [3, 2],
+      height: 2, // low enough to climb over (L-758)
       blocksMove: true,
       blocksSight: false,
     });
