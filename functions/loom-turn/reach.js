@@ -1,20 +1,23 @@
 'use strict';
 
 /**
- * Reaching what an action is aimed at (#673): talking with someone,
- * examining or using something needs the player beside it (ADJUDICATE's
- * reach rule, `needsBeside`). When it's out of reach, the rules work out the
- * walk there, for the player to confirm before anything is spent:
+ * Reaching what an action is aimed at (#673): examining or using something
+ * needs the player beside it, and talking with someone needs them in sight
+ * and within TALK_RANGE squares (L-757) (ADJUDICATE's reach rule,
+ * `needsBeside` and `needsTalkRange`). When it's out of reach, the rules work
+ * out the walk there, for the player to confirm before anything is spent:
  *
  *   reachPlan(canonWorld, save, proposedAction, known)
  *     → null                      nothing to reach (no target, in reach, a
  *                                 sight-only action, or nothing the rules
  *                                 know to walk to)
  *     | { refused }               the target can't be reached: unseen, or
- *                                 no way to a square beside it
- *     | { kind: 'map', name, cell, squares, feet, thisTurn }
- *                                 on the battle map: the square beside it to
- *                                 walk to, how far (as movement counts) and
+ *                                 no way to a square it can be done from
+ *     | { kind: 'map', name, cell, squares, feet, thisTurn, toward? }
+ *                                 on the battle map: the square to walk to
+ *                                 (beside it; for talk, `toward` it: the
+ *                                 cheapest to reach that is in range and
+ *                                 sees it), how far (as movement counts) and
  *                                 whether it's reached this turn
  *     | { kind: 'town', name, placeId, placeName }
  *                                 in town, someone at another place: go there
@@ -27,8 +30,9 @@
 const maps = require('../loom-canon/maps');
 const sight = require('../loom-canon/sight');
 const combat = require('../loom-modules/combat');
-const { planStep, doorStatesOf } = require('./steps');
-const { needsBeside, mapTarget } = require('./adjudicate');
+const mapPaths = require('../loom-canon/map-paths');
+const { planStep, moverFor, doorStatesOf } = require('./steps');
+const { needsBeside, needsTalkRange, TALK_RANGE, mapTarget } = require('./adjudicate');
 
 const TRIES = 24;
 // Moves walk there themselves; attacks have their own reach and range (the
@@ -61,21 +65,61 @@ function besideSquares(map, squares, from, standOn) {
   );
 }
 
+// The squares someone can be talked to from (L-757), the cheapest to walk to
+// first: known, free, within TALK_RANGE and seeing them. Those only a closed
+// door leads to come last, the nearest first.
+function* talkSquares(canonWorld, save, map, squares, known) {
+  const { cell: from, point } = maps.positionOf(canonWorld, save);
+  const costTo = mapPaths.costsFrom(moverFor(canonWorld, save, map, { known }), point);
+  const taken = new Set(
+    maps.standingAt(canonWorld, maps.hostOf(canonWorld, save)).map((p) => key(p.cell))
+  );
+  const out = [];
+  for (let y = 0; y < map.height; y++) {
+    for (let x = 0; x < map.width; x++) {
+      const c = { x, y };
+      if (!squares.some((s) => chebyshev(s, c) <= TALK_RANGE)) continue;
+      if (taken.has(key(c)) || (known && !known[key(c)])) continue;
+      const cost = costTo(c);
+      out.push({ c, weight: cost ? cost.weight : Infinity, spot: cost ? cost.spot : null });
+    }
+  }
+  out.sort(
+    (a, b) =>
+      (a.weight === b.weight ? 0 : a.weight - b.weight) ||
+      chebyshev(a.c, from) - chebyshev(b.c, from) ||
+      a.c.y - b.c.y ||
+      a.c.x - b.c.x
+  );
+  const doors = doorStatesOf(save, map.id);
+  const eyes = maps.viewerOf(canonWorld, save);
+  for (const { c, spot } of out) {
+    const viewer = { ...eyes, cell: c, point: spot || undefined };
+    if (squares.some((s) => sight.sees(map, viewer, s, doors))) yield c;
+  }
+}
+
 function mapPlan(canonWorld, save, proposedAction, known) {
   const { map, cell: from } = maps.positionOf(canonWorld, save);
   if (!map) return null;
   const inFight = Boolean(combat.play.fightOf(save));
-  if (!needsBeside(proposedAction.verb, inFight)) return null;
+  const talking = needsTalkRange(proposedAction.verb, inFight);
+  if (!talking && !needsBeside(proposedAction.verb, inFight)) return null;
+  const range = talking ? TALK_RANGE : 1;
   const inSight = sight.inSight(map, maps.viewerOf(canonWorld, save), doorStatesOf(save, map.id));
   for (const target of proposedAction.targets || []) {
     const thing = mapTarget(canonWorld, save, map, target);
     if (!thing || thing.door) continue;
     if (!thing.squares.some((s) => inSight[key(s)])) return null; // ADJUDICATE says so
-    if (thing.squares.some((s) => chebyshev(s, from) <= 1)) return null; // in reach
-    const squares = besideSquares(map, thing.squares, from, !thing.person).filter(
-      (c) => !known || known[key(c)]
-    );
-    for (const c of squares.slice(0, TRIES)) {
+    if (thing.squares.some((s) => chebyshev(s, from) <= range)) return null; // in reach
+    const squares = talking
+      ? talkSquares(canonWorld, save, map, thing.squares, known)
+      : besideSquares(map, thing.squares, from, !thing.person).filter(
+          (c) => !known || known[key(c)]
+        );
+    let tries = 0;
+    for (const c of squares) {
+      if (tries++ >= TRIES) break;
       if (c.x === from.x && c.y === from.y) return null;
       const step = planStep(canonWorld, save, { cell: c }, known);
       if (step.refused || step.exit) continue;
@@ -88,6 +132,7 @@ function mapPlan(canonWorld, save, proposedAction, known) {
         // How far, in feet (L-922).
         feet: step.feet,
         thisTurn: !step.turn.plan,
+        ...(talking ? { toward: true } : {}),
       };
     }
     return { refused: "There's no way to " + thing.name + ' from here.' };
@@ -97,7 +142,8 @@ function mapPlan(canonWorld, save, proposedAction, known) {
 
 // In town: someone at another place in it (a character's `placeId`).
 function townPlan(canonWorld, save, proposedAction) {
-  if (save.mapId || !needsBeside(proposedAction.verb, false)) return null;
+  const { verb } = proposedAction;
+  if (save.mapId || !(needsBeside(verb, false) || needsTalkRange(verb, false))) return null;
   for (const target of proposedAction.targets || []) {
     const person = (canonWorld.characters || {})[target];
     if (!person || person.retired || !person.placeId) continue;

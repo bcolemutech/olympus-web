@@ -2,8 +2,8 @@
 
 /**
  * Confirm first, walk there, then act (#673), with Gemini stubbed, under
- * both built-in systems: talking with someone or examining or using a thing
- * needs the player beside it (out of a fight); a typed action out of reach,
+ * both built-in systems: examining or using a thing needs the player beside
+ * it, and talking with someone within 6 squares (L-757), out of a fight; a typed action out of reach,
  * and every one of the GM's suggestions, answers with what it would do (the
  * walk, the action, any roll, its cost), spending nothing; Do it walks over
  * (on a battle map, or to the place in town) and then acts; anything else
@@ -200,8 +200,8 @@ describe.each(Object.keys(mockCases))('confirm first under %s', (id) => {
     const asked = await type(ref, 'talk to Mira');
     expect(asked).toMatchObject({ refused: true, confirm: { action: 'talk to Mira' } });
     expect(asked.confirm.lines).toEqual([
-      // 30.4 ft to the square beside her (L-922).
-      'Walk 30 ft to Mira.',
+      // Into range, 6 squares from her, not beside her (L-757).
+      'Walk 5 ft toward Mira.',
       'Then: Talk to Mira.',
       'No roll.',
       'Costs 2 AP.',
@@ -215,10 +215,10 @@ describe.each(Object.keys(mockCases))('confirm first under %s', (id) => {
 
     const done = await confirm(ref);
     save = await saved(ref);
-    expect(beside(save.cell, { x: 9, y: 1 })).toBe(true);
+    expect(save.cell).toEqual({ x: 3, y: 3 });
     expect(save.pending).toBeUndefined();
-    // The 30.4 ft walked, 7 AP (L-922), and the 2 AP the words cost (L-832).
-    expect(save.turn.ap).toBe(20 - 7 - 2);
+    // The 5 ft walked, 1 AP, and the 2 AP the words cost (L-832).
+    expect(save.turn.ap).toBe(20 - 1 - 2);
     expect(done.narration).toMatch(/She looks up\.$/);
     // Talking rolls nothing, and INTERPRET was asked once, when typed.
     expect(done.roll).toBeUndefined();
@@ -228,13 +228,23 @@ describe.each(Object.keys(mockCases))('confirm first under %s', (id) => {
     expect(last.resolution.roll).toBeUndefined();
   });
 
-  test('typed, in reach: done at once, no card, no roll', async () => {
-    const ref = await onTheMap(`${id}-near`, { x: 8, y: 1 });
+  test('typed, in reach (6 squares; L-757): done at once, no card, no roll', async () => {
+    const ref = await onTheMap(`${id}-near`, { x: 3, y: 1 });
     mockState.intent = { verb: 'talk', targets: ['mira'], params: {} };
     const answer = await type(ref, 'talk to Mira');
     expect(answer.confirm).toBeUndefined();
     expect(answer.narration).toBe('She looks up.');
     expect(answer.roll).toBeUndefined();
+    expect((await saved(ref)).cell).toEqual({ x: 3, y: 1 });
+  });
+
+  test('a whisper still walks to beside them (L-757)', async () => {
+    const ref = await onTheMap(`${id}-whisper`, { x: 3, y: 1 });
+    mockState.intent = { verb: 'whisper', targets: ['mira'], params: {} };
+    const asked = await type(ref, 'whisper to Mira');
+    expect(asked.confirm.lines[0]).toMatch(/^Walk \d+ ft to Mira\.$/);
+    await confirm(ref);
+    expect(beside((await saved(ref)).cell, { x: 9, y: 1 })).toBe(true);
   });
 
   test('anything else drops what was waiting; Do it then has nothing to do', async () => {

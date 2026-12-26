@@ -13,8 +13,9 @@
  *     test.js), under both built-in systems;
  *   - a click on a region map and on the world map opens a menu;
  *   - a double-click moves, opens a door, walks to the nearest square for a
- *     far door, and on a foe never attacks (it moves toward them); on a town
- *     and the world map it is the move there;
+ *     far door, and on a foe never attacks (it moves toward them); on someone
+ *     too far off to talk to, it walks into range (L-757); on a town and the
+ *     world map it is the move there;
  *   - with touch emulated, a tap opens the menu, and a double tap is two taps;
  *   - the menu works with the arrow keys, Enter and Escape; a long one is
  *     grouped by category, a group opening its own list.
@@ -32,6 +33,7 @@ const { BUILT_IN } = require('../functions/loom-canon/systems');
 const sheets = require('../functions/loom-canon/sheets');
 const apRules = require('../functions/loom-canon/ap');
 const geo = require('../functions/loom-canon/map-geometry');
+const sight = require('../functions/loom-canon/sight');
 const { battleView, turnView } = require('../functions/loom-turn/map-view');
 const { VAULT } = require('./helpers/vault');
 const { serveFixtures } = require('./helpers/fixture-server');
@@ -434,6 +436,77 @@ describe('a double-click on a battle map (CK1)', () => {
       await beside.close();
     }
   );
+
+  // Odo, east of the gate, with something to ask him (L-754), and the player
+  // in the far corner: too far to talk to him.
+  const ODO = {
+    id: 'odo',
+    name: 'Odo',
+    x: 10,
+    y: 5,
+    actions: [{ id: 'rumours', label: 'Ask for rumours', category: 'talk', cost: 2 }],
+  };
+  const openGate = (sent) => {
+    sent.data.geometry.doors[0].state = 'open';
+    return sent;
+  };
+
+  withBrowser('on someone too far to talk to: walks into range that sees them', async () => {
+    const page = await newPage();
+    await showBattle(page, openGate(sentTo(system, { x: 1, y: 3 }, { people: [ODO] })));
+    let at = await squareAt(page, ODO);
+    await page.mouse.click(at.x, at.y);
+    await page.waitForSelector('.loom-map-menu');
+    const rumours = (await menuOf(page)).items.find((i) => i.label === 'Ask for rumours');
+    expect(rumours).toEqual({
+      label: 'Ask for rumours',
+      note: 'Get closer: within 6 squares.',
+      disabled: true,
+    });
+    await page.keyboard.press('Escape');
+    await page.waitForTimeout(500);
+    at = await squareAt(page, ODO);
+    await page.mouse.dblclick(at.x, at.y);
+    const calls = await callsOf(page);
+    expect(calls).toHaveLength(1);
+    expect(calls[0][0]).toBe('moveToCell');
+    const to = calls[0][1];
+    // In range, on this side of the gate still, and he is seen from there.
+    expect(Math.max(Math.abs(to.x - ODO.x), Math.abs(to.y - ODO.y))).toBeLessThanOrEqual(6);
+    expect(to.x).toBeLessThan(6);
+    const world = { battleMaps: { bm_vault: VAULT() } };
+    expect(sight.sees(world.battleMaps.bm_vault, { cell: to }, ODO, { gate: 'open' })).toBe(true);
+    expect(page.errors).toEqual([]);
+    // From there, what he offers can be done.
+    const near = await newPage();
+    await showBattle(near, openGate(sentTo(system, to, { people: [ODO] })));
+    at = await squareAt(near, ODO);
+    await near.mouse.click(at.x, at.y);
+    await near.waitForSelector('.loom-map-menu');
+    const offered = (await menuOf(near)).items.find((i) => i.label === 'Ask for rumours');
+    expect(offered.disabled).toBe(false);
+  });
+
+  withBrowser('on someone no walk reaches beside: still walks into range', async () => {
+    const page = await newPage();
+    const sent = openGate(sentTo(system, { x: 1, y: 6 }, { people: [ODO] }));
+    // A counter round him, seen over but not walked through.
+    sent.data.geometry.walls.push({
+      id: 'counter',
+      material: 'stone',
+      height: 3,
+      blocksSight: false,
+      points: 'M45 20L60 20L60 35L45 35L45 20',
+    });
+    await showBattle(page, sent);
+    const at = await squareAt(page, ODO);
+    await page.mouse.dblclick(at.x, at.y);
+    const calls = await callsOf(page);
+    expect(calls).toHaveLength(1);
+    const to = calls[0][1];
+    expect(Math.max(Math.abs(to.x - ODO.x), Math.abs(to.y - ODO.y))).toBeLessThanOrEqual(6);
+    expect(page.errors).toEqual([]);
+  });
 
   withBrowser('on an object beside you: its first action', async () => {
     const page = await newPage();

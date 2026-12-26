@@ -68,12 +68,17 @@ const SIGHT_ONLY =
 const PLAIN =
   /^(look|examine|inspect|study|read|watch|observe|peer|glance|listen|talk|speak|ask|tell|say|greet|chat|whisper|call|wave|nod)/;
 
-// Actions done at someone's side (#673): talking with them, and looking
-// closely at a thing. Out of a fight they need the player beside the target,
-// as anything physical does; in a fight, words carry (L-821: talking a foe
-// down) and only the physical needs reach.
-const CLOSE =
-  /^(talk|speak|ask|tell|say|greet|chat|whisper|question|haggle|bargain|examine|inspect|study|read)/;
+// Actions done at something's side (#673): looking closely at it, and a
+// whisper. Out of a fight they need the player beside the target, as anything
+// physical does; in a fight, words carry (L-821: talking a foe down) and only
+// the physical needs reach.
+const CLOSE = /^(whisper|examine|inspect|study|read)/;
+
+// Talking with someone (L-757; planning/npc-types.md §4.8): out of a fight it
+// needs them in sight and within TALK_RANGE squares, not beside, as their
+// custom actions do (./custom.js).
+const TALKING = /^(talk|speak|ask|tell|say|greet|chat|question|haggle|bargain)/;
+const TALK_RANGE = 6;
 
 /** Whether an action needs no roll unless someone resists it (#673). */
 function needsNoRoll(verb) {
@@ -83,7 +88,18 @@ function needsNoRoll(verb) {
 /** Whether an action needs the player beside what it is aimed at (#673). */
 function needsBeside(verb, inFight) {
   const v = String(verb || '');
+  if (needsTalkRange(v, inFight)) return false;
   return !SIGHT_ONLY.test(v) || (!inFight && CLOSE.test(v));
+}
+
+/** Whether an action is talk that needs its target within TALK_RANGE (L-757). */
+function needsTalkRange(verb, inFight) {
+  return !inFight && TALKING.test(String(verb || ''));
+}
+
+/** The line for someone too far off to talk to. */
+function tooFarToTalk(name) {
+  return 'You need to be closer to ' + name + ' (within ' + TALK_RANGE + ' squares).';
 }
 
 /**
@@ -1634,8 +1650,9 @@ function mapTarget(canonWorld, characterState, map, target) {
 // On a battle map (planning/the-loom-movement-and-vision.md §5; L-636 /
 // #459): an action aimed at something out of sight is turned down, and a
 // physical one at something out of reach (you must be on or beside its
-// square; a feature on an obstacle counts from beside it). Doors keep their
-// own reach rule (evaluateDoorAttempt). A line to say, or null.
+// square; a feature on an obstacle counts from beside it), or talk with
+// someone too far off (L-757). Doors keep their own reach rule
+// (evaluateDoorAttempt). A line to say, or null.
 function outOfSightOrReach(proposedAction, characterState, canonWorld) {
   const { map, cell } = maps.positionOf(canonWorld || {}, characterState);
   if (!map) return null;
@@ -1645,14 +1662,20 @@ function outOfSightOrReach(proposedAction, characterState, canonWorld) {
     doorStatesOf(characterState, map.id)
   );
   const seen = (square) => Boolean(inSight[square.x + ',' + square.y]);
-  const near = (square) => Math.max(Math.abs(square.x - cell.x), Math.abs(square.y - cell.y)) <= 1;
-  const physical = needsBeside(proposedAction.verb, Boolean(combat.play.fightOf(characterState)));
+  const within = (n) => (square) =>
+    Math.max(Math.abs(square.x - cell.x), Math.abs(square.y - cell.y)) <= n;
+  const inFight = Boolean(combat.play.fightOf(characterState));
+  const physical = needsBeside(proposedAction.verb, inFight);
+  const talking = needsTalkRange(proposedAction.verb, inFight);
   for (const target of proposedAction.targets || []) {
     const thing = mapTarget(canonWorld, characterState, map, target);
     if (!thing) continue;
     if (!thing.squares.some(seen)) return thing.person ? NOBODY_SEEN : NOT_SEEN;
-    if (physical && !thing.door && !thing.squares.some(near)) {
+    if (physical && !thing.door && !thing.squares.some(within(1))) {
       return 'You need to be beside ' + thing.name + '.';
+    }
+    if (talking && !thing.door && !thing.squares.some(within(TALK_RANGE))) {
+      return tooFarToTalk(thing.name);
     }
   }
   return null;
@@ -2874,6 +2897,9 @@ module.exports = {
   adjudicateAction,
   setOutWalk,
   needsBeside,
+  needsTalkRange,
+  tooFarToTalk,
+  TALK_RANGE,
   needsNoRoll,
   mapTarget,
   rollDie,
