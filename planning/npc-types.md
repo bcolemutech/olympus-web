@@ -1,6 +1,6 @@
 # The Loom — NPC Types and Interactions — Design Document v0.1
 
-**Status:** Decided (2026-10-11); **refreshed 2026-12-19** (§3.1), since Phase 7 shipped custom actions (L-743) and moved conversations to an epic of their own, and L-392 shipped wary figures. Sub-issues L-751 to L-756 filed as #1070–#1075 (§6). **L-751 built 2026-12-19:** types, a person's rules and laws in canon, `set_npc_types`, and grading at rubric 19. **L-752 built 2026-12-19:** the PEOPLE section and laws in NARRATE's prompt, types set aside per save. **L-753 built 2026-12-19:** INTERPRET marks crimes against the laws; guards in sight challenge, or turn hostile at violence, through wary figures; NARRATE narrates the response. **L-754 built 2026-12-19:** a type's interactions as custom actions in Talk, answered from canon lore the person would know, a rule overridable per type with `interactionRules`. **L-755 built 2026-12-20:** the People panel lists each person's types, primary first, with set-aside ones struck through and their reason; tokens on battle maps carry a type badge, sixteen monochrome icons drawn in code (`badges.js`). **L-756 under way 2026-12-20:** The Border March given types, laws, a racketeer type of its own and a watch at the Fort Gate; a custom action may carry the crime it is (`crime: { law, kind }`), so a theft can be done by a click.
+**Status:** Decided (2026-10-11); **refreshed 2026-12-19** (§3.1), since Phase 7 shipped custom actions (L-743) and moved conversations to an epic of their own, and L-392 shipped wary figures. Sub-issues L-751 to L-756 filed as #1070–#1075 (§6). **L-751 built 2026-12-19:** types, a person's rules and laws in canon, `set_npc_types`, and grading at rubric 19. **L-752 built 2026-12-19:** the PEOPLE section and laws in NARRATE's prompt, types set aside per save. **L-753 built 2026-12-19:** INTERPRET marks crimes against the laws; guards in sight challenge, or turn hostile at violence, through wary figures; NARRATE narrates the response. **L-754 built 2026-12-19:** a type's interactions as custom actions in Talk, answered from canon lore the person would know, a rule overridable per type with `interactionRules`. **L-755 built 2026-12-20:** the People panel lists each person's types, primary first, with set-aside ones struck through and their reason; tokens on battle maps carry a type badge, sixteen monochrome icons drawn in code (`badges.js`). **L-756 under way 2026-12-20:** The Border March given types, laws, a racketeer type of its own and a watch at the Fort Gate; a custom action may carry the crime it is (`crime: { law, kind }`), so a theft can be done by a click. **L-757 and L-758 filed 2026-12-26** (#1099, #1100) from the hand test (§3.2): talking within 6 squares in sight, and climbing low obstacles.
 **Project:** Olympus (`olympus-dfa00`)
 **Epic:** L-750 (#528)
 **Phase:** 8 — People and trade ([`roadmap.md`](./roadmap.md) §4)
@@ -88,6 +88,16 @@ Put to the user after Phase 7 shipped. Items marked † took the recommendation 
 | RF5 †   | The challenge's check           | **A setting of the world's guard type** (`challenge: { says, check? }`, checked against the world's system), as systems are data; with no check, the GM's narration settles it. Tested with the d20 and dice-pool built-ins                                               |
 | RF6 †   | Badges                          | **Drawn in code** as small monochrome icons on the token's rim, on every map; a world's own type picks one of the built-in icons. Tokens shipped with L-930, so nothing else is waited for                                                                                |
 
+### 3.2 Found in the hand test (2026-12-26)
+
+Playing L-756, the player couldn't reach Odo Pell at the Drowned Rat. He was 8 squares from the door, so his actions said "Get closer". Double-clicking him walked nowhere, and walking beside him was impossible: the bar's traced end closed the aisle behind the counter, though the art shows it open. The data was fixed at once (the bar's end removed). The questions it raised were put to the user.
+
+| ID      | Question                                   | Decision                                                                                                                                                                                                                                                                                                                                                                                                                                                                 |
+| ------- | ------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| **HT1** | How close you must be to talk to someone   | **Within 6 squares and in sight**, for all talk on a battle map: Talk, a typed "talk to…" and a person's menu actions, as custom actions already were. Replaces #673's rule that talking out of a fight needs the player beside them. Double-clicking someone out of range walks to the nearest square in range that sees them. Handing things over, a whisper, a pickpocket and anything physical still need the player beside them. In town, unchanged: the same place |
+| **HT2** | Stopping people being out of walking reach | **Low obstacles can be climbed over**, not walked through: a counter, a table, barrels or a fence costs extra AP to climb, so it is never a wall. A system can turn climbing off. An author check for what no walk reaches was not chosen                                                                                                                                                                                                                                |
+| **HT3** | How the work is tracked                    | **Two stories under L-750**: L-757 (talk reach) and L-758 (climbing), one PR each. L-756's hand test finishes after them, then L-750 closes                                                                                                                                                                                                                                                                                                                              |
+
 ---
 
 ## 4. Design
@@ -167,6 +177,22 @@ This epic adds the criteria planned for it ([`the-loom-grading.md`](./the-loom-g
 - **Settlement:** a spread of types for its size (10), by the tiers in AS3.
 - **Quality:** a settlement's residents span types (variety).
 
+### 4.8 Talk reach (HT1; L-757)
+
+- **The rule:** on a battle map, talking with someone needs them in sight and within `TALK_RANGE` (6 squares, Chebyshev, as `functions/loom-turn/custom.js` has it). This covers the talk verbs ADJUDICATE's `CLOSE` lists (talk, speak, ask, tell, say, greet, chat, question, haggle, bargain), Talk to a wary figure and a person's custom actions. `whisper` and the close looking verbs (examine, inspect, study, read) still need the player beside them, as anything physical does. In a fight words still carry, as before.
+- **One range:** `TALK_RANGE` is defined once on the server and once on the page, and both read it.
+- **Walking closer:** `reach.js` plans a walk only when the person is out of sight or beyond the range. The walk ends at the nearest square, free and known, within the range that sees them. The battle view's double-click on a person out of range does the same (`approach`, `spotsFor` for people), so a menu action greyed "Get closer" is one double-click away.
+- **NARRATE:** its people line keeps saying who is beside the player, for a hand on someone.
+- **Tests:** talk at 5 squares in sight acts with no walk. At 8 squares it walks to a square within 6 that sees them. Someone within range whom no walk can reach beside, like Odo behind a closed bar, is talked to. A whisper still walks to beside them. The menu and the double-click are tested headless.
+
+### 4.9 Climbing low obstacles (HT2; L-758)
+
+- **What can be climbed:** a wall or an object that blocks movement and stands at most `CLIMB_HEIGHT` high (4 ft): a counter, a table, barrels, a fence, a low wall. Higher ones, and ground's ledges past `STEP_UP`, still block. Sight is unchanged: low things are already seen over.
+- **Its cost:** a new AP spend, `climb`, paid once for each low thing crossed, on top of the move's length (as a closed door's `door` is). The default is 4 in both built-ins. A system sets its own in `ap.costs.climb`, or `'never'` to turn climbing off. Traits and conditions change it as they change any spend (`costs: { climb }`). With AP off, a climb is free, like a step.
+- **Paths:** `map-paths.js` (both copies) treats a low blocker's edges as climbable crossings, not walls. The planner prices them, so a path goes round when that is cheaper and climbs only when it is the way, or the cheaper one. Figures and spawns walk by the same planner.
+- **Shown and told:** the move preview's cost says it climbs ("climb over the bar"). The walk's result names what was climbed, so NARRATE can tell it, and the innkeeper can object.
+- **Tests:** under the d20 and dice-pool built-ins with different `climb` costs, and with `'never'`. A path round a low table when that is cheaper. A climb over the bar when it is the only way. A wall above 4 ft never climbed. A trait's price applied. The cost shown in the preview.
+
 ---
 
 ## 5. Exit criterion
@@ -187,8 +213,10 @@ Clicking a guard and an innkeeper offers different actions. The guard acts as th
 | L-754 | **Interactions:** rumours, the way, work and blessing as built-in custom actions by type, answered from canon lore                                           | #1073 | L-751       | Sonnet |
 | L-755 | **Showing types:** the People panel, token badges                                                                                                            | #1074 | L-751       | Sonnet |
 | L-756 | **Testing L-750 by hand:** The Border March given types and laws over MCP, and the exit criterion played on a desktop and an iPad                            | #1075 | L-751–L-755 | Sonnet |
+| L-757 | **Talk reach** (HT1, §4.8): talking within 6 squares in sight, and double-clicking someone walks into range                                                  | #1099 | —           | Sonnet |
+| L-758 | **Climbing low obstacles** (HT2, §4.9): a `climb` AP spend over low walls and objects, paths that climb, a system's setting                                  | #1100 | —           | Opus   |
 
-**Order:** L-751 first. L-752 and L-754 can follow side by side; L-753 follows L-752; L-755 any time after L-751; L-756 last.
+**Order:** L-751 first. L-752 and L-754 can follow side by side; L-753 follows L-752; L-755 any time after L-751; L-756 last. L-757 and L-758 (filed 2026-12-26 from L-756's hand test, §3.2) come before L-756 is finished.
 
 ---
 
