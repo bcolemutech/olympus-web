@@ -869,6 +869,9 @@ function createMatchService({ db, now = () => Timestamp.now() }) {
   async function undoGame(who, data) {
     const rack = cleanRack(data.rack);
     const requestId = cleanRequestId(data.requestId);
+    // Null, sent, is a rack seen with no request ID (the games editor's); not
+    // sent at all, the last rack whoever scored it (#1079).
+    const named = data.requestId !== undefined;
     return db.runTransaction(async (tx) => {
       const { ref, match, names, games } = await readLive(tx, who, data.matchId, 'score');
       if (rack > games.length) {
@@ -882,7 +885,7 @@ function createMatchService({ db, now = () => Timestamp.now() }) {
         throw refused(`Only the last rack can be undone, and rack ${games.length} came after it.`);
       }
       const last = games[rack - 1];
-      if (requestId && last.requestId !== requestId) {
+      if (named && (last.requestId || null) !== requestId) {
         throw refused(`Rack ${rack} was scored again since: it is someone else’s now.`);
       }
       const [a, b] = match.playerIds;
