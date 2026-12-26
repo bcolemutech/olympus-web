@@ -377,6 +377,11 @@ function layerWarnings(map) {
   const reached = mapPaths.squaresReached(map, map.entries || []);
   // Locked doors open (L-394): what lies behind one isn't walled in.
   const unlocked = mapPaths.squaresReached(map, map.entries || [], { open: () => true });
+  // And low things are climbed over (L-758).
+  const climbed = mapPaths.squaresReached(map, map.entries || [], {
+    open: () => true,
+    climb: true,
+  });
   const near = (f, by) =>
     [-1, 0, 1].some((dx) => [-1, 0, 1].some((dy) => by[`${f.x + dx},${f.y + dy}`]));
   return (map.features || [])
@@ -385,7 +390,10 @@ function layerWarnings(map) {
       near(f, unlocked)
         ? `${f.name} at (${f.x}, ${f.y}) is behind a locked door: only someone who opens it ` +
           'gets there.'
-        : `Nobody can reach ${f.name} at (${f.x}, ${f.y}) from an entry: it's walled in.`
+        : near(f, climbed)
+          ? `${f.name} at (${f.x}, ${f.y}) is only reached by climbing over something low ` +
+            '(at most 4 ft).'
+          : `Nobody can reach ${f.name} at (${f.x}, ${f.y}) from an entry: it's walled in.`
     );
 }
 

@@ -161,7 +161,8 @@ function planTurn({ me, foes, friends = [], occupied, map, doors = {}, health = 
     mapPaths.planner(map, {
       width,
       states: shut,
-      prices: onAp ? me.prices : undefined,
+      // With AP off, over something low is a step more of their speed (L-758).
+      prices: onAp ? me.prices : { climb: 1 },
       // Nor do they walk off a drop (L-923).
       drops: 'never',
       ...(goal === true

@@ -133,7 +133,12 @@ function apNoteOf(condition) {
     notes.push(String(mod).replace(/^\s*-/, '−') + ' AP');
   }
   const costs = isObject(condition.costs) ? condition.costs : {};
-  const named = { move: 'moving', difficult: 'difficult ground', attack: 'attacking' };
+  const named = {
+    move: 'moving',
+    difficult: 'difficult ground',
+    climb: 'climbing',
+    attack: 'attacking',
+  };
   for (const [spend, value] of Object.entries(costs)) {
     const what = named[spend] || spend;
     if (spend === 'difficult' && costs.move === value) continue; // said with moving

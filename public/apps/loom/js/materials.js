@@ -27,13 +27,14 @@
   //                    the road, read through wildOf with a world's own
   //                    materials and its `wilds` overrides (checkWilds)
   //   OBJECT_KINDS   [{ id, name, group, size, art, blocksMove?, blocksSight?,
-  //                    decor?, onWall? }]
+  //                    decor?, onWall?, height? }]
   //                    movement is blocked and sight isn't unless it says;
   //                    decor (L-945 / #799) only dresses a room: no click
   //                    menu, never noticed or searched, said in "What's here?"
   //                    only when it's alone, and blocking movement only when
   //                    it's over 2.5 ft both ways (and not `blocksMove:
-  //                    false`, a flat one's); onWall hangs on a wall
+  //                    false`, a flat one's); onWall hangs on a wall;
+  //                    height (ft) is a low one's, climbed over (L-758)
   //   FALLBACK_ART   the box with a question mark
   //
   // Art sets (planning/game-art.md §4.3, AR3, AR7, EN1, EN2; L-944 / #798):
@@ -270,6 +271,32 @@
       return item.kind === kind;
     });
   }
+
+  // How high the kinds that can be climbed over stand, in feet (L-758; HT2,
+  // map-paths.js CLIMB_HEIGHT), for an object with no `height` of its own.
+  // The rest have none: too tall (a statue), or nothing to climb over (a
+  // fire, a well).
+  var LOW_KINDS = {
+    chest: 2,
+    table: 2.5,
+    chair: 3,
+    bench: 1.5,
+    bed: 2,
+    desk: 2.5,
+    barrel: 3,
+    crate: 3,
+    sarcophagus: 3,
+    altar: 3.5,
+    console: 3.5,
+    anvil: 2.5,
+    cart: 4,
+    log: 2,
+    sacks: 2,
+    'crate-pile': 4,
+  };
+  Object.keys(LOW_KINDS).forEach(function (id) {
+    OBJECT_BY_ID[id].height = LOW_KINDS[id];
+  });
 
   // ── A world's own ground (L-713) ──────────────────────────────────────
 

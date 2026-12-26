@@ -137,7 +137,8 @@ function materialTools({ studio, writer, worldFor }) {
         'banner, a plant, books, bottles, straw, a puddle, chains; L-945) only dresses a room: ' +
         'no click menu, never noticed or searched, and blocking movement only when over 2.5 ft ' +
         'both ways (blocksMove false: never, a flat one like straw); onWall ones hang on a ' +
-        'wall. dress_room fills a zone with them.',
+        'wall. dress_room fills a zone with them. One with a `height` (ft) is low enough to ' +
+        'climb over, for AP, unless the object’s own `height` is above 4 (L-758).',
       inputSchema: {
         worldId: worldId.optional(),
         group: z.string().max(40).optional().describe('Only this group, like "furniture".'),
@@ -162,6 +163,8 @@ function materialTools({ studio, writer, worldFor }) {
             blocksSight: known ? known.blocksSight === true : undefined,
             // Decor only dresses a room (L-945): its blocksMove is for big pieces only.
             decor: known && known.decor ? true : undefined,
+            // A low one is climbed over (L-758).
+            height: known ? known.height : undefined,
             onWall: known && known.onWall ? true : undefined,
             ...(args.worldId ? { art: catalog.artFor({ kind: id }, own).from } : {}),
             ownKind: args.worldId && !known ? true : undefined,

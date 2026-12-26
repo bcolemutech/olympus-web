@@ -146,7 +146,10 @@
     return null;
   }
 
-  /** What a move costs, and when it gets there: "8 AP · this turn". */
+  /**
+   * What a move costs, when it gets there and what it climbs over (L-758):
+   * "8 AP · this turn · climbs over the bar".
+   */
   function costLine(ctx, preview) {
     var when;
     if (!preview.short) when = 'this turn';
@@ -158,6 +161,9 @@
       (apOff(ctx) ? Math.round(preview.feet) + ' ft' : preview.cost + ' AP') +
       ' · ' +
       when +
+      ((preview.climbs || []).length
+        ? ' · climbs over ' + listOf(preview.climbs).replace(/ or /, ' and ')
+        : '') +
       (preview.doors.length ? ' · opens ' + listOf(preview.doors).replace(/ or /, ' and ') : '')
     );
   }

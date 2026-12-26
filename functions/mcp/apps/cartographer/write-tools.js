@@ -512,12 +512,15 @@ function squareFor(world, host, spec, selfId) {
 }
 
 // Whether a square can be walked to from an entry (L-394): a warning when
-// it can only through a locked door, or not at all.
+// it can only through a locked door, or by climbing (L-758), or not at all.
 function reachWarning(map, cell, what) {
   const key = `${cell.x},${cell.y}`;
   if (mapPaths.squaresReached(map, map.entries || [])[key]) return null;
   if (mapPaths.squaresReached(map, map.entries || [], { open: () => true })[key]) {
     return `${what} on ${map.name} is behind a locked door: only someone who opens it gets there.`;
+  }
+  if (mapPaths.squaresReached(map, map.entries || [], { open: () => true, climb: true })[key]) {
+    return `${what} on ${map.name} is only reached by climbing over something low (at most 4 ft).`;
   }
   return `Nobody can reach ${what} from an entry of ${map.name}: it's walled in.`;
 }

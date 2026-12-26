@@ -138,7 +138,7 @@
     wallsLow: null, // the walls-low button (L-953): null until read from the device
     fadeAt: 0, // when the walls last faded for what is behind them
     fadeTimer: 0, // the throttled check waiting, for the pointer
-    preview: null, // the move to the selected cell: { path, walked, rest, stop, end, short, cost, feet, turns } or { none }
+    preview: null, // the move to the selected cell: { path, walked, rest, stop, end, short, cost, feet, turns, doors, climbs } or { none }
     pending: null, // a move sent: { mapId, points } in feet, for the walk when it lands
     anim: null, // the token's walk: { cells, t0 }
     playback: null, // everyone else's turns playing out (L-828): { steps, t0, end }
@@ -680,6 +680,14 @@
       doors: move.path.doors.map(function (door) {
         return doorName(door.id);
       }),
+      // What it climbs over, each named once (L-758).
+      climbs: move.path.climbs
+        .map(function (low) {
+          return low.name;
+        })
+        .filter(function (name, i, all) {
+          return all.indexOf(name) === i;
+        }),
     };
   }
 

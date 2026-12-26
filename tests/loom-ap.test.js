@@ -37,6 +37,7 @@ describe.each([
         move: 1,
         difficult: 2,
         door: 2,
+        climb: 4,
         speak: 2,
         standUp: 5,
         lock: 5,

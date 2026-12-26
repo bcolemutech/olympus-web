@@ -55,7 +55,7 @@ const SHAPE =
   'it by), conditions [{ id, name, modifiers?, costs?, ap?, standUp? }] (ap: the pool it sets, 0 for Stunned; costs "never" for what it stops, as moving for Restrained; standUp: ended by standing up, as Prone), derived [{ id, name, formula }]. ' +
   'ap: { costs?, tiers?, keepLimit? }: costs { ' +
   apRules.SPENDS.map((k) => `${k}: ${apRules.COSTS[k]}`).join(', ') +
-  ' } (the defaults; change any), tiers { minor: 3, standard: 10, major: 20 } for typed ' +
+  ' } (the defaults; change any; climb, for each thing at most 4 ft high climbed over, may be "never"), tiers { minor: 3, standard: 10, major: 20 } for typed ' +
   'actions, keepLimit the most kept off your turn (null: none). An attack, a map feature ' +
   'or a door can have its own ap. ap: false switches AP off: no pool, free steps on a grid, ' +
   'one action a turn, and combat on its own turn rule (modules.combat.turn: { actions, ' +

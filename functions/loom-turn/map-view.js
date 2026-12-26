@@ -876,7 +876,7 @@ function pricesView(canonWorld, save) {
   const { map } = maps.positionOf(canonWorld, save);
   // A step's, difficult ground's and a door's, and each door's own (of the
   // map's layers and its geometry, L-922): as the server plans a move.
-  const { move, difficult, door, doors } = viewPrices(canonWorld, save, map);
+  const { move, difficult, climb, door, doors } = viewPrices(canonWorld, save, map);
   // And each action's, for the click menu (L-837): a feature's own cost by
   // id; Infinity (a condition's 'never') is sent as null.
   const finite = (n) => (Number.isFinite(n) ? n : null);
@@ -888,7 +888,7 @@ function pricesView(canonWorld, save) {
   }
   // Searching the area for what is hidden (L-927) is a standard action.
   actions.search = finite(apRules.tierCost(checks.systemOf(canonWorld), 'standard'));
-  return { move, difficult, door, doors, features, actions };
+  return { move, difficult, climb: finite(climb), door, doors, features, actions };
 }
 
 module.exports = { mapView, townView, battleView, turnView };
