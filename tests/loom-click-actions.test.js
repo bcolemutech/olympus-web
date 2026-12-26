@@ -155,8 +155,9 @@ const focused = (page) =>
 
 // The vault as the server sends it to a player at `cell`: the page's `data`
 // and `turn`. The gate is closed, not locked, unless `locked`.
-function sentTo(system, cell, { locked = false, ap = 20, people = [] } = {}) {
+function sentTo(system, cell, { locked = false, ap = 20, people = [], objects = [] } = {}) {
   const vault = VAULT();
+  vault.geometry.objects.push(...objects);
   if (!locked) {
     vault.geometry.doors[0].state = 'closed';
     delete vault.geometry.doors[0].unlocks;
@@ -267,6 +268,30 @@ describe.each(['d20-fantasy', 'pool-scifi'])('the battle map’s menus under %s'
       disabled: true,
     });
     await far.close();
+  });
+
+  withBrowser('a way over something low says so, with the climb in its cost (L-758)', async () => {
+    const page = await newPage();
+    // A counter across the west half, between you and the square clicked.
+    const counter = {
+      id: 'counter',
+      kind: 'table',
+      name: 'the counter',
+      at: [15, 27.5],
+      size: [30, 3],
+    };
+    const sent = sentTo(system, { x: 3, y: 6 }, { objects: [counter] });
+    await showBattle(page, sent);
+    const at = await squareAt(page, { x: 3, y: 4 });
+    await page.mouse.click(at.x, at.y);
+    await page.waitForSelector('.loom-map-menu');
+    expect((await menuOf(page)).items[0]).toEqual({
+      label: 'Move here',
+      note: `${2 * prices.move + prices.climb} AP · this turn · climbs over the counter`,
+      disabled: false,
+    });
+    expect(page.errors).toEqual([]);
+    await page.close();
   });
 
   withBrowser('a locked door: Try it, at the lock’s cost', async () => {

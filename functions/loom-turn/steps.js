@@ -39,6 +39,11 @@ const { doorSides, knownMap } = require('./known-map');
  * haven't seen that."), and its path treats unseen squares as blocked, so it
  * never gives away a hidden wall: it goes around, or there's no way.
  *
+ * Something low on the way, at most 4 ft (a counter, a table), is climbed
+ * over for the system's `climb` when that's the cheaper way, or the only one
+ * (L-758; planning/npc-types.md §4.9): the step says so ("You climb over the
+ * bar."), and never ends on top of it.
+ *
  * A door beside the player (on either side of it) opens or closes with a tap
  * (planDoor; L-625 / #450), for its door cost in AP; a locked one opens
  * only with its key in the character's inventory (L-626 / #451).
@@ -96,6 +101,14 @@ function objectStatesOf(save, mapId) {
   return ((save && save.objects) || {})[mapId] || {};
 }
 
+// "the bar, the table and the crates", each once.
+function namesOf(things) {
+  const names = [...new Set(things.map((t) => t.name))];
+  return names.length > 1
+    ? names.slice(0, -1).join(', ') + ' and ' + names[names.length - 1]
+    : names[0] || '';
+}
+
 const key = (cell) => cell.x + ',' + cell.y;
 const besideOf = (a, b) => Math.max(Math.abs(a.x - b.x), Math.abs(a.y - b.y)) === 1;
 
@@ -128,14 +141,16 @@ function doorOn(map, id) {
 
 /**
  * A character's AP prices as the grid view is sent them (loomGetMap's turn
- * `prices`): a square's, difficult ground's, a door's, and each door's own
- * (of its geometry), with its conditions in them.
+ * `prices`): a square's, difficult ground's, a climb's over something low
+ * (L-758), a door's, and each door's own (of its geometry), with its
+ * conditions in them.
  */
 function viewPrices(canonWorld, save, map) {
   const prices = pricesFor(canonWorld, save);
   const own = {};
   for (const door of (map && mapDoors.doorsOf(map)) || []) own[door.id] = prices.door(door);
-  return { move: prices.move, difficult: prices.difficult, door: prices.door(null), doors: own };
+  const { move, difficult, climb } = prices;
+  return { move, difficult, climb, door: prices.door(null), doors: own };
 }
 
 /**
@@ -179,7 +194,8 @@ const inFeet = (map, p) =>
  * (L-922), and `feet` how long the whole way is. `walked` lists the squares
  * stepped into, in order, for what is seen on the way (./seen.js; L-632),
  * and `stations` the walk in feet (map-paths.js walk), for the reactions it
- * draws. `known` is the squares the save knows,
+ * draws. `climbLines` says what it climbed over (L-758; in `lines` too), and
+ * `climbs` names what the whole way does. `known` is the squares the save knows,
  * keyed "x,y" (L-635): only those are headed for or walked over. Without it,
  * every square is (for the rules alone, as in tests).
  */
@@ -287,9 +303,14 @@ function planStep(canonWorld, save, target, known) {
   const before = squares.length > 1 ? squares[squares.length - 2] : from;
   const hazard = squares.length ? hazards.enteredBy(map, before, stop, doors) : null;
   // The walk's last step a fall (L-923): how far.
-  const landed = went.walked.length
-    ? dropOf(went.walked.length > 1 ? went.walked[went.walked.length - 2] : start, stopAt)
-    : 0;
+  // One off the top of something low (a parapet) stops only once it's clear of
+  // it (L-758), so the drop may be a few steps back.
+  let landed = 0;
+  for (let i = went.walked.length - 1; i >= 0; i--) {
+    const from = i > 0 ? went.walked[i - 1] : start;
+    landed = Math.max(landed, dropOf(from, went.walked[i]));
+    if (!from.on) break;
+  }
   const into = {
     ...(hazard ? { hazard: { id: hazard.id, name: hazard.name, mapId: map.id } } : {}),
     ...(landed >= mapPaths.FALL - 1e-9
@@ -308,6 +329,11 @@ function planStep(canonWorld, save, target, known) {
   }, start);
   const after = { ...off.turn, ap, moved: (turn.moved || 0) + Math.round(walkedFeet) };
   const door = went.opened ? doorOn(map, went.opened) : null;
+  const climbLines = went.climbed.length ? ['You climb over ' + namesOf(went.climbed) + '.'] : [];
+  const climbing = {
+    ...(climbLines.length ? { climbLines } : {}),
+    ...(found.climbs.length ? { climbs: namesOf(found.climbs) } : {}),
+  };
   // Who came into view: on the way, or from where it ends, through a door
   // just opened.
   const sighted = unseen.filter((p) =>
@@ -320,7 +346,8 @@ function planStep(canonWorld, save, target, known) {
     const { exit, feature } = maps.at(map, to);
     // The squares walked to it, for the reactions it draws in a fight (L-823).
     if (exit) {
-      return { exit, spent, turn: { ...after, plan: null }, walked: squares, stations, feet };
+      const leaving = { ...after, plan: null };
+      return { exit, spent, turn: leaving, walked: squares, stations, feet, ...climbing };
     }
     return {
       feet,
@@ -329,12 +356,14 @@ function planStep(canonWorld, save, target, known) {
       point: stopPoint,
       turn: { ...after, plan: null },
       lines: off.lines
+        .concat(climbLines)
         .concat(feature ? ["You're at " + feature.name + '.'] : [])
         .concat(meeting ? ["You're beside " + meeting.name + '.'] : [])
         .concat(seenLines),
       ...(seenLines.length ? { seenLines } : {}),
       walked: squares,
       stations,
+      ...climbing,
       ...into,
     };
   }
@@ -344,6 +373,7 @@ function planStep(canonWorld, save, target, known) {
     .squaresOf(mapPaths.stations(mover, found).slice(went.walked.length + 1))
     .filter((sq, i) => i > 0 || !maps.sameCell(sq, stop));
   const lines = off.lines
+    .concat(climbLines)
     .concat(door ? ['You open ' + (door.name || 'the door') + '.'] : [])
     .concat(seenLines)
     .concat(
@@ -368,6 +398,7 @@ function planStep(canonWorld, save, target, known) {
     walked: squares,
     stations,
     ...(door ? { opened: { mapId: map.id, doorId: door.id } } : {}),
+    ...climbing,
     ...into,
   };
 }

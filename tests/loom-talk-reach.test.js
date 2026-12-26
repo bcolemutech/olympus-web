@@ -5,8 +5,8 @@
  * battle map, out of a fight, talking with someone needs them in sight and
  * within 6 squares (functions/loom-turn/adjudicate.js), and out of range the
  * walk offered ends at the cheapest square in range that sees them
- * (functions/loom-turn/reach.js), even when no way leads to beside them, as
- * with an innkeeper shut in behind his bar. Under both built-in systems.
+ * (functions/loom-turn/reach.js), not beside them, as with an innkeeper shut
+ * in behind his bar. Under both built-in systems.
  * Pure; no emulator.
  *
  * Run: cd tests && npx jest loom-talk-reach --verbose
@@ -142,10 +142,16 @@ describe.each(['d20-fantasy', 'pool-scifi'])('talk reach under %s', (id) => {
     expect(plan.cell).toEqual({ x: 3, y: 6 });
   });
 
-  test('shut in behind the bar, Odo is talked to; a whisper has no way to him', () => {
+  test('shut in behind the bar, Odo is talked to; to whisper, the bar is climbed (L-758)', () => {
     const save = at({ x: 4, y: 3 });
     expect(act('talk', 'odo', save).outcome).toBe('success');
-    expect(walk('whisper', 'odo', save)).toEqual({
+    const over = walk('whisper', 'odo', save);
+    expect(over).toMatchObject({ name: 'Odo', climbs: 'the bar', thisTurn: true });
+    expect(over.cell.y).toBe(0);
+    // Where a system doesn't climb, there's no way to him.
+    const never = JSON.parse(JSON.stringify(system));
+    never.ap.costs.climb = 'never';
+    expect(reachPlan(worldOf(never), save, to('whisper', 'odo'))).toEqual({
       refused: "There's no way to Odo from here.",
     });
     expect(act('whisper', 'odo', save).constraints).toEqual(['You need to be beside Odo.']);

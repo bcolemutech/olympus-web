@@ -93,6 +93,7 @@ Settled with the user through a questionnaire (2026-10-23); every answer took th
 | A square of movement (diagonals the same)                     | 1                            |
 | A square of difficult ground                                  | 2                            |
 | Open or close a door; speak a few words; start a conversation | 2                            |
+| Climb over something low on the way, at most 4 ft (L-758)     | 4 each                       |
 | Stand up from prone                                           | 5                            |
 | Try a lock; pick up, hand over or use an object               | 5                            |
 | Withdraw; Defend (a reaction)                                 | 5                            |

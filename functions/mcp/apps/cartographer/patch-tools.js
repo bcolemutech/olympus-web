@@ -84,7 +84,7 @@ const SHAPES = [
     title: 'Set walls',
     what:
       'Walls: polylines at any angle, not only along grid lines. Fields: id, material (a ' +
-      'wall material, list_materials), points, height? (feet; a low wall is seen over), ' +
+      'wall material, list_materials), points, height? (feet; a low wall is seen over, and one of 4 ft or less climbed over for AP), ' +
       'blocksMove?, blocksSight? (a glass wall or a gate blocks movement only, by its ' +
       'material). A door or window is set in a wall (set_doors, set_windows).',
   },

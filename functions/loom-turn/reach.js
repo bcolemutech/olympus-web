@@ -13,7 +13,7 @@
  *                                 know to walk to)
  *     | { refused }               the target can't be reached: unseen, or
  *                                 no way to a square it can be done from
- *     | { kind: 'map', name, cell, squares, feet, thisTurn, toward? }
+ *     | { kind: 'map', name, cell, squares, feet, thisTurn, toward?, climbs? }
  *                                 on the battle map: the square to walk to
  *                                 (beside it; for talk, `toward` it: the
  *                                 cheapest to reach that is in range and
@@ -132,6 +132,8 @@ function mapPlan(canonWorld, save, proposedAction, known) {
         // How far, in feet (L-922).
         feet: step.feet,
         thisTurn: !step.turn.plan,
+        // What the way climbs over (L-758).
+        ...(step.climbs ? { climbs: step.climbs } : {}),
         ...(talking ? { toward: true } : {}),
       };
     }

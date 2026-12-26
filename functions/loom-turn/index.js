@@ -1079,6 +1079,7 @@ async function previewTurn({ save, saveRef, canonWorld }, actionText, proposedAc
         // Into range to talk (L-757), else beside it.
         (walk.toward ? ' toward ' : ' to ') +
         walk.name +
+        (walk.climbs ? ', climbing over ' + walk.climbs : '') + // (L-758)
         (walk.thisTurn
           ? '.'
           : inFight

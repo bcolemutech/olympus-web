@@ -199,6 +199,7 @@ describe('loomGetMap carries the turn', () => {
       prices: {
         move: 1,
         difficult: 2,
+        climb: 4,
         door: 2,
         doors: {},
         // Each action's cost, and each feature's, for the click menu (L-837).

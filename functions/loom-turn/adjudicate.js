@@ -520,9 +520,17 @@ function evaluateMapMove(proposedAction, characterState, canonWorld, here, known
   const step = planStep(canonWorld, characterState, { cell: to }, known);
   if (step.refused) return blocked(step.refused);
   const spend = { target: 'save', op: 'set-flag', path: 'turn', value: step.turn };
+  // What it climbs over on the way (L-758), for NARRATE.
+  const climbed = step.climbLines || [];
   if (step.exit) {
     const left = leaveMapBy(exit, host, hostName, canonWorld, characterState);
-    return left.outcome === 'success' ? { ...left, mutations: [...left.mutations, spend] } : left;
+    return left.outcome === 'success'
+      ? {
+          ...left,
+          mutations: [...left.mutations, spend],
+          constraints: climbed.concat(left.constraints || []),
+        }
+      : left;
   }
   const name = exit
     ? exit.name
@@ -558,7 +566,7 @@ function evaluateMapMove(proposedAction, characterState, canonWorld, here, known
     return {
       outcome: out.hazard.outcome === 'resisted' ? 'success' : 'failure',
       mutations: mutations.concat(out.mutations),
-      constraints: out.constraints,
+      constraints: climbed.concat(out.constraints),
       ...(out.roll ? { roll: out.roll } : {}),
       hazard: out.hazard,
       walked,
@@ -570,7 +578,7 @@ function evaluateMapMove(proposedAction, characterState, canonWorld, here, known
     return {
       outcome: 'failure',
       mutations: mutations.concat(out.mutations),
-      constraints: out.constraints,
+      constraints: climbed.concat(out.constraints),
       fall: out.fall,
       walked,
     };
@@ -597,7 +605,7 @@ function evaluateMapMove(proposedAction, characterState, canonWorld, here, known
     outcome: 'success',
     mutations,
     // Anyone who came into view on the way (L-642).
-    constraints: [arrived].concat(step.seenLines || []),
+    constraints: climbed.concat([arrived], step.seenLines || []),
     walked,
   };
 }
