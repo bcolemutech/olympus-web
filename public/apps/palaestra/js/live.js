@@ -138,10 +138,17 @@
     wrap.appendChild(actions);
     body.appendChild(wrap);
 
+    // The request that scored a rack, which tells it from another scored since
+    // under its number (#1079). Null for one the games editor wrote.
+    function requestOf(rack) {
+      return rack.requestId || null;
+    }
+
     // The server's racks, with the queue's calls laid over them in order: a
-    // queued rack shows as scored (waiting), a queued undo takes one off. A
-    // queued rack the server already has (sent, or the other phone's) adds
-    // nothing; its answer decides.
+    // queued rack shows as scored (waiting), a queued undo takes off the rack
+    // it was made for. A queued rack the server already has (sent, or the
+    // other phone's) adds nothing, and an undo whose rack was scored again
+    // since takes nothing off; their answers decide.
     function basis() {
       var list = Array.isArray(match.games) ? match.games.slice() : [];
       outbox.items(id).forEach(function (item) {
@@ -155,7 +162,12 @@
             requestId: d.requestId,
             item: item.id,
           });
-        } else if (item.name === 'palaestraUndoGame' && d.rack === list.length) {
+        } else if (
+          item.name === 'palaestraUndoGame' &&
+          list.length &&
+          d.rack === list.length &&
+          (d.requestId === undefined || d.requestId === requestOf(list[list.length - 1]))
+        ) {
           list.pop();
         }
       });
@@ -509,7 +521,13 @@
       if (last.item && outbox.cancel(last.item)) {
         ctx.say('Took back rack ' + last.rack + '.');
       } else {
-        outbox.add('palaestraUndoGame', { matchId: id, rack: list.length });
+        // By its request, so an undo that arrives late, or twice, can't take
+        // back a rack the other phone scored in its place (#1079).
+        outbox.add('palaestraUndoGame', {
+          matchId: id,
+          rack: list.length,
+          requestId: requestOf(last),
+        });
       }
       draw();
     });

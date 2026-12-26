@@ -459,8 +459,21 @@ function stub({ uid, claims, players, leagues, matches, pairings, callError }) {
         data: { match: JSON.parse(JSON.stringify(m)) },
       };
     },
-    palaestraUndoGame({ matchId, rack }) {
+    palaestraUndoGame({ matchId, rack, requestId }) {
       const m = data.palaestra_matches[matchId];
+      const last = (m.games || [])[rack - 1];
+      if (!last) {
+        return {
+          message: `Rack ${rack} isn’t scored: nothing to undo.`,
+          data: { match: JSON.parse(JSON.stringify(m)), done: true },
+        };
+      }
+      if (requestId !== undefined && (last.requestId || null) !== requestId) {
+        throw Object.assign(
+          new Error(`Rack ${rack} was scored again since: it is someone else’s now.`),
+          { code: 'functions/failed-precondition' }
+        );
+      }
       m.games = (m.games || []).filter((g) => g.rack !== rack);
       m.score = tally(m);
       m.gamesVersion = (m.gamesVersion || 0) + 1;
@@ -1342,6 +1355,9 @@ describe('the live scorer (P-302)', () => {
     await page.locator('[data-action="undo-last"]').click();
     await page.waitForFunction(() => window.__calls.length === 2);
     expect((await sent(page))[1]).toEqual({ name: 'palaestraUndoGame', matchId: 'm5', rack: 1 });
+    // The rack it means is the one scored, by its request (#1079).
+    const [scored, undone] = await calls(page);
+    expect(undone.payload.requestId).toBe(scored.payload.requestId);
     await says(page, 'Took back rack 1.');
     await expect(digits(page, 'p2')).resolves.toBe('0');
     // Nothing scored again: the steppers are back on offer.
@@ -2082,6 +2098,105 @@ describe('bad Wi-Fi (P-304)', () => {
     expect(m5.games).toHaveLength(1);
     await expect(digits(page, 'p2')).resolves.toBe('1');
   });
+
+  // #1079: an undo takes back only the rack its phone saw.
+  const again = 'Rack 1 was scored again since: it is someone else’s now. Yours was dropped';
+  for (const [what, requestId] of [
+    ['a tapped rack', 'ann-phone-1'],
+    ['a rack the games editor wrote', undefined],
+  ]) {
+    run(
+      `an undo of ${what} queued offline leaves the one the other phone scored since, and says so`,
+      { hash: M5 },
+      async (page) => {
+        const push = (winnerId, id, version, quiet) =>
+          page.evaluate(
+            ([w, rid, v, q]) =>
+              window.__push(
+                'm5',
+                {
+                  games: [{ rack: 1, winnerId: w, flags: [], ...(rid ? { requestId: rid } : {}) }],
+                  score: { p1: w === 'p1' ? 1 : 0, p2: w === 'p2' ? 1 : 0 },
+                  gamesVersion: v,
+                },
+                q
+              ),
+            [winnerId, id, version, quiet]
+          );
+        const score = async () => [await digits(page, 'p1'), await digits(page, 'p2')];
+        await page.locator('#pal-live').waitFor();
+        await push('p1', requestId, 1);
+        await page.locator('[data-action="undo-last"]:not(.hidden)').waitFor();
+        await offline(page, true);
+        await page.locator('[data-action="undo-last"]').click();
+        await expect(sign(page)).resolves.toBe('Offline · 1 waiting');
+        await expect(score()).resolves.toEqual(['0', '0']);
+        // Rack 1 scored again on top of the undo, for Ann.
+        await rack(page, 'p1');
+        await expect(sign(page)).resolves.toBe('Offline · 2 waiting');
+
+        // Meanwhile Bob's phone took rack 1 back and scored it for Bob. Heard
+        // here before the undo goes, it shows as it is.
+        await push('p2', 'bob-phone-1', 3);
+        await until(
+          page,
+          () => document.querySelector('[data-player="p2"] .pal-half-score').textContent === '1'
+        );
+        await expect(score()).resolves.toEqual(['0', '1']);
+
+        await offline(page, false);
+        await until(
+          page,
+          (w) => document.getElementById('pal-match-status').textContent === w,
+          `${again}, and the call queued after it.`
+        );
+        expect(await calls(page)).toEqual([
+          {
+            name: 'palaestraUndoGame',
+            payload: { matchId: 'm5', rack: 1, requestId: requestId || null },
+          },
+        ]);
+        await expect(score()).resolves.toEqual(['0', '1']);
+        const m5 = await page.evaluate(() => window.__data.palaestra_matches.m5);
+        expect(m5.games.map((g) => g.requestId)).toEqual(['bob-phone-1']);
+        await expect(visible(page, '#pal-sync')).resolves.toBe(false);
+      }
+    );
+  }
+
+  run(
+    'an undo whose answer was lost, sent again, leaves the rack scored in between',
+    { hash: M5 },
+    async (page) => {
+      await page.locator('#pal-live').waitFor();
+      await rack(page, 'p1');
+      await until(page, () => document.getElementById('pal-sync').classList.contains('hidden'));
+      await page.evaluate(() => (window.__lose = 1));
+      await page.locator('[data-action="undo-last"]').click();
+      await until(page, () => window.__calls.length === 2);
+      // The undo was taken, its answer lost; Bob's phone scores rack 1 for Bob.
+      await page.evaluate(() =>
+        window.__push(
+          'm5',
+          {
+            games: [{ rack: 1, winnerId: 'p2', flags: [], requestId: 'bob-phone-1' }],
+            score: { p1: 0, p2: 1 },
+            gamesVersion: 3,
+          },
+          true
+        )
+      );
+      await until(
+        page,
+        (w) => document.getElementById('pal-match-status').textContent === w,
+        `${again}.`
+      );
+      const [, first, second] = await calls(page);
+      expect(second).toEqual(first);
+      await expect(digits(page, 'p2')).resolves.toBe('1');
+      await expect(digits(page, 'p1')).resolves.toBe('0');
+    }
+  );
 
   run(
     'Undo last rack takes a queued rack back from the queue, offline',

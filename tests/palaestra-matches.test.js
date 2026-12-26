@@ -729,6 +729,27 @@ describe('palaestraRecordGame and palaestraUndoGame', () => {
     expect((await audits()).filter((e) => e.action === 'match.undo')).toHaveLength(2);
   });
 
+  test('an undo of a rack with no request ID (the editor’s) leaves one scored since (#1079)', async () => {
+    const id = await startScored();
+    await rack(id, 1, 'ann');
+    await editGames(
+      { matchId: id, games: [{ winnerId: 'bob' }], version: (await match(id)).gamesVersion },
+      ANN
+    );
+    expect((await match(id)).games[0]).not.toHaveProperty('requestId');
+    // Ann's phone saw that rack: its undo says so with a null, and takes it.
+    const undo = { matchId: id, rack: 1, requestId: null };
+    expect((await undoGame(undo, ANN)).message).toBe('Took back rack 1: Ann Lee 0–0 Bob Marsh.');
+    // Bob scores rack 1; the same undo, sent again, leaves it.
+    await rack(id, 1, 'bob', {}, BOB);
+    await refused(
+      undoGame(undo, ANN),
+      'failed-precondition',
+      'Rack 1 was scored again since: it is someone else’s now.'
+    );
+    expect((await match(id)).score).toEqual({ ann: 0, bob: 1 });
+  });
+
   test('flags: known ones only, a break-and-run or break-in only for whoever broke, no scratch with either', async () => {
     const id = await startScored();
     await refused(
