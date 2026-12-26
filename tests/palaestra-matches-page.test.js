@@ -505,7 +505,7 @@ function stub({ uid, claims, players, leagues, matches, pairings, callError }) {
       Object.assign(m, { status: 'final', score, winnerId: winner, finalAt: Date.now() });
       notify('palaestra_matches', matchId);
       return {
-        message: `${name(winner)} won ${score[winner]}–${score[loser]} against ${name(loser)}.`,
+        message: `${name(winner)} won against ${name(loser)}, ${score[winner]}–${score[loser]} in a ${m.race[winner]}:${m.race[loser]} race.`,
         data: {},
       };
     },
@@ -1418,7 +1418,7 @@ describe('recording the result', () => {
         { name: 'palaestraRecordResult', payload: { matchId: 'm2', score: { p2: 4, p3: 2 } } },
       ]);
       await expect(text(page, '#pal-match-status')).resolves.toBe(
-        'Cy Young won 2–4 against Bob Marsh.'
+        'Cy Young won against Bob Marsh, 2–4 in a 2:6 race.'
       );
       await expect(text(page, '.pal-result')).resolves.toBe('Cy Young won.');
       await expect(page.locator('#pal-match-card .pal-tag').first().innerText()).resolves.toBe(

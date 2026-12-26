@@ -302,10 +302,16 @@ describe('palaestraStartMatch', () => {
 });
 
 describe('palaestraRecordResult', () => {
+  test('a win on fewer games shows the race it was won in (#1096)', async () => {
+    const id = (await startAnnBob()).data.match.id;
+    const result = await record({ matchId: id, score: { ann: 3, bob: 4 } }, ANN);
+    expect(result.message).toBe('Ann Lee won against Bob Marsh, 3–4 in a 3:5 race.');
+  });
+
   test('makes the match final, held to the race, and counts it on the pairing', async () => {
     const id = (await startAnnBob()).data.match.id;
     const result = await record({ matchId: id, score: { ann: 2, bob: 5 } }, ANN);
-    expect(result.message).toBe('Bob Marsh won 5–2 against Ann Lee.');
+    expect(result.message).toBe('Bob Marsh won against Ann Lee, 5–2 in a 5:3 race.');
     const match = await get('palaestra_matches', id);
     expect(match).toMatchObject({
       status: 'final',
@@ -673,7 +679,7 @@ describe('palaestraRecordGame and palaestraUndoGame', () => {
       'The score comes from the racks scored: Ann Lee 3–1 Bob Marsh.'
     );
     const done = await record({ matchId: id }, BOB);
-    expect(done.message).toBe('Ann Lee won 3–1 against Bob Marsh.');
+    expect(done.message).toBe('Ann Lee won against Bob Marsh, 3–1 in a 3:5 race.');
     expect(await match(id)).toMatchObject({
       status: 'final',
       score: { ann: 3, bob: 1 },
@@ -1196,7 +1202,7 @@ describe('scorer calls sent twice (P-304)', () => {
       await recordGame({ matchId: id, rack: n, winnerId: 'bob', requestId: `r${n}b` }, BOB);
     }
     const done = await record({ matchId: id, requestId: 'finish-1' }, ANN);
-    expect(done.message).toBe('Bob Marsh won 5–0 against Ann Lee.');
+    expect(done.message).toBe('Bob Marsh won against Ann Lee, 5–0 in a 5:3 race.');
     const pairBefore = await pair('ann_bob');
     const doneAgain = await record({ matchId: id, requestId: 'finish-1' }, ANN);
     expect(doneAgain).toMatchObject({

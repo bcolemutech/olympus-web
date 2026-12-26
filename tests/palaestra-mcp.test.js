@@ -427,7 +427,7 @@ describe('a league of eight', () => {
       gamesB: raceCy - 1,
       gameType: 8,
     });
-    expect(recorded.message).toBe(`Bob Marsh won ${raceBob}–${raceCy - 1} against Cy Young.`);
+    expect(recorded.message).toBe(`Bob Marsh won against Cy Young, ${raceBob}–${raceCy - 1} in a ${raceBob}:${raceCy} race.`);
     expect(recorded.match).toMatchObject({
       status: 'final',
       winner: { id: bob, name: 'Bob Marsh' },
