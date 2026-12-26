@@ -66,8 +66,8 @@ The Palaestra runs handicapped pool leagues: everyone plays everyone on a rollin
 - **LG11** — A player leaving a league: their **unplayed pairings are waived, played results kept**. They leave the standings table and can be added back. (Q6)
 - **PL6** — A **platform `roles` claim** map (`{ palaestra: 'admin' }`), set by a new `setUserAppRole` callable in The Pantheon. (Q8)
 - **PL7** — **Palaestra admins invite**: `palaestraInvitePlayer` takes an email on a player record, makes the login as `inviteUser` does (Firebase's password-setup email) with the `palaestra` app only, and links the record; an existing Olympus user is given the app and linked. League admins may invite players in their leagues.
-- **PL8** — **No notifications in v1**; overdue pairings and tournament matches show in the app. Email or push is Idea #966. (Q7)
-- **PL9** — **Pool Powerups stays separate**; a side game in the live scorer is Idea #967. (Q9)
+- **PL8** — **No notifications**; overdue pairings and tournament matches show in the app. Email or push reminders were decided against 2026-12-26 (#966, closed). (Q7)
+- **PL9** — **Pool Powerups stays separate**; a side game in the live scorer was decided against 2026-12-26 (#967, closed). (Q9)
 - **PL10** — **The connector grows with each epic**: P-200 ships it with players, leagues, matches and standings; P-300 to P-500 add their tools. The P-600 epic is dropped.
 - **PL11** — **App admins only** may connect the connector; league admins use the app.
 
@@ -165,7 +165,7 @@ P-500's refresh, before its stories were filed. §8 said how a tournament is set
 
 - Reporting to FargoRate or APA, or importing their ratings. Seeds can be typed in by hand.
 - Team play, money, or payouts.
-- Notifications. Deferred (PL8, Idea #966).
+- Notifications. Decided against (PL8, #966).
 
 ---
 
@@ -564,9 +564,9 @@ All answered; the decisions are in §0.
 4. **Seed calibration:** default seed 400; tiers unchanged (RA10).
 5. **Decay half-life:** 365 days, in config (RA9).
 6. **Leaving a league:** unplayed pairings waived, results kept (LG11).
-7. **Notifications:** none in v1 (PL8); Idea #966.
+7. **Notifications:** none (PL8); decided against 2026-12-26 (#966).
 8. **`roles` claim:** the platform `roles` map (PL6).
-9. **Pool Powerups:** left separate (PL9); Idea #967.
+9. **Pool Powerups:** left separate (PL9); a side game decided against 2026-12-26 (#967).
 
 ---
 
