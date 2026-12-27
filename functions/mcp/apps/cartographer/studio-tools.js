@@ -41,12 +41,13 @@ const { MAX_NAME, MAX_STYLE_PROMPT, MAX_STYLE_REFERENCES } = require('../../../s
 // (`from`, `floor`) or a style's default. Its own tools put images on elements.
 
 const TARGET = z
-  .enum(['map', 'cover', 'town', 'battleMap', 'playerToken'])
+  .enum(['map', 'cover', 'town', 'battleMap', 'playerToken', 'item'])
   .describe(
     'What the image is for: the world map (a worldMap image), the cover shown on the Loom’s ' +
       'world list (a cover image), a settlement’s town art (a town image), a battle map’s ' +
-      'art (a battleMap image), or a portrait offered to players for their own token (a ' +
-      'token or portrait image; L-933, set_world_tokens sets the whole list).'
+      'art (a battleMap image), a portrait offered to players for their own token (a ' +
+      'token or portrait image; L-933, set_world_tokens sets the whole list), or an item of ' +
+      'its catalog (an item image, square, seen small as its icon; L-771).'
   );
 const imageId = z
   .string()
@@ -120,10 +121,13 @@ function detail(record) {
   };
 }
 
-const targetId = entityId('settlement or battle map', 'find_locations or list_battle_maps')
+const targetId = entityId(
+  'settlement, battle map or item',
+  'find_locations, list_battle_maps or list_items'
+)
   .optional()
   .describe(
-    'The settlement (town) or battle map (battleMap); for playerToken the image’s own id ' +
+    'The settlement (town), battle map (battleMap) or item (item); for playerToken the image’s own id ' +
       '(left out when assigning). Not for map or cover.'
   );
 
@@ -232,8 +236,8 @@ function assignTools({ studio }) {
       title: 'Use a library image',
       description:
         'Use an image from the studio’s library for a world’s map, its cover (shown to players ' +
-        'on the Loom’s world list), a town’s art or a battle map’s art. The image’s kind must ' +
-        'fit: worldMap, cover, town or battleMap. A battle map’s is artwork (view top-down, ' +
+        'on the Loom’s world list), a town’s art, a battle map’s art or an item’s picture. The ' +
+        'image’s kind must fit: worldMap, cover, town, battleMap or item. A battle map’s is artwork (view top-down, ' +
         'L-961; an image not marked is marked so): the whole map from above, shown flat in ' +
         'play with its walls, doors and objects painted in; or a floor painting (view ' +
         'floor, L-955): its floors, under walls, doors and objects standing from its data. ' +
@@ -262,7 +266,9 @@ function assignTools({ studio }) {
           return {
             ...result,
             ...(warnings && warnings.length ? { warnings } : {}),
-            ...(args.target === 'cover' ? {} : { next: 'Check it with view_image.' }),
+            ...(args.target === 'cover' || args.target === 'item'
+              ? {}
+              : { next: 'Check it with view_image.' }),
           };
         }),
     },
@@ -270,7 +276,7 @@ function assignTools({ studio }) {
       name: 'studio_unassign',
       title: 'Stop using an image',
       description:
-        'Take the art away from a world’s map, its cover, a town or a battle map. The image ' +
+        'Take the art away from a world’s map, its cover, a town, a battle map or an item. The image ' +
         'stays in the library; once nothing uses it, it can be deleted.',
       inputSchema: { worldId, target: TARGET, id: targetId },
       annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: true },

@@ -8,6 +8,7 @@ const { LibraryError } = require('./library');
 const { TARGETS, refOf } = require('./assign-targets');
 const { FITS, fits, fitFile } = require('./fit');
 const tokens = require('../loom-canon/tokens');
+const { itemOf } = require('../loom-canon/items');
 const { tokenRefOf, keptCrop } = require('./token-use');
 
 /**
@@ -165,8 +166,16 @@ function materialHolderOf(world, id) {
   return { name: list[index].name || id, previous: art.fromRef(list[index].art), list, index };
 }
 
+// An item of the world's catalog (L-771): the picture it has.
+function itemHolderOf(world, id) {
+  const item = itemOf(world, id);
+  if (!item) throw new AssignError('not-found', `No item "${id}" in this world (list_items).`);
+  return { name: item.name, entity: item, previous: art.fromRef(item.image) };
+}
+
 // The thing art is for, and the art it holds now.
 function holderOf(world, target, id) {
+  if (target === 'item') return itemHolderOf(world, id);
   if (target === 'material') return materialHolderOf(world, id);
   if (target === 'objectKind' || target === 'object') return objectHolderOf(world, target, id);
   if (TARGETS[target] && TARGETS[target].token) return tokenHolderOf(world, target, id);
@@ -428,6 +437,7 @@ function createAssigner({ db, bucket, writer, library }) {
         statBlock: 'stat block',
         figure: 'group of figures ("<mapId>/<groupId>")',
         playerToken: 'player portrait (its image id)',
+        item: 'item',
       };
       throw new AssignError('invalid-argument', `Say which ${which[target] || 'battle map'}.`);
     }
@@ -510,6 +520,8 @@ function createAssigner({ db, bucket, writer, library }) {
         e.updateWorld({ cover: value });
       } else if (target === 'town') {
         e.update(e.ref('locations', at), { 'town.image': value });
+      } else if (target === 'item') {
+        e.update(e.ref('items', at), { image: value });
       } else if (target === 'material') {
         // The world's list, written whole (a list can't be changed in place).
         e.updateWorld({

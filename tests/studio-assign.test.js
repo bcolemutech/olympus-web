@@ -228,6 +228,48 @@ describe('studio_assign and studio_unassign', () => {
     ).rejects.toThrow(/No place/);
   });
 
+  test('an item’s picture (L-771): kept on the item, moved, taken away', async () => {
+    await db.collection('loom_worlds').doc(worldId).collection('items').doc('lamp').set({
+      id: 'lamp',
+      name: 'Oil lamp',
+      kind: 'tool',
+      description: '',
+      value: 0,
+      weight: 1,
+      stackable: false,
+    });
+    await bump(worldId);
+    const first = await addImage('item');
+    const second = await addImage('item', { shade: 90 });
+    const set = await call('studio_assign', {
+      worldId,
+      imageId: first.id,
+      target: 'item',
+      id: 'lamp',
+    });
+    expect(set).toMatchObject({ target: 'item', id: 'lamp', name: 'Oil lamp', previous: null });
+    expect(set).not.toHaveProperty('next');
+    expect((await entity(worldId, 'items', 'lamp')).image).toMatchObject({ imageId: first.id });
+    expect((await image(first.id)).usedIn).toEqual([{ worldId, target: 'item', id: 'lamp' }]);
+
+    await call('studio_assign', { worldId, imageId: second.id, target: 'item', id: 'lamp' });
+    expect((await image(first.id)).usedIn).toEqual([]);
+    await call('studio_unassign', { worldId, target: 'item', id: 'lamp' });
+    expect(await entity(worldId, 'items', 'lamp')).not.toHaveProperty('image');
+    expect((await image(second.id)).usedIn).toEqual([]);
+
+    const town = await addImage('town');
+    await expect(
+      call('studio_assign', { worldId, imageId: town.id, target: 'item', id: 'lamp' })
+    ).rejects.toThrow(/is a town image/);
+    await expect(
+      call('studio_assign', { worldId, imageId: first.id, target: 'item', id: 'nope' })
+    ).rejects.toThrow(/No item "nope"/);
+    await expect(
+      call('studio_assign', { worldId, imageId: first.id, target: 'item' })
+    ).rejects.toThrow(/Say which item/);
+  });
+
   test('replacing moves the use; a shape that doesn’t fit is warned about', async () => {
     const first = (await entity(worldId, 'locations', 'loc_1')).town.image.imageId;
     const wide = await addImage('town', { width: 200, height: 100 });
