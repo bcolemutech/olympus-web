@@ -191,6 +191,7 @@ test('exposes the write tools with honest hints', async () => {
   expect(writes.map((t) => t.name).sort()).toEqual([
     'add_character',
     'add_exit',
+    'add_items',
     'add_locations',
     'add_lore',
     'add_map',
@@ -202,6 +203,7 @@ test('exposes the write tools with honest hints', async () => {
     'assign_template',
     'connect_locations',
     'connect_places',
+    'copy_items',
     'create_world',
     'disconnect_locations',
     'disconnect_places',
@@ -244,6 +246,7 @@ test('exposes the write tools with honest hints', async () => {
     'unpublish_world',
     'update_character',
     'update_faction',
+    'update_item',
     'update_location',
     'update_lore',
     'update_place',

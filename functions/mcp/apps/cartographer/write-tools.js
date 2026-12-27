@@ -40,6 +40,7 @@ const { systemOf } = require('../../../loom-canon/checks');
 const wildsSettings = require('../../../loom-modules/wilds/settings');
 const spawns = require('../../../loom-modules/combat/spawns');
 const { tokenInput, writeToken } = require('./token-tools');
+const itemTools = require('./item-tools');
 
 // The Cartographer's MCP write tools (design planning/the-cartographer-
 // design.md §4.1, §4.2; C-7 / #374): Claude adds to, fixes and changes worlds,
@@ -108,6 +109,7 @@ const COLLECTION = {
   lore: 'lore',
   place: 'places',
   battleMap: 'battleMaps',
+  item: 'items',
 };
 const HINT = {
   location: 'Use find_locations to look one up.',
@@ -117,6 +119,7 @@ const HINT = {
   lore: 'Use get_world to see lore.',
   place: 'Use get_town to see a town’s places.',
   battleMap: 'Use list_battle_maps to see them.',
+  item: 'Use list_items to see them.',
 };
 const UNREACHABLE_SHOWN = 5;
 // Worlds from scratch (L-391): how many locations or links one call may add.
@@ -805,7 +808,8 @@ function writeTools({ writer, systems, studio }) {
         '(play.suggestionTargets: false stops the map lighting what a suggested action is about ' +
         'when a player hovers it; true, the default, lights it), or its laws (laws: what is a ' +
         'crime where no realm has laws of its own; "" clears them, and theft and violence are ' +
-        'crimes). Fields you omit are ' +
+        'crimes), or its items (L-771; carry: what a character can carry; itemKinds: kinds of its ' +
+        'own; startingItems: a new character’s gear). Fields you omit are ' +
         'left unchanged. ' +
         editNote,
       inputSchema: {
@@ -893,6 +897,7 @@ function writeTools({ writer, systems, studio }) {
           .optional()
           .describe('How it is played: { suggestionTargets }.'),
         laws: laws.optional(),
+        ...itemTools.worldShapes,
       },
       annotations: replacing,
       handler: async (ctx, args) => {
@@ -910,6 +915,9 @@ function writeTools({ writer, systems, studio }) {
           'art',
           'play',
           'laws',
+          'carry',
+          'itemKinds',
+          'startingItems',
         ]);
         if (args.play && !playSettings.FIELDS.some((f) => args.play[f] !== undefined)) {
           throw new ToolError(
@@ -1030,6 +1038,13 @@ function writeTools({ writer, systems, studio }) {
           if (args.laws !== undefined && args.laws !== (world.laws || '')) {
             fields.laws = args.laws || FieldValue.delete();
           }
+          // Its items (L-771): what can be carried, its own kinds and a new
+          // character's gear, by the system it will play by.
+          const forItems = itemTools.worldFields(world, system || systemOf(world), args, {
+            newSystem: Boolean(system && system.id !== world.systemId),
+          });
+          Object.assign(fields, forItems.fields);
+          warnings.push(...forItems.warnings);
           if (Object.keys(fields).length) e.updateWorld(fields);
           return {
             updated: Object.keys(fields).map((f) => f.replace('rules.', '')),
@@ -2326,15 +2341,16 @@ function writeTools({ writer, systems, studio }) {
       name: 'retire_entity',
       title: 'Retire or remove',
       description:
-        'Remove a place, realm, character, lore entry or battle map. In a published world it ' +
+        'Remove a place, realm, character, lore entry, battle map or item. In a published world it ' +
         'is retired: kept, so saves that reference it keep working, but players can no longer ' +
         'reach, meet or hear of it. In a draft it is deleted, along with every reference to it. ' +
         'The starting location of a published world can’t be retired, nor a battle map that a ' +
-        'place still uses or another map’s exit leads to.',
+        'place still uses or another map’s exit leads to, nor an item that is a weapon’s ' +
+        'ammunition or part of a new character’s gear.',
       inputSchema: {
         worldId,
         type: z
-          .enum(['location', 'faction', 'character', 'lore', 'place', 'battleMap'])
+          .enum(['location', 'faction', 'character', 'lore', 'place', 'battleMap', 'item'])
           .describe('What kind it is (place: a place in town).'),
         id: entityId('entity', 'get_world or find_locations'),
       },
@@ -2349,6 +2365,7 @@ function writeTools({ writer, systems, studio }) {
             keepsGround(world, world.locations[entity.locationId], { remove: [entity.id] });
           }
           if (args.type === 'battleMap') mapStillNeeded(world, entity);
+          if (args.type === 'item') itemTools.itemStillNeeded(world, entity);
           const warnings =
             args.type === 'location'
               ? reachWarnings(world, { removed: entity.id }, (entity.connections || [])[0])
@@ -2370,6 +2387,7 @@ function writeTools({ writer, systems, studio }) {
           }
 
           const references = deleteFromDraft(e, args.type, entity);
+          if (args.type === 'item') itemTools.releasePicture(e, entity);
           if (args.type === 'location' && (world.rules || {}).startingLocationId === entity.id) {
             warnings.push('It was the starting location; choose another with update_world.');
           }

@@ -262,6 +262,7 @@ describe('connector surface', () => {
       'get_world',
       'list_art_sets',
       'list_battle_maps',
+      'list_items',
       'list_maps',
       'list_materials',
       'list_object_kinds',
