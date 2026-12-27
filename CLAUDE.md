@@ -38,7 +38,7 @@ npm run format
 
 ### Applications
 
-- **The Grand Hall** — `public/index.html`: Central launcher and auth portal; its gate and the MCP consent page share one sign-in, `public/js/sign-in.js`, on the modular Firebase SDK vendored in `public/vendor/firebase/` (S-401; the apps keep the compat SDK; owner steps in [`docs/reference/security-owner-steps.md`](docs/reference/security-owner-steps.md)); the Account page at `/account/` and the email action page at `/account/action` (S-402, `public/account/`, `public/js/password.js`: 12-character policy, breach check; authenticator app as a second step from S-403, `authenticator.js`; [`docs/reference/account.md`](docs/reference/account.md))
+- **The Grand Hall** — `public/index.html`: Central launcher and auth portal; its gate and the MCP consent page share one sign-in, `public/js/sign-in.js`, on the modular Firebase SDK vendored in `public/vendor/firebase/` (S-401; the apps keep the compat SDK; owner steps in [`docs/reference/security-owner-steps.md`](docs/reference/security-owner-steps.md)); the Account page at `/account/` and the email action page at `/account/action` (S-402, `public/account/`, `public/js/password.js`: 12-character policy, breach check; authenticator app as a second step from S-403, `authenticator.js`; passkeys from S-404, `public/js/passkeys.js`, on bcoletech.com only; [`docs/reference/account.md`](docs/reference/account.md))
 - **The Symposium** — `public/apps/symposium/`: Cocktail inventory management
 - **The Pantheon** — `public/apps/admin/`: Admin panel for user management
 - **JSX Runner** — `public/apps/jsx-runner/`: Dynamic React applet executor
@@ -111,6 +111,7 @@ olympus-web/
 │   ├── loom-modules/              # Game-system modules (Phase 9): combat/ (settings, fights, attacks, strikes, play), wilds/ (off-road travel's settings, navigation, events)
 │   ├── cartographer/              # Azgaar parse → map → load, import and publish service
 │   ├── palaestra/                 # The Palaestra on the server: config.js, shared with the page (P-102)
+│   ├── passkeys/                  # Passkeys: adding one and signing in with it, by WebAuthn (S-404)
 │   ├── muse/                      # The Muse on the server: the page's plans (shared), versions, store and search (M-105, M-106)
 │   └── mcp/                       # MCP host, OAuth server, registry, apps/ (scriptorium, cartographer, muse, palaestra)
 ├── tests/                         # Jest suites (rules, Loom, Cartographer, MCP) + fixtures/
@@ -239,6 +240,7 @@ npm run deploy            # Deploy hosting only (production)
 - `studio_costs/{entryId}`, `studio_costs_month/{yyyy-mm}` — Deny (server only). The image studio's costs: one entry per charged job, and each month's totals by day, model and who (read through `studioCosts`)
 - `muse_projects/{projectId}` — Owner with `hasApp('muse')`, read and write (the page writes directly, shapes checked by the rules; M-101). The Muse's projects: title, short, Markdown summary, cover, custom fields per type; `elements` (characters, factions, locations, objects, concepts, events and epochs) and their `index`, written together in one batch (the rules check each against the other; M-102); `relationships`, `versions` (the last 50 of a project, element, class or schematic, never updated; M-105; the connector keeps one, by `mcp`, before each of its writes, M-106); `classifications` and `classes` (trees per element type, at most 6 deep; an element's `classes` on its index line; M-201); `schematics` (pictures of locations and objects with up to 200 numbered points each, linking to elements; M-202); `calendar` on the project (months, weekdays, seasons, eras over one running count of years, a date pattern; dates `{ year, month?, day?, hour?, minute?, circa? }`; M-301, `calendar.js`); `lanes` on the project (the timeline's rows, optionally linked to an element) and, on an event or epoch, `when` (a date or a range), `significance`, `lane` and `partOf`, with each element's `timeline` (what it puts there, copied to its index line; a relationship has a `when` too; M-302, `timeline.js`); `manuscripts` (title, sneak peek, acts, and `contents`: each live chapter's act, place, title, status and words) and `chapters` (text, notes, words, mentions), a chapter written with its line (M-501); `bookmarks` and `days` (a day's words, start kept; the project's `timeZone`; M-503); later subcollections added by their stories
 - `scriptorium_notes/{id}` — Deny (server only). Scriptorium notes, via MCP (`list_notes` pages titles and dates without bodies by a cursor; `get_note` reads one; L-397)
+- `auth_passkeys/{id}`, `auth_challenges/{id}` — Deny (server only). Passkeys (public key, counter, name, last used) and the single-use challenges they answer (S-404)
 - `mcp_*` (`oauth_clients`, `oauth_codes`, `oauth_tokens`, `oauth_grants`, `audit`, `rate_limits`) — Deny (server only). MCP OAuth state, audit log, rate limits
 
 Full descriptions: [`docs/reference/firestore.md`](docs/reference/firestore.md).
@@ -288,6 +290,7 @@ Functions v2, all exported from `functions/index.js`. Everything is a Callable e
 - `museSearch` — `muse` claim (own projects). Full-text search of a project, for the page's "Search all text"; the connector's `search` code (M-106)
 - `museImportImage` — `muse` claim. An image by its https link into the studio's library, for the chapter editor; the connectors' `studio_import` code (M-502, `functions/studio/import.js`)
 - `museExport` / `museExportExpire` — `muse` claim (own projects); the queue. A project as a zip of linked Markdown pages and its photos in Storage, with a link that lasts an hour, then deleted (M-403; `functions/muse/exporter.js`, `export.js`, `zip.js`)
+- `passkeyRegisterBegin` / `passkeyRegisterFinish` / `passkeySignInBegin` / `passkeySignInFinish` / `passkeyList` / `passkeyRename` / `passkeyRemove` — Signed-in user (own passkeys; adding and removing after a recent sign-in); signing in is open to anyone, limited by address. Passkeys checked with WebAuthn; a sign-in returns a custom token with `passkey: true` (S-404; `functions/passkeys/service.js`)
 - `mcpServer` — OAuth bearer token per connector. MCP connectors (Scriptorium, Cartographer, Muse, Palaestra) and the OAuth server; a connector may ask more than its claim (`requires`, checked at consent, refresh and every request: the Palaestra's admin role, P-207)
 
 Full descriptions: [`docs/reference/cloud-functions.md`](docs/reference/cloud-functions.md).

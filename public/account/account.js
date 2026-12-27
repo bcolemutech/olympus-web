@@ -1,5 +1,6 @@
 // The Account page (S-402): who you are, how you sign in, and a new password.
-// The authenticator app (S-403) is in ./authenticator.js.
+// The authenticator app (S-403) is in ./authenticator.js, passkeys (S-404) in
+// ./passkeys.js.
 // It signs in through the shared module (/js/sign-in.js), on the vendored
 // modular SDK, and checks a new password with /js/password.js.
 
@@ -9,6 +10,7 @@ import {
   updatePassword,
 } from '/vendor/firebase/firebase-auth.js';
 import { attachAuthenticator, authenticatorOf } from './authenticator.js';
+import { attachPasskeys } from './passkeys.js';
 import { confirmCode } from './confirm.js';
 
 const $ = (id) => document.getElementById(id);
@@ -48,12 +50,13 @@ function failure(error) {
   }
 }
 
-function listHowYouSignIn(user) {
+function listHowYouSignIn(user, passkeys) {
   const items = [];
   for (const info of user.providerData) {
     const [name, about] = PROVIDERS[info.providerId] || [info.providerId, ''];
     items.push([name, about]);
   }
+  if (passkeys.length) items.push(['Passkeys', passkeys.join(', ')]);
   const factor = authenticatorOf(user);
   if (factor)
     items.push([factor.displayName || 'Authenticator app', 'A code, as a second step every time']);
@@ -79,15 +82,27 @@ async function main() {
     window.location.href = '/';
     return;
   }
+  // Confirming with a passkey starts a new session, with a new user object: ask
+  // for the one of now rather than keep this one.
+  const auth = await OlympusSignIn.ready;
+  const me = () => auth.currentUser;
+  let passkeys = [];
 
   $('acct-email').textContent = user.email || user.uid;
-  listHowYouSignIn(user);
+  listHowYouSignIn(user, passkeys);
   const hasPassword = user.providerData.some((p) => p.providerId === 'password');
   $('password-card').classList.toggle('hidden', !hasPassword);
   $('no-password-card').classList.toggle('hidden', hasPassword);
-  attachAuthenticator(user, {
+  attachPasskeys(me, {
     show,
-    changed: () => listHowYouSignIn(user),
+    changed(names) {
+      passkeys = names;
+      listHowYouSignIn(me(), passkeys);
+    },
+  });
+  attachAuthenticator(me, {
+    show,
+    changed: () => listHowYouSignIn(me(), passkeys),
     signedOut(text) {
       show('notice', text);
       for (const card of document.querySelectorAll('.acct-card')) card.classList.add('hidden');
@@ -130,6 +145,7 @@ async function main() {
       }
       // Signing in again proves it is you at the keyboard, and it is what
       // Firebase asks for before it changes a password.
+      const user = me();
       try {
         await reauthenticateWithCredential(user, EmailAuthProvider.credential(user.email, current));
       } catch (error) {

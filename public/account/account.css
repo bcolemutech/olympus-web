@@ -214,6 +214,62 @@ button.btn-link {
   cursor: pointer;
 }
 
+/* Passkeys (S-404). */
+.passkey {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.passkey-about {
+  flex: 1 1 12rem;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.passkey-rename {
+  display: flex;
+  flex: 1;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.passkey-rename input {
+  flex: 1 1 12rem;
+  width: auto;
+  min-width: 0;
+}
+
+.btn-small {
+  padding: 0.5rem 0.8rem;
+  font: inherit;
+  font-size: 0.8rem;
+  color: #e0e0e0;
+  background: none;
+  border: 1px solid rgba(255, 255, 255, 0.15);
+  border-radius: 8px;
+  cursor: pointer;
+}
+
+.btn-small:hover:not(:disabled) {
+  border-color: rgba(255, 183, 77, 0.5);
+}
+
+.btn-small:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
+}
+
+#passkeys-list {
+  margin-top: 0.75rem;
+}
+
+#passkey-add {
+  margin-top: 1rem;
+}
+
 /* The authenticator app (S-403). */
 #totp-start,
 #totp-verify-send,
