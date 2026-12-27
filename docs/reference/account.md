@@ -1,6 +1,6 @@
-# The Account page, passwords and the email action page
+# The Account page, passwords, the authenticator app and the email action page
 
-Added by S-402 (#1055). Design: [`planning/security.md`](../../planning/security.md) §0 (LG2), §2 S-400.
+Added by S-402 (#1055); the authenticator app by S-403 (#1056). Design: [`planning/security.md`](../../planning/security.md) §0 (LG2), §2 S-400.
 
 ## The password policy (LG2)
 
@@ -14,8 +14,19 @@ Added by S-402 (#1055). Design: [`planning/security.md`](../../planning/security
 `public/account/index.html`, `account.js` (a module on the vendored modular SDK), `account.css`. Linked from the Grand Hall's header and from every app's header (`public/js/components/app-header.js`).
 
 - Signed-out visitors go to `/`.
-- Shows the email and how the person signs in: password, Google and, once S-403 and S-404 add them, authenticator and passkeys.
-- Change password (for accounts with a password): the current password is entered and checked again (`reauthenticateWithCredential`), then the new one twice, against the policy and the breach list, then `updatePassword`. A wrong current password, a mismatch, the same password, 11 characters or a leaked password changes nothing. An account that signs in only with Google has no password to change.
+- Shows the email and how the person signs in: password, Google, the authenticator app and, once S-404 adds them, passkeys.
+- Change password (for accounts with a password): the current password is entered and checked again (`reauthenticateWithCredential`), then the new one twice, against the policy and the breach list, then `updatePassword`. A wrong current password, a mismatch, the same password, 11 characters or a leaked password changes nothing. An account that signs in only with Google has no password to change. An account with an authenticator is asked for its code too.
+
+## The authenticator app (S-403)
+
+A second step after the password or Google: a 6-digit code (TOTP) from any authenticator app, one per account. Firebase keeps the secret and checks the codes; Olympus stores nothing. No SMS.
+
+- **Turned on for the project** by `scripts/totp.cjs`, run by `scripts/set-totp.js` or the Set Authenticator Apps workflow ("show", then "set"): one 30-second window accepted either side. It sets `mfa.providerConfigs` only. `scripts/identity-config.cjs` is the read, set and read back it shares with the password policy.
+- **Setting one up** (`public/account/authenticator.js`): sign in again, then a QR code (drawn as SVG in the page by the vendored `public/vendor/qrcode-generator/`), a link that opens the app on the same phone, the key as text, a name, and a first code to confirm it. Firebase needs the email address confirmed first; an account whose address isn't is offered the email. The key leaves the page once it is confirmed or given up.
+- **Signing in with it** (`public/js/sign-in.js`): a page gives `attach` a `secondStep` (`form`, `input`, `cancelButton`, `show(on)`), and an account with an authenticator is asked there for its code, on the Grand Hall's gate and the MCP consent page. A wrong code is asked for again; "Start again" or a sign-in that has run out goes back to the password form.
+- **Removing it** needs signing in again, code included. Google may end the session as it removes the factor: the page says it is removed and to sign in again.
+- **Signing in again** is `public/account/confirm.js`, a dialog that asks for the password or Google, then the code (`confirmIdentity`), or only the code (`confirmCode`, for the password form).
+- **A lost phone** needs an admin: by command until S-407 puts it in the Pantheon ([`security-owner-steps.md`](security-owner-steps.md)).
 
 ## The email action page: `/account/action`
 
@@ -25,9 +36,11 @@ Added by S-402 (#1055). Design: [`planning/security.md`](../../planning/security
 - `mode=verifyEmail`: confirms the address.
 - A link that has been used or has expired says so and points back to the gate.
 
-Firebase sends people here only once the email template's action address is changed to `https://bcoletech.com/account/action` (owner step: [`security-owner-steps.md`](security-owner-steps.md)); until then its own page handles them.
+Firebase does not send people here yet: Google has locked this project's email templates, so the links open Firebase's own page ([`security-owner-steps.md`](security-owner-steps.md)). That page holds a new password to the policy's length, but has no list of leaked passwords. If the lock is lifted, this page has to handle `revertSecondFactorAddition` and the email-change links before the action address is changed: one address serves every template.
 
 ## Tests
 
 - `tests/password-policy.test.js`: the page's checks and the script against a stand-in Identity Toolkit.
-- `tests/account-page.test.js`: the page and the action page in headless Chrome against the Auth emulator.
+- `tests/totp-config.test.js`: turning on authenticator apps, against a stand-in Identity Toolkit.
+- `tests/account-page.test.js`: the page and the action page in headless Chrome against the Auth emulator; `tests/sign-in-page.test.js`: the sign-in pages.
+- The emulator has no TOTP. `tests/helpers/totp-identity.js` answers for Google's side of it in front of the emulator, with an RFC 6238 generator, so the pages still run the real SDK.

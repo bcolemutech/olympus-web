@@ -52,8 +52,111 @@
         <p>You sign in with Google, so there is no password here to change.</p>
       </section>
 
+      <section class="acct-card" aria-labelledby="totp-title">
+        <h2 id="totp-title">Authenticator app</h2>
+
+        <div id="totp-off" class="hidden">
+          <p>
+            Add a second step: after your password or Google, Olympus asks for a 6-digit code from
+            an app on your phone, such as Google Authenticator, 1Password or Authy.
+          </p>
+          <button class="btn" id="totp-start" type="button">Set up</button>
+        </div>
+
+        <div id="totp-verify" class="hidden">
+          <p>Your email address has to be confirmed before you can add a second step.</p>
+          <button class="btn" id="totp-verify-send" type="button">Send me a link</button>
+          <button class="btn-link" id="totp-verify-done" type="button">I have confirmed it</button>
+        </div>
+
+        <div id="totp-setup" class="hidden">
+          <p>1. Scan this with your authenticator app.</p>
+          <div class="totp-qr" id="totp-qr"></div>
+          <p>
+            On this phone? <a id="totp-link">Open it in your app</a>. Or type this key in yourself:
+          </p>
+          <code class="totp-key" id="totp-key"></code>
+          <form id="totp-form" novalidate>
+            <div class="form-group">
+              <label for="totp-code">2. The code your app shows</label>
+              <input
+                id="totp-code"
+                type="text"
+                inputmode="numeric"
+                autocomplete="one-time-code"
+                placeholder="6 digits"
+                maxlength="7"
+                required
+              />
+            </div>
+            <div class="form-group">
+              <label for="totp-name">3. A name for it (optional)</label>
+              <input
+                id="totp-name"
+                type="text"
+                autocomplete="off"
+                placeholder="My phone"
+                maxlength="40"
+              />
+            </div>
+            <button class="btn" type="submit">Turn it on</button>
+            <button class="btn-link" id="totp-cancel" type="button">Not now</button>
+          </form>
+        </div>
+
+        <div id="totp-on" class="hidden">
+          <p>
+            <b id="totp-name-shown"></b><span id="totp-since"></span>. Olympus asks for its code
+            each time you sign in.
+          </p>
+          <p class="hint">
+            Changing phones? Remove it here first, then set up the new one. If you lose the phone,
+            an Olympus admin has to reset it for you.
+          </p>
+          <button class="btn-link" id="totp-remove" type="button">Remove</button>
+        </div>
+      </section>
+
       <div class="msg msg-error hidden" id="error" role="alert"></div>
       <div class="msg msg-ok hidden" id="notice" role="status"></div>
     </main>
+
+    <!-- Signing in again before a change to the account (confirm.js) -->
+    <dialog class="acct-card confirm" id="confirm-dialog" aria-labelledby="confirm-title">
+      <h2 id="confirm-title">Confirm it is you</h2>
+      <p id="confirm-why"></p>
+      <div id="confirm-first">
+        <form id="confirm-form" novalidate>
+          <div class="form-group">
+            <label for="confirm-password-again">Password</label>
+            <input
+              id="confirm-password-again"
+              type="password"
+              autocomplete="current-password"
+              required
+            />
+          </div>
+          <button class="btn" id="confirm-btn" type="submit">Continue</button>
+        </form>
+        <button class="btn-link" id="confirm-google" type="button">Continue with Google</button>
+      </div>
+      <form id="confirm-code-form" class="hidden" novalidate>
+        <div class="form-group">
+          <label for="confirm-code">Code from your authenticator app</label>
+          <input
+            id="confirm-code"
+            type="text"
+            inputmode="numeric"
+            autocomplete="one-time-code"
+            placeholder="6 digits"
+            maxlength="7"
+            required
+          />
+        </div>
+        <button class="btn" type="submit">Continue</button>
+      </form>
+      <button class="btn-link" id="confirm-cancel" type="button">Cancel</button>
+      <div class="msg msg-error hidden" id="confirm-error" role="alert"></div>
+    </dialog>
   </body>
 </html>

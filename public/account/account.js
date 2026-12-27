@@ -1,4 +1,5 @@
 // The Account page (S-402): who you are, how you sign in, and a new password.
+// The authenticator app (S-403) is in ./authenticator.js.
 // It signs in through the shared module (/js/sign-in.js), on the vendored
 // modular SDK, and checks a new password with /js/password.js.
 
@@ -6,8 +7,9 @@ import {
   EmailAuthProvider,
   reauthenticateWithCredential,
   updatePassword,
-  multiFactor,
 } from '/vendor/firebase/firebase-auth.js';
+import { attachAuthenticator, authenticatorOf } from './authenticator.js';
+import { confirmCode } from './confirm.js';
 
 const $ = (id) => document.getElementById(id);
 
@@ -22,6 +24,8 @@ function show(box, text) {
   if (!box) return;
   $(box).textContent = text;
   $(box).classList.remove('hidden');
+  // The message is under the last card, which may be off the screen.
+  $(box).scrollIntoView({ block: 'nearest' });
 }
 
 // What went wrong, in words for the person at the form.
@@ -50,9 +54,9 @@ function listHowYouSignIn(user) {
     const [name, about] = PROVIDERS[info.providerId] || [info.providerId, ''];
     items.push([name, about]);
   }
-  for (const factor of multiFactor(user).enrolledFactors) {
-    items.push([factor.displayName || 'Second step', 'A second step after your password']);
-  }
+  const factor = authenticatorOf(user);
+  if (factor)
+    items.push([factor.displayName || 'Authenticator app', 'A code, as a second step every time']);
   const list = $('how-list');
   list.textContent = '';
   for (const [name, about] of items) {
@@ -81,6 +85,15 @@ async function main() {
   const hasPassword = user.providerData.some((p) => p.providerId === 'password');
   $('password-card').classList.toggle('hidden', !hasPassword);
   $('no-password-card').classList.toggle('hidden', hasPassword);
+  attachAuthenticator(user, {
+    show,
+    changed: () => listHowYouSignIn(user),
+    signedOut(text) {
+      show('notice', text);
+      for (const card of document.querySelectorAll('.acct-card')) card.classList.add('hidden');
+      $('signout-btn').textContent = 'Sign in';
+    },
+  });
   $('account').classList.remove('hidden');
 
   OlympusPassword.attachMeter($('new-password'), $('new-meter'), $('new-meter-label'));
@@ -117,7 +130,13 @@ async function main() {
       }
       // Signing in again proves it is you at the keyboard, and it is what
       // Firebase asks for before it changes a password.
-      await reauthenticateWithCredential(user, EmailAuthProvider.credential(user.email, current));
+      try {
+        await reauthenticateWithCredential(user, EmailAuthProvider.credential(user.email, current));
+      } catch (error) {
+        if (!OlympusSignIn.needsSecondStep(error)) throw error;
+        if (!(await confirmCode(error, 'Your authenticator app’s code, to change your password.')))
+          return;
+      }
       await updatePassword(user, next);
       $('password-form').reset();
       $('new-meter').setAttribute('data-score', '0');

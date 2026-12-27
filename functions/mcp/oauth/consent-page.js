@@ -126,6 +126,16 @@ function renderConsentPage({ appId, appName, clientName, redirectHost, oauthPara
     <button class="btn-link" id="forgot-btn" type="button">Forgot your password?</button>
   </div>
 
+  <!-- The second step, for accounts with an authenticator app (S-403) -->
+  <form id="code-form" class="hidden" novalidate>
+    <div class="form-group">
+      <label for="code">Code from your authenticator app</label>
+      <input id="code" type="text" inputmode="numeric" autocomplete="one-time-code" placeholder="6 digits" maxlength="7" required />
+    </div>
+    <button class="btn-primary" type="submit">Continue</button>
+    <button class="btn-link" id="code-cancel" type="button">Start again</button>
+  </form>
+
   <!-- Approval (shown when logged in) -->
   <div id="approve" class="hidden">
     <p class="who">Signed in as <b id="who-email"></b></p>
@@ -151,6 +161,7 @@ function renderConsentPage({ appId, appName, clientName, redirectHost, oauthPara
     var errorBox = document.getElementById('error');
     var noticeBox = document.getElementById('notice');
     var signinBtn = document.getElementById('signin-btn');
+    var codeForm = document.getElementById('code-form');
 
     function showError(msg) {
       noticeBox.classList.add('hidden');
@@ -163,6 +174,7 @@ function renderConsentPage({ appId, appName, clientName, redirectHost, oauthPara
     sign.onAuthStateChanged(function (user) {
       if (user) {
         signin.classList.add('hidden');
+        codeForm.classList.add('hidden');
         approve.classList.remove('hidden');
         whoEmail.textContent = user.email || user.uid;
       } else {
@@ -177,6 +189,15 @@ function renderConsentPage({ appId, appName, clientName, redirectHost, oauthPara
       passwordInput: document.getElementById('password'),
       googleButton: document.getElementById('google-btn'),
       forgotButton: document.getElementById('forgot-btn'),
+      secondStep: {
+        form: codeForm,
+        input: document.getElementById('code'),
+        cancelButton: document.getElementById('code-cancel'),
+        show: function (on) {
+          codeForm.classList.toggle('hidden', !on);
+          signin.classList.toggle('hidden', on);
+        },
+      },
       ui: {
         error: showError,
         notice: function (text) {
