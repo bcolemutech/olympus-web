@@ -11,7 +11,8 @@
  *   doorOf(map, id)       one by id, or null
  *   stateOf(door, states) 'open', 'closed' or 'locked': the save's (`states`,
  *                         by door id), else the map's, else closed
- *   keyOf(door)           the inventory item that unlocks it, or null
+ *   keyOf(door)           what unlocks it, a catalog item's id or an item's name,
+ *                          or null
  *   sidesOf(door)         the two squares either side of its middle, the
  *                         ones it is opened from and seen from
  *   forPlayer(door)       the door as the page is sent it (no secrets)
@@ -57,7 +58,7 @@ function stateOf(door, states) {
   return saved || (door && door.state) || 'closed';
 }
 
-/** The inventory item that unlocks a door, or null. */
+/** What unlocks a door, a catalog item's id or an item's name (L-772), or null. */
 function keyOf(door) {
   return (door && isObject(door.unlocks) && door.unlocks.key) || null;
 }

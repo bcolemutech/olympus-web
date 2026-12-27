@@ -89,6 +89,8 @@
   "muse-export-book.test.js": 2,
   "loom-actions.test.js": 1,
   "loom-items.test.js": 1,
+  "loom-carried.test.js": 1,
+  "loom-carried-play.test.js": 8,
   "muse-editor-marks.test.js": 1,
   "muse-manuscripts.test.js": 1,
   "muse-model.test.js": 1,

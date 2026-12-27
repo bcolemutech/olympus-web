@@ -206,7 +206,7 @@ describe('moved in: the pool, traits and condition (CS4)', () => {
       character: { name: 'Tam', sheet },
       location: 'loc',
     });
-    expect(withSheet.character).toEqual({ name: 'Tam', inventory: [], goals: [], sheet });
+    expect(withSheet.character).toEqual({ name: 'Tam', items: [], goals: [], sheet });
     expect(validateSave(withSheet).valid).toBe(true);
     const older = makeSave({
       ownerUid: 'u',

@@ -217,7 +217,8 @@ const customAction = z
       ])
       .optional()
       .describe(
-        'What the player needs for it to be offered: { item: "brass key" } carried, or ' +
+        'What the player needs for it to be offered: { item: "brass-key" } carried, a ' +
+          'catalog item’s id (list_items) or an item’s name, or ' +
           '{ door: { map, id, state } } a door in a state ("open", "closed" or "locked").'
       ),
     ap: z

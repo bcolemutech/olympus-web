@@ -95,7 +95,7 @@ const SHAPES = [
     what:
       'Doors: a segment lying in a wall, which it replaces there. Fields: id, material (a ' +
       'door material), from, to (its two ends, on the wall), wall? (the wall’s id), name?, ' +
-      'state? (open, closed, or locked), unlocks? ({ key?: the inventory item, action?: ' +
+      'state? (open, closed, or locked), unlocks? ({ key?: a catalog item’s id (list_items) or an item’s name, action?: ' +
       'an object’s id or "id.action", the lever whose use unlocks it }), ap?, long? ({ ap }), ' +
       'difficulty? (how hard its lock is to pick, 5 to 30), seeThrough?.',
   },

@@ -160,7 +160,9 @@ const door = z.strictObject({
   locked: z.boolean().optional().describe('Locked doors stop players until opened.'),
   ap: ownAp,
   long: longAction('picking a hard lock: { ap: 30 }'),
-  key: label.optional().describe('The inventory item that opens it when locked.'),
+  key: label
+    .optional()
+    .describe('What opens it when locked: a catalog item’s id (list_items) or an item’s name.'),
   difficulty: z
     .number()
     .int()

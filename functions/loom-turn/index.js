@@ -39,6 +39,7 @@ const combat = require('../loom-modules/combat');
 const frames = require('../loom-canon/frames');
 const levelRules = require('../loom-modules/advancement/level-up');
 const levelUps = require('./level-up');
+const carried = require('../loom-modules/items/carried');
 const { tokenTurn } = require('./player-token');
 const { FieldValue } = require('firebase-admin/firestore');
 const noticing = require('./noticing');
@@ -75,7 +76,7 @@ async function intake(params) {
     throw new LoomTurnError('not-found', 'Save not found.');
   }
 
-  const stored = saveSnap.data();
+  let stored = saveSnap.data();
   if (stored.ownerUid !== uid) {
     throw new LoomTurnError('permission-denied', 'This is not your save.');
   }
@@ -94,6 +95,8 @@ async function intake(params) {
     }
     throw new LoomTurnError('not-found', 'Unknown world.');
   }
+  // Its items as they are from now on (L-772), written before anything reads them.
+  stored = await settleItems(saveRef, stored, loaded);
   // The world from where the save stands (L-903; ../loom-canon/frames.js):
   // the lowest region map on its path as the world map, the save's fields
   // read from `at`.
@@ -121,6 +124,25 @@ async function intake(params) {
     : null;
 
   return { save, saveRef, worldState, worldStateRef, canonWorld, known, found };
+}
+
+// A save from before items (L-772) has its list of names turned into them, and
+// one begun before its world set any starting gear is given it, once: both on
+// its next turn, whatever that is, in a transaction of their own so that two
+// turns at once can't give it twice. Returns the save as it now is.
+async function settleItems(saveRef, stored, world) {
+  if (stored.ended || !carried.settle(world, stored)) return stored;
+  return saveRef.firestore.runTransaction(async (transaction) => {
+    const fresh = (await transaction.get(saveRef)).data();
+    const settled = carried.settle(world, fresh);
+    if (!settled) return fresh;
+    const { inventory, ...character } = fresh.character;
+    transaction.update(saveRef, {
+      ...Object.fromEntries(Object.entries(settled).map(([k, v]) => ['character.' + k, v])),
+      ...(inventory !== undefined ? { 'character.inventory': FieldValue.delete() } : {}),
+    });
+    return { ...fresh, character: { ...character, ...settled } };
+  });
 }
 
 /**
