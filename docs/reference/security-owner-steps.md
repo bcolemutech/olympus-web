@@ -14,6 +14,7 @@ With it on, the sign-in and password-reset calls answer the same for an address 
 ```bash
 curl -X PATCH \
   -H "Authorization: Bearer $(gcloud auth print-access-token)" \
+  -H "X-Goog-User-Project: olympus-dfa00" \
   -H "Content-Type: application/json" \
   "https://identitytoolkit.googleapis.com/admin/v2/projects/olympus-dfa00/config?updateMask=emailPrivacyConfig" \
   -d '{"emailPrivacyConfig":{"enableImprovedEmailPrivacy":true}}'
@@ -50,11 +51,44 @@ Needed for the password policy now, and for TOTP (S-403). Free up to 50,000 mont
 - GitHub → Actions → **Set Password Policy** → Run workflow with **show**, to see what the project has now, then again with **set**. It sets at least 12 characters, at most 4096, no character-type rules, enforced, and a short password changed at its next sign-in. Details: [`account.md`](account.md).
 - Existing short passwords keep working until their owner's next sign-in; then the gate sends them to "Forgot your password?".
 
-### 3. Point the email links at our page
+### 3. The email links: leave them
 
-- Firebase console → Authentication → Templates → **Password reset** (and **Email address verification**) → edit the template → **customize action URL** → `https://bcoletech.com/account/action`.
-- Then try "Forgot your password?" on the live gate and follow the link: the page should show your address and ask for a new password. Invitations (`inviteUser`, the Palaestra's invites) use the same email.
+The links in Firebase's emails cannot be pointed at our page (`/account/action`): Google refuses it for this project, in the console and through the API (`EMAIL_TEMPLATE_UPDATE_NOT_ALLOWED`), and the subject and wording with it. Only Firebase Support can lift that. Decided 2026-12-27 to leave the links as they are; Firebase's own page handles them.
+
+What can be changed, for a more professional email:
+
+- Firebase console → Project settings → General → **Public-facing name** → `Olympus`.
+- Authentication → Templates → Password reset → edit: **Sender name** `Olympus`, **From** an address at `bcoletech.com`. Leave the subject and message as they are.
+
+## S-403: authenticator apps
+
+Do these after S-403 is deployed. They need the Identity Platform upgrade (S-402, step 1).
+
+### 1. Turn on authenticator apps
+
+- GitHub → Actions → **Set Authenticator Apps** → Run workflow with **show**, to see what the project has now, then again with **set**. Until then, setting one up on the Account page says it is not turned on yet.
+
+### 2. Try it
+
+- On https://bcoletech.com/account/ set one up with Google Authenticator, leave Olympus, and sign in again with the code. Keep a second browser signed in until that has worked.
+- Then remove it, or keep it.
+
+### If someone loses their phone
+
+Until the Pantheon can do it (S-407), take the authenticator off by command, in [Cloud Shell](https://shell.cloud.google.com). The user's UID is in Firebase console → Authentication → Users. Be sure it is them who asks: this takes away their second step.
+
+```bash
+curl -X POST \
+  -H "Authorization: Bearer $(gcloud auth print-access-token)" \
+  -H "X-Goog-User-Project: olympus-dfa00" \
+  -H "Content-Type: application/json" \
+  "https://identitytoolkit.googleapis.com/v1/projects/olympus-dfa00/accounts:update" \
+  -d '{"localId":"THEIR_UID","mfa":{}}'
+```
+
+This works for the owner's own account too: it needs the Google Cloud login, not Olympus.
 
 ## For the stories that follow
 
 - **S-203/S-204 (CSP):** the vendored Auth SDK loads Google's script `https://apis.google.com/js/api.js` for the Google pop-up, the sign-in frame from the project's `firebaseapp.com` domain, and, with App Check (S-301), reCAPTCHA from `https://www.google.com/recaptcha/`; the password pages (S-402) call `https://api.pwnedpasswords.com/` (`connect-src`). The policy has to allow them.
+- **S-404 (passkeys):** Firebase's second step does not cover custom tokens, so a passkey sign-in is not asked for the authenticator's code; it stands on its own (`amr: 'passkey'`).

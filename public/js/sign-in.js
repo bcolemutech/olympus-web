@@ -9,8 +9,9 @@
 //   const { ready, attach } = window.OlympusSignIn;
 //
 // `attach` takes a page's own markup and makes it work; each page keeps its
-// look and its words (`messages`). The second step (S-403) and passkeys
-// (S-404) fill `OlympusSignIn.hooks`.
+// look and its words (`messages`). An account with an authenticator app is
+// asked for its 6-digit code (S-403) in the page's `secondStep` markup.
+// Passkeys (S-404) fill `OlympusSignIn.hooks`.
 
 import { initializeApp, getApps } from '/vendor/firebase/firebase-app.js';
 import {
@@ -20,6 +21,8 @@ import {
   signInWithPopup,
   GoogleAuthProvider,
   sendPasswordResetEmail,
+  getMultiFactorResolver,
+  TotpMultiFactorGenerator,
   onAuthStateChanged,
   signOut,
 } from '/vendor/firebase/firebase-auth.js';
@@ -41,7 +44,10 @@ const DEFAULT_MESSAGES = {
   // forward is a new one.
   passwordUpgrade:
     'Olympus now asks for at least 12 characters, and this password is shorter. Use "Forgot your password?" to choose a new one.',
-  secondStepUnavailable: 'This account needs a second step that this page cannot do yet.',
+  secondStepUnavailable: 'This account needs a second step that this page cannot do.',
+  codeFormat: 'Enter the 6 digits your authenticator app shows.',
+  codeWrong: 'That code is not right. Codes change every 30 seconds: try the one showing now.',
+  codeExpired: 'That took too long. Sign in again.',
   unknown: 'Sign-in failed. Try again.',
   // The same reply whether or not the address has an account.
   resetSent: 'If that address has an account, a reset link is on its way.',
@@ -62,10 +68,15 @@ const CODE_KEYS = {
   'auth/account-exists-with-different-credential': 'differentCredential',
   'auth/password-does-not-meet-requirements': 'passwordUpgrade',
   'auth/multi-factor-auth-required': 'secondStepUnavailable',
+  'auth/invalid-verification-code': 'codeWrong',
+  'auth/totp-challenge-timeout': 'codeExpired',
+  'auth/invalid-multi-factor-session': 'codeExpired',
 };
 
-// Closing the Google window is not an error to show.
-const QUIET_CODES = ['auth/popup-closed-by-user', 'auth/cancelled-popup-request'];
+const CANCELLED = 'olympus/second-step-cancelled';
+
+// Closing the Google window, or going back from the code, is not an error to show.
+const QUIET_CODES = ['auth/popup-closed-by-user', 'auth/cancelled-popup-request', CANCELLED];
 
 function messageKey(code) {
   return CODE_KEYS[code] || 'unknown';
@@ -100,21 +111,93 @@ function getOlympusAuth() {
   return authPromise;
 }
 
-// The steps after a password or Google: S-403 sets `secondFactor(error, auth)`
-// (finish a sign-in that asked for a second step; returns the signed-in
-// credential) and S-404 sets `passkey(auth)` (a whole sign-in on its own).
-const hooks = { secondFactor: null, passkey: null };
+// S-404 sets `passkey(auth)`, a whole sign-in on its own.
+const hooks = { passkey: null };
+
+// Whether Firebase accepted the password or Google and wants a second step.
+const needsSecondStep = (error) => !!error && error.code === 'auth/multi-factor-auth-required';
+
+// Finish a sign-in (or a signing in again) that asked for a second step.
+// `askCode({ wrong })` resolves with 6 digits, or null to give up; it is asked
+// again after a wrong code. Returns the signed-in credential.
+async function finishSecondStep(error, auth, askCode) {
+  const resolver = getMultiFactorResolver(auth, error);
+  const hint = resolver.hints.find((h) => h.factorId === TotpMultiFactorGenerator.FACTOR_ID);
+  if (!hint) throw error;
+  let wrong = false;
+  for (;;) {
+    const code = await askCode({ wrong });
+    if (code === null) throw Object.assign(new Error('Cancelled'), { code: CANCELLED });
+    try {
+      return await resolver.resolveSignIn(
+        TotpMultiFactorGenerator.assertionForSignIn(hint.uid, code)
+      );
+    } catch (err) {
+      if (!err || err.code !== 'auth/invalid-verification-code') throw err;
+      wrong = true;
+    }
+  }
+}
+
+// The digits of a code as typed or pasted ("123 456"), or null if it isn't one.
+function readCode(text) {
+  const digits = String(text).replace(/\s/g, '');
+  return /^\d{6}$/.test(digits) ? digits : null;
+}
+
+// Ask for a code once, in a page's own markup:
+//   { form, input, cancelButton, show(on) }
+// `say(key)` tells a message by its key; `clear()` takes it away.
+function askInForm(step, { say, clear }) {
+  return ({ wrong }) =>
+    new Promise((resolve) => {
+      const listeners = new AbortController();
+      const submit = step.form.querySelector('[type="submit"]');
+      const finish = (code) => {
+        listeners.abort();
+        submit.disabled = true;
+        resolve(code);
+      };
+      submit.disabled = false;
+      step.input.value = '';
+      step.show(true);
+      step.input.focus();
+      if (wrong) say('codeWrong');
+      step.form.addEventListener(
+        'submit',
+        (event) => {
+          event.preventDefault();
+          clear();
+          const code = readCode(step.input.value);
+          if (code) finish(code);
+          else say('codeFormat');
+        },
+        { signal: listeners.signal }
+      );
+      step.cancelButton.addEventListener(
+        'click',
+        () => {
+          clear();
+          finish(null);
+        },
+        { signal: listeners.signal }
+      );
+    });
+}
 
 // Make a page's own markup the sign-in.
 //
 //   form, emailInput, passwordInput   the password form (submit = sign in)
 //   googleButton, forgotButton        optional buttons
+//   secondStep                        optional: { form, input, cancelButton, show(on) }, the
+//                                     form for an authenticator app's code; `show` swaps it
+//                                     with the password form
 //   ui                                { error(text), notice(text), clear(), busy(on, method) }
 //   messages                          this page's words, over the defaults
 //   onSignedIn({ method })            called once signed in
 //   onError({ method, code })         called on a failure, for logging
 function attach(options) {
-  const { form, emailInput, passwordInput, googleButton, forgotButton, ui } = options;
+  const { form, emailInput, passwordInput, googleButton, forgotButton, secondStep, ui } = options;
   const words = Object.assign({}, DEFAULT_MESSAGES, options.messages);
   const signedIn = options.onSignedIn || (() => {});
   const failed = options.onError || (() => {});
@@ -128,6 +211,9 @@ function attach(options) {
     ui.error(say(messageKey(code)));
   }
 
+  const askCode =
+    secondStep && askInForm(secondStep, { say: (key) => ui.error(say(key)), clear: ui.clear });
+
   // Run one way of signing in, with the page busy and its errors told.
   async function run(method, signIn) {
     ui.clear();
@@ -137,14 +223,12 @@ function attach(options) {
       try {
         await signIn(auth);
       } catch (error) {
-        if (error && error.code === 'auth/multi-factor-auth-required' && hooks.secondFactor) {
-          await hooks.secondFactor(error, auth);
-        } else {
-          throw error;
-        }
+        if (!needsSecondStep(error) || !secondStep) throw error;
+        await finishSecondStep(error, auth, askCode);
       }
       signedIn({ method });
     } catch (error) {
+      if (secondStep) secondStep.show(false);
       fail(method, error);
       ui.busy(false, method);
     }
@@ -203,6 +287,11 @@ window.OlympusSignIn = {
   attach,
   hooks,
   messageKey,
+  needsSecondStep,
+  finishSecondStep,
+  askInForm,
+  readCode,
+  CANCELLED,
   DEFAULT_MESSAGES,
   // Who is signed in now (null when no one), once the persisted state is read.
   async currentUser() {

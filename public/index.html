@@ -1177,6 +1177,25 @@
         <button class="form-secondary" id="google-btn" type="button">Continue with Google</button>
         <button class="form-link" id="forgot-btn" type="button">Forgot your password?</button>
 
+        <!-- The second step, for accounts with an authenticator app (S-403) -->
+        <form id="code-form" class="hidden" novalidate>
+          <div class="form-group">
+            <label class="form-label" for="code">Code from your authenticator app</label>
+            <input
+              class="form-input"
+              id="code"
+              type="text"
+              inputmode="numeric"
+              autocomplete="one-time-code"
+              placeholder="6 digits"
+              maxlength="7"
+              required
+            />
+          </div>
+          <button class="form-submit" type="submit">Enter</button>
+          <button class="form-link" id="code-cancel" type="button">Start again</button>
+        </form>
+
         <div class="error-message hidden" id="error-message" role="alert"></div>
         <div class="notice-message hidden" id="notice-message" role="status"></div>
       </div>
@@ -1375,6 +1394,7 @@
           tooMany: 'You have angered the gods with too many attempts. Wait before trying again.',
           network: 'The winds of Hermes cannot carry your message. Check your connection.',
           unknown: 'An unknown force blocks your path. Try again.',
+          codeWrong: 'That is not the sign. It changes every 30 seconds: give the one showing now.',
           resetSent: 'If that name is known to the gods, a message is on its way.',
         };
 
@@ -1834,6 +1854,8 @@
           errorMessage.textContent = '';
           noticeMessage.classList.add('hidden');
           resetSubmitButton();
+          // Give up a code left waiting from before, back to the password.
+          document.getElementById('code-cancel').click();
           loginModal.classList.add('active');
           emailInput.focus();
         };
@@ -1888,6 +1910,16 @@
             passwordInput,
             googleButton: googleBtn,
             forgotButton: document.getElementById('forgot-btn'),
+            secondStep: {
+              form: document.getElementById('code-form'),
+              input: document.getElementById('code'),
+              cancelButton: document.getElementById('code-cancel'),
+              show(on) {
+                document.getElementById('code-form').classList.toggle('hidden', !on);
+                for (const id of ['login-form', 'google-btn', 'forgot-btn'])
+                  document.getElementById(id).classList.toggle('hidden', on);
+              },
+            },
             messages: GATE_MESSAGES,
             ui: {
               error(text) {

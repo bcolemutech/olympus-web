@@ -208,6 +208,67 @@ input:focus {
   border-radius: 8px;
 }
 
+button.btn-link {
+  font-family: inherit;
+  background: none;
+  cursor: pointer;
+}
+
+/* The authenticator app (S-403). */
+#totp-start,
+#totp-verify-send,
+#totp-remove {
+  margin-top: 1rem;
+}
+
+.totp-qr {
+  width: 220px;
+  max-width: 100%;
+  margin: 1rem auto;
+}
+
+.totp-qr svg {
+  display: block;
+  width: 100%;
+  border-radius: 8px;
+}
+
+.totp-key {
+  display: block;
+  margin: 0.6rem 0 1.2rem;
+  padding: 0.7rem 0.9rem;
+  font-size: 0.95rem;
+  letter-spacing: 0.05em;
+  text-align: center;
+  overflow-wrap: anywhere;
+  color: #ffd54f;
+  background: rgba(255, 255, 255, 0.05);
+  border-radius: 8px;
+}
+
+#totp-link {
+  color: #ffd54f;
+}
+
+.acct-card p.hint {
+  font-size: 0.78rem;
+  color: #90a4ae;
+}
+
+dialog.confirm {
+  width: min(420px, calc(100% - 2rem));
+  margin: auto;
+  color: inherit;
+}
+
+dialog.confirm::backdrop {
+  background: rgba(0, 0, 0, 0.7);
+}
+
+#confirm-why {
+  margin-bottom: 1rem;
+}
+
 .msg {
   margin-top: 1rem;
   padding: 0.7rem 0.9rem;
