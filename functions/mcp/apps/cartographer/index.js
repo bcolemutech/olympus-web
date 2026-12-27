@@ -19,6 +19,7 @@ const { studioTools } = require('./studio-tools');
 const { materialTools } = require('./material-tools');
 const { systemTools } = require('./system-tools');
 const { statBlockTools } = require('./stat-block-tools');
+const { itemTools, overview: itemsOverview } = require('./item-tools');
 const { tokenTools, tokenPicture, portraitRows } = require('./token-tools');
 const artOf = require('../../../loom-canon/art');
 const { currentPath } = require('../../../studio/library');
@@ -201,7 +202,8 @@ function cartographerApp({ reader, writer, art, studio, systems }) {
           'checklist), counts, ' +
           'its realms (factions) with their regions, its characters and lore, and the art set ' +
           'its maps are drawn with (list_art_sets) and the portraits it offers players for their ' +
-          'own token (set_world_tokens), its NPC types (set_npc_types) and its laws. Start here ' +
+          'own token (set_world_tokens), its NPC types (set_npc_types) and its laws, and its items (how ' +
+          'many, what a character can carry, a new character’s gear; list_items). Start here ' +
           'before exploring a world. ' +
           GRADE_HELP,
         inputSchema: { worldId },
@@ -220,6 +222,8 @@ function cartographerApp({ reader, writer, art, studio, systems }) {
             // what is a crime where no realm has laws of its own.
             npcTypes: npcTypes.typesOf(world).map((type) => typeRow(world, type)),
             laws: npcTypes.lawsOf(world),
+            // Its items (L-771): the catalog's size and what it sets for them.
+            items: itemsOverview(world),
           };
         },
       },
@@ -1162,6 +1166,8 @@ function cartographerApp({ reader, writer, art, studio, systems }) {
       ...writeTools({ writer, systems, studio }),
       // Named stat blocks and sheets in bulk (L-393).
       ...statBlockTools({ writer, worldFor }),
+      // The catalog of items (L-771).
+      ...itemTools({ writer, worldFor }),
       ...townTools({ writer }),
       ...mapTools({ writer }),
       ...levelTools({ writer, worldFor }),

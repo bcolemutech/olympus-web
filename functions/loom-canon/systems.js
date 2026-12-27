@@ -36,7 +36,8 @@
  *                                        part on when given; {} is off
  *     modules: { [module]: settings }    combat (L-821, ../loom-modules/combat/),
  *                                        wilds (L-362, ../loom-modules/wilds/;
- *                                        false: no off-road travel); others
+ *                                        false: no off-road travel), items
+ *                                        (L-771, ../loom-modules/items/); others
  *                                        are kept, unused, with a warning
  *     tables:  { [name]: [{ min?, max?, value }] }   lookups for table(name, x)
  *     ap:      { costs?, tiers?, keepLimit? }  what AP pays for (L-831; ./ap.js)
@@ -84,6 +85,7 @@ const apRules = require('./ap');
 const MODULES = {
   combat: require('../loom-modules/combat/settings'),
   wilds: require('../loom-modules/wilds/settings'),
+  items: require('../loom-modules/items/settings'),
 };
 // Advancement is the system's own `advancement`, not one of its modules (L-841).
 const advancement = require('../loom-modules/advancement');
@@ -762,6 +764,7 @@ function createSystemStore(getDb) {
 }
 
 module.exports = {
+  rollsDice,
   createSystemStore,
   SYSTEMS_COLLECTION,
   DEFAULT_SYSTEM_ID,
