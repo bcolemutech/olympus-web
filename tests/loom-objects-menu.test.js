@@ -21,6 +21,8 @@
  *   - the card's picture is the object's `cardArt`, else its own art;
  *   - the object clicked is selected, and the info card says so;
  *   - your own square offers Search (L-927), at the standard AP price;
+ *   - what lies there (L-773) is marked and named, its square's menu and card
+ *     naming it; an open chest's card lists the items in it;
  *   - a click on a standing chest's picture, above its footprint, opens its
  *     menu (L-941); without a standing picture the same point is a square.
  *
@@ -36,6 +38,7 @@ const sheets = require('../functions/loom-canon/sheets');
 const apRules = require('../functions/loom-canon/ap');
 const { battleView, turnView } = require('../functions/loom-turn/map-view');
 const { VAULT } = require('./helpers/vault');
+const { STOCKED, ITEMS } = require('./helpers/stocked');
 const { serveFixtures } = require('./helpers/fixture-server');
 
 let chromium = null;
@@ -89,6 +92,7 @@ function sentTo(system, cell, { inventory = [], objects, ap = 20, vault = VAULT(
     factions: {},
     regions: {},
     lore: {},
+    items: ITEMS,
   };
   const save = {
     mapId: 'bm_vault',
@@ -410,6 +414,44 @@ describe.each(['d20-fantasy', 'pool-scifi'])('an object’s menu and card under 
     await clickAt(page, CHEST);
     await page.waitForSelector('.loom-map-menu');
     expect((await menuOf(page)).card.art).toBe('/fixtures/paint/art.svg');
+    await page.close();
+  });
+
+  withBrowser('what lies there is marked, named and on its square’s card (L-773)', async () => {
+    const sent = sentTo(system, stand, { vault: STOCKED() });
+    // Two things on the arrows' square: counted, not both written.
+    sent.data.items.push({ ...sent.data.items[1], id: 'item-lamp', name: 'Lamp', qty: 1 });
+    const page = await shown(sent);
+    const names = await page.evaluate(() => Loom.battle.names());
+    expect(names).toContain('Brass Key');
+    expect(names).toContain('2 things');
+    expect(names.join()).not.toMatch(/Gem|Letter|Sword/);
+    // Under someone, only their name is written.
+    const under = sentTo(system, stand, { vault: STOCKED() });
+    under.data.people = [{ id: 'chr_odo', name: 'Odo', x: 2, y: 6 }];
+    await page.evaluate(([d, t]) => window.__show(d, t), [under.data, under.turn]);
+    const now = await page.evaluate(() => Loom.battle.names());
+    expect(now).toContain('Odo');
+    expect(now).not.toContain('Brass Key');
+    await page.evaluate(([d, t]) => window.__show(d, t), [sent.data, sent.turn]);
+    await clickAt(page, [17, 28]);
+    await page.waitForSelector('.loom-map-menu');
+    expect((await menuOf(page)).subtitle).toContain('Lying there: Arrow × 20, Lamp');
+    expect(page.errors).toEqual([]);
+    await page.close();
+  });
+
+  withBrowser('an open chest’s card lists the items in it (L-773)', async () => {
+    const page = await shown(
+      sentTo(system, stand, { vault: STOCKED(), objects: { bm_vault: { chest: 'open' } } })
+    );
+    await clickAt(page, CHEST);
+    await page.waitForSelector('.loom-map-menu');
+    expect((await menuOf(page)).card.lines).toEqual([
+      'Open.',
+      'It holds a silver dagger and 12 gold pieces.',
+      'In it: Short Sword.',
+    ]);
     await page.close();
   });
 });

@@ -12,6 +12,7 @@
 const clock = require('./loom-canon/clock');
 const { DEFAULT_AP, MAX_AP, sheetOf } = require('./loom-canon/sheets');
 const carried = require('./loom-modules/items/carried');
+const placed = require('./loom-modules/items/placed');
 
 // ── Mutation vocabulary (design doc §8, §10 L-401) ─────────────────────────
 // state_mutations are deltas, never whole-document overwrites, so retried
@@ -494,6 +495,8 @@ function validateSave(data) {
   if (data.secrets !== undefined && !validSecrets(data.secrets)) {
     errors.push("secrets must be { mapId: { thingId: 'found' | 'missed' } }");
   }
+  // What it has taken from the world and left there (L-773).
+  errors.push(...placed.problemsOf(data));
   // The people it has met (L-732); older saves have none and fill it as they play on.
   if (data.met !== undefined && !validMet(data.met)) {
     errors.push(
@@ -667,6 +670,10 @@ function makeSave(fields) {
     ...(fields.objects !== undefined ? { objects: fields.objects } : {}),
     // Hidden things it has found, or missed the passive check for (L-927).
     ...(fields.secrets !== undefined ? { secrets: fields.secrets } : {}),
+    // What it has taken and left on battle maps and people (L-773;
+    // ./loom-modules/items/placed.js).
+    ...(fields.mapItems !== undefined ? { mapItems: fields.mapItems } : {}),
+    ...(fields.carried !== undefined ? { carried: fields.carried } : {}),
     // The people it has met (L-732; ../loom-turn/people.js).
     ...(fields.met !== undefined ? { met: fields.met } : {}),
     // Types the GM set aside in this save (L-752; ../loom-turn/people.js).

@@ -285,3 +285,29 @@ describe('a region map drawn in its own units', () => {
     ]);
   });
 });
+
+// Items on a map (L-773): a gold diamond each, a hidden one marked as hidden,
+// and what an object holds on its row.
+describe('items', () => {
+  test('marked with their names, how many, and a hidden one with its number', () => {
+    const map = crypt();
+    map.geometry = {
+      ...map.geometry,
+      items: [
+        { id: 'coins', itemId: 'coin', qty: 12, at: [12, 32] },
+        { id: 'note', soft: { name: 'a torn note' }, at: [17, 32] },
+      ],
+      hidden: [...(map.geometry.hidden || []), { id: 'note', dc: 9 }],
+    };
+    const nameOf = (entry) => (entry.itemId ? 'Silver Coin' : entry.soft.name);
+    const { legend } = renderBattleMap(map, null, [], { nameOf });
+    const of = (id) => legend.markers.find((m) => m.id === id);
+    expect(of('coins')).toMatchObject({ type: 'item', name: 'Silver Coin × 12' });
+    expect(of('note')).toMatchObject({ of: 'items', name: 'a torn note', dc: 9 });
+    expect(legend.geometry.items).toBeTruthy();
+    // As players see it before finding it, the note isn't there.
+    const plain = renderBattleMap(map, null, [], { nameOf, hidden: false }).legend;
+    expect(plain.markers.some((m) => m.id === 'note')).toBe(false);
+    expect(plain.markers.some((m) => m.id === 'coins')).toBe(true);
+  });
+});

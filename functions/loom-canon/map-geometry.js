@@ -26,8 +26,10 @@
   //            blocksSight?, decor?, description?, cardArt?, container?,
   //            locked?, unlocks?, difficulty?, ap?, long?, actions? }] — at its
   //            centre, `size` [w, h] (or one number), turned `turn` degrees;
-  //            usable (L-926): `container` { contents?, search? } holds what
-  //            it describes; `locked`, opened by `unlocks` { key?, action? }
+  //            usable (L-926): `container` { contents?, search?, items?,
+  //            owner? } holds what it describes, and `items` (L-773), each
+  //            { id, itemId | soft, qty? }, someone's if it has an `owner`;
+  //            `locked`, opened by `unlocks` { key?, action? }
   //            (an item, or an object's id, or "id.action": its use
   //            unlocks it) or picked at `difficulty`; `actions` [{ id,
   //            name?, ap?, long?, text? }] its own (a lever's Pull); `decor`
@@ -41,10 +43,16 @@
   //   lights   [{ id, at, radius, dim? }] a source, or [{ id, shape, dark:
   //            true }] a dark area
   //   notes    [{ id, text, at? | shape?, sense? }] — for the GM
+  //   items    [{ id, itemId | soft, qty?, at, owner? }] — things lying on a
+  //            grid to pick up (L-773): `itemId` one of the world's catalog
+  //            (checked against it by the callers), or `soft` { name, kind?,
+  //            value?, weight?, description? }, one it hasn't; `qty` 1 if left
+  //            out; `owner` the id of whoever's it is
   //   hidden   [{ id, dc? }] (or ids) — any of the above, hidden until found
   //            (L-927: `dc`, how hard it is to notice: a number on the d20
   //            scale, or a rung's name; walls, lines, doors, windows,
-  //            objects and ground can be noticed, the rest are never drawn)
+  //            objects, ground and items can be noticed, the rest are never
+  //            drawn)
   //
   // Points are [x, y] (or { x, y }). A shape (an area) is a list of points,
   // SVG path data ('M0 0 H10 V10 H0 Z', curves and arcs flattened; several
@@ -64,6 +72,8 @@
   //   objectBlocksMove(item)   whether an object blocks movement (L-945)
   //   clearance(compiled, p, o) how far p is from anything blocking movement
   //   fits(compiled, p, width)  whether something that wide stands at p
+  //   thingProblems(name, raw) what's wrong with `{ itemId | soft, qty? }`
+  //   numbered(list)            things held, each with an id
   //   pointInShape, groundAt, zonesAt, boundsOf, ringsOf, linesOf
   //
   // This file is kept in two places with the same bytes, functions/loom-canon/
@@ -86,6 +96,7 @@
     'spawns',
     'lights',
     'notes',
+    'items',
     'hidden',
   ];
 
@@ -119,6 +130,9 @@
   var MAX_TOTAL = 20000; // in the whole map
   var CURVE_STEPS = 8;
   var ID = /^[A-Za-z0-9_-]{1,60}$/;
+  var MAX_HELD = 30; // things in one container
+  var MAX_QTY = 999;
+  var SOFT_FIELDS = ['name', 'kind', 'value', 'weight', 'description'];
 
   var compiled = typeof WeakMap === 'function' ? new WeakMap() : null;
 
@@ -698,6 +712,7 @@
       spawns: [],
       lights: [],
       notes: [],
+      items: [],
       hidden: {},
       byId: {},
     };
@@ -912,6 +927,51 @@
   }
 
   /**
+   * What's wrong with something to pick up (L-773): `{ itemId | soft, qty? }`, an
+   * item of the world's catalog by its id or a soft one, and how many. Whether
+   * the catalog has it is the callers' to check.
+   */
+  function thingProblems(name, raw) {
+    var problems = [];
+    var known = raw.itemId !== undefined;
+    var long = function (v, max) {
+      return typeof v !== 'string' || v.length > max;
+    };
+    if (known === (raw.soft !== undefined)) {
+      problems.push(name + ' needs an itemId (list_items) or a soft item, one of them.');
+    } else if (known && !(typeof raw.itemId === 'string' && ID.test(raw.itemId))) {
+      problems.push(name + ' has an itemId that isn’t an item’s id.');
+    } else if (!known) {
+      var soft = raw.soft;
+      if (!isObject(soft) || long(soft.name, 60) || !soft.name.trim()) {
+        problems.push(name + '.soft needs its name, of 60 letters or fewer.');
+      } else {
+        if (soft.kind !== undefined && long(soft.kind, 40))
+          problems.push(name + '.soft has a kind that isn’t text.');
+        if (soft.description !== undefined && long(soft.description, 1000))
+          problems.push(name + '.soft has a description that isn’t text of 1000 letters or fewer.');
+        ['value', 'weight'].forEach(function (k) {
+          if (soft[k] !== undefined && !(num(soft[k]) && soft[k] >= 0)) {
+            problems.push(name + '.soft has a ' + k + ' that isn’t a number, 0 or more.');
+          }
+        });
+        Object.keys(soft).forEach(function (k) {
+          if (SOFT_FIELDS.indexOf(k) === -1) {
+            problems.push(
+              name + '.soft: "' + k + '" isn’t part of it (' + SOFT_FIELDS.join(', ') + ').'
+            );
+          }
+        });
+      }
+    }
+    var qty = raw.qty;
+    if (qty !== undefined && !(num(qty) && Math.floor(qty) === qty && qty >= 1 && qty <= MAX_QTY)) {
+      problems.push(name + ' has a qty that isn’t a whole number from 1 to ' + MAX_QTY + '.');
+    }
+    return problems;
+  }
+
+  /**
    * Reasons a map's geometry won't do, each naming the item ("walls.w2 …"),
    * or [] if it's sound: shapes that don't read, open or crossed polygons,
    * unknown materials, doors and windows off their walls, anything outside
@@ -1059,6 +1119,38 @@
       if (u !== undefined && !ok)
         problems.push(name + '.unlocks must be { key } or { action }, or both.');
     }
+    function owned(name, raw) {
+      if (raw.owner !== undefined && !(typeof raw.owner === 'string' && ID.test(raw.owner))) {
+        problems.push(name + ' has an owner that isn’t an id.');
+      }
+    }
+    // What a container holds (L-773): each once by its id.
+    function held(name, list) {
+      if (!Array.isArray(list) || list.length > MAX_HELD) {
+        problems.push(name + '.items must be a list of ' + MAX_HELD + ' or fewer.');
+        return;
+      }
+      var ids = {};
+      list.forEach(function (one, i) {
+        var at = name + '.items[' + i + ']';
+        if (!isObject(one)) {
+          problems.push(at + ' must be { itemId | soft, qty? }.');
+          return;
+        }
+        if (one.id !== undefined && !(typeof one.id === 'string' && ID.test(one.id))) {
+          problems.push(at + ' has an id that isn’t letters, digits, - and _.');
+        } else if (one.id !== undefined && has(ids, one.id)) {
+          problems.push(name + '.items has "' + one.id + '" twice.');
+        }
+        if (one.id !== undefined) ids[one.id] = true;
+        problems.push.apply(problems, thingProblems(at, one));
+        Object.keys(one).forEach(function (k) {
+          if (['id', 'itemId', 'soft', 'qty'].indexOf(k) === -1) {
+            problems.push(at + ': "' + k + '" isn’t part of it (id, itemId, soft, qty).');
+          }
+        });
+      });
+    }
     function objectSettings(name, raw) {
       text(name, 'name', raw.name, 80);
       text(name, 'description', raw.description, 600);
@@ -1068,12 +1160,16 @@
       if (raw.container !== undefined) {
         var c = raw.container;
         if (c !== true && !isObject(c)) {
-          problems.push(name + '.container must be true or { contents?, search? }.');
+          problems.push(
+            name + '.container must be true or { contents?, search?, items?, owner? }.'
+          );
         } else if (isObject(c)) {
           text(name + '.container', 'contents', c.contents, 600);
           if (c.search !== undefined && typeof c.search !== 'boolean') {
             problems.push(name + '.container.search must be true or false.');
           }
+          if (c.items !== undefined) held(name + '.container', c.items);
+          owned(name + '.container', c);
         }
       }
       if (raw.decor !== undefined && typeof raw.decor !== 'boolean') {
@@ -1241,6 +1337,10 @@
           if (key === 'notes' && (typeof raw.text !== 'string' || !raw.text.trim())) {
             problems.push(name + ' needs its text.');
           }
+        } else if (key === 'items') {
+          at(name, raw.at);
+          problems.push.apply(problems, thingProblems(name, raw));
+          owned(name, raw);
         } else if (key === 'lights') {
           if (raw.dark === true) {
             if (raw.shape === undefined) problems.push(name + ' is dark and needs its shape.');
@@ -1384,6 +1484,22 @@
     return p ? p : v;
   }
 
+  // Things held as stored (L-773), in a container or by someone: an id for each
+  // that has none, so a save can say which of them it took.
+  function numbered(list) {
+    var used = {};
+    list.forEach(function (one) {
+      if (isObject(one) && typeof one.id === 'string') used[one.id] = true;
+    });
+    var n = 1;
+    return list.map(function (one) {
+      if (!isObject(one) || typeof one.id === 'string') return one;
+      while (used['c' + n]) n++;
+      used['c' + n] = true;
+      return Object.assign({ id: 'c' + n }, one);
+    });
+  }
+
   /**
    * The geometry as it's stored (Firestore keeps no arrays of arrays): lists
    * of points as path data, points as [x, y], sizes as [w, h], hidden ids as
@@ -1424,6 +1540,11 @@
           if (has(item, k)) item[k] = storedPoint(item[k]);
         });
         if (key === 'objects' && has(item, 'size')) item.size = sizeOf(item.size) || item.size;
+        if (key === 'objects' && isObject(item.container) && Array.isArray(item.container.items)) {
+          item.container = Object.assign({}, item.container, {
+            items: numbered(item.container.items),
+          });
+        }
         return item;
       });
     });
@@ -1560,6 +1681,8 @@
     zonesAt: zonesAt,
     check: check,
     normalize: normalize,
+    thingProblems: thingProblems,
+    numbered: numbered,
     hasGeometry: hasGeometry,
     fromLayers: fromLayers,
   };

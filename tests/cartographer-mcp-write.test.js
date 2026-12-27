@@ -227,6 +227,7 @@ test('exposes the write tools with honest hints', async () => {
     'set_hidden',
     'set_lights',
     'set_lines',
+    'set_map_items',
     'set_map_layers',
     'set_notes',
     'set_npc_types',

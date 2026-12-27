@@ -308,7 +308,7 @@ describe('bad shapes refused, with reasons', () => {
 
   test('ids, objects, spawns, hidden things and the rest', () => {
     expect(problems({ ceilings: [] })).toEqual([
-      '"ceilings" is no part of a map’s geometry (ground, lines, walls, doors, windows, objects, zones, spawns, lights, notes, hidden).',
+      '"ceilings" is no part of a map’s geometry (ground, lines, walls, doors, windows, objects, zones, spawns, lights, notes, items, hidden).',
     ]);
     expect(
       problems({
@@ -324,7 +324,7 @@ describe('bad shapes refused, with reasons', () => {
         ceilings: [],
       })
     ).toEqual([
-      '"ceilings" is no part of a map’s geometry (ground, lines, walls, doors, windows, objects, zones, spawns, lights, notes, hidden).',
+      '"ceilings" is no part of a map’s geometry (ground, lines, walls, doors, windows, objects, zones, spawns, lights, notes, items, hidden).',
     ]);
     expect(
       problems({

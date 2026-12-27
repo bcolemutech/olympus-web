@@ -59,29 +59,34 @@ const PAINTED = {
   },
 };
 
-const MAP = require('./helpers/grid').gridMap({
-  id: 'bm_inn',
-  name: 'The inn',
-  width: 8,
-  height: 8,
-  // A floor painting (L-955): the only painting a grid draws.
-  image: {
-    imageId: 'img_00000000000000a1',
-    link: 'https://x/inn',
+// A coin lying on it, one of the world's items (L-773).
+const COIN = { id: 'item-1', itemId: 'coin', qty: 3, at: [12, 12] };
+const withItems = (map, items = [COIN]) => ({ ...map, geometry: { ...map.geometry, items } });
+const MAP = withItems(
+  require('./helpers/grid').gridMap({
+    id: 'bm_inn',
+    name: 'The inn',
     width: 8,
     height: 8,
-    format: 'png',
-    view: 'floor',
-  },
-  entries: [{ id: 'door', x: 0, y: 1 }],
-  exits: [{ id: 'out', name: 'the door', x: 0, y: 0, to: 'out' }],
-  features: [
-    { id: 'bar', name: 'the bar', x: 3, y: 3 },
-    { id: 'hearth', name: 'the hearth', x: 5, y: 5 },
-  ],
-  walls: [{ points: [SQUARE[0], SQUARE[1]] }],
-  generic: null,
-});
+    // A floor painting (L-955): the only painting a grid draws.
+    image: {
+      imageId: 'img_00000000000000a1',
+      link: 'https://x/inn',
+      width: 8,
+      height: 8,
+      format: 'png',
+      view: 'floor',
+    },
+    entries: [{ id: 'door', x: 0, y: 1 }],
+    exits: [{ id: 'out', name: 'the door', x: 0, y: 0, to: 'out' }],
+    features: [
+      { id: 'bar', name: 'the bar', x: 3, y: 3 },
+      { id: 'hearth', name: 'the hearth', x: 5, y: 5 },
+    ],
+    walls: [{ points: [SQUARE[0], SQUARE[1]] }],
+    generic: null,
+  })
+);
 
 function world(overrides = {}) {
   return {
@@ -92,7 +97,17 @@ function world(overrides = {}) {
     map: { imagePath: 'maps/world.png' },
     // Its cover (L-704): a library image reference.
     cover: { imageId: 'img_00000000000000c0', link: 'https://x/c', width: 600, height: 300 },
-    rules: { startingLocationId: 'port' },
+    rules: { startingLocationId: 'port', startingItems: [{ itemId: 'coin', qty: 2 }] },
+    // Its catalog of items, with pictures (L-771, L-773).
+    items: {
+      coin: {
+        id: 'coin',
+        name: 'Silver Coin',
+        kind: 'treasure',
+        stackable: true,
+        image: { imageId: 'img_00000000000000d1', link: 'https://x/coin' },
+      },
+    },
     // Its game system (L-801), set and passing its checks.
     systemId: 'pirate-d20',
     system: {
@@ -151,6 +166,7 @@ function world(overrides = {}) {
         description: words(40),
         factionId: 'fac_1',
         types: ['innkeeper'],
+        carries: [{ id: 'c1', itemId: 'coin', qty: 5 }],
         locationId: 'port',
         placeId: 'plc_inn',
       },
@@ -160,6 +176,7 @@ function world(overrides = {}) {
         description: words(40),
         factionId: 'fac_1',
         types: ['guard'],
+        carries: [{ id: 'c1', soft: { name: 'a whistle' } }],
         locationId: 'port',
         placeId: 'plc_inn',
       },
@@ -224,7 +241,7 @@ describe('the registry', () => {
       const [table, key] = c.id.split('.');
       expect(c.weight).toBe(WEIGHTS[table][key]);
     }
-    expect(RUBRIC_VERSION).toBe(19);
+    expect(RUBRIC_VERSION).toBe(20);
   });
 
   test('the weights in the table are the criteria’s, kind by kind', () => {
@@ -487,7 +504,7 @@ describe('character, battle map, realm and world criteria', () => {
     // A sheet for the world's rules (L-813): none, or one they no longer fit.
     const bare = { ...mara };
     delete bare.sheet;
-    expect(gradeCharacter(w, bare)).toMatchObject({ score: 76.5, band: 'vivid' });
+    expect(gradeCharacter(w, bare)).toMatchObject({ score: 78.9, band: 'vivid' });
     expect(check('character.sheet', w, bare)).toMatchObject({
       progress: 0,
       message: 'They have no sheet; give them one with set_sheet.',
@@ -569,7 +586,8 @@ describe('character, battle map, realm and world criteria', () => {
     expect(check('battleMap.features', w, bare)).toMatchObject({ progress: 0.5, have: 1 });
     expect(check('battleMap.exits', w, bare).progress).toBe(0);
     expect(gradeBattleMap(w, bare).score).toBe(
-      Math.round((WEIGHTS.battleMap.features / 2 / 100) * 1000) / 10
+      // Out of 110: all its criteria but its art, which is a bonus.
+      Math.round((WEIGHTS.battleMap.features / 2 / 110) * 1000) / 10
     );
   });
 
@@ -786,7 +804,7 @@ describe('character, battle map, realm and world criteria', () => {
     test('art is a bonus: a map with its own art scores over the same one without', () => {
       const w = world();
       const data = drawn(
-        { ground: [floor(60, 40)], walls: walls(60, 40), objects: [chest] },
+        { ground: [floor(60, 40)], walls: walls(60, 40), objects: [chest], items: [COIN] },
         { features: MAP.features, exits: MAP.exits }
       );
       const base = gradeBattleMap(w, data);
@@ -815,7 +833,7 @@ describe('character, battle map, realm and world criteria', () => {
       const w = world();
       const feet = 64 * 5;
       const big = drawn(
-        { ground: [floor(feet, feet)], walls: walls(feet, feet), objects: [chest] },
+        { ground: [floor(feet, feet)], walls: walls(feet, feet), objects: [chest], items: [COIN] },
         { width: 64, height: 64, features: MAP.features, exits: MAP.exits }
       );
       const graded = gradeBattleMap(w, big);
@@ -913,6 +931,125 @@ describe('character, battle map, realm and world criteria', () => {
       progress: 0.5,
       message: 'It has no tagline.',
     });
+  });
+});
+
+// Items (L-773; planning/inventory.md §4.8): each criterion met and missed.
+describe('items', () => {
+  const itemIds = [
+    'place.items',
+    'character.carries',
+    'battleMap.items',
+    'world.items',
+    'world.itemArt',
+  ];
+  const chest = (container) => ({
+    id: 'chest',
+    kind: 'chest',
+    at: [20, 20],
+    size: [3, 2],
+    container,
+  });
+
+  test('to find at a place: on its own map, lying there or in a container', () => {
+    const w = world();
+    const ruin = w.locations.ruin;
+    expect(check('place.items', w, ruin, 'poi')).toEqual({ progress: 1 });
+    expect(check('place.items', w, w.places.plc_inn, 'place')).toEqual({ progress: 1 });
+    const on = (map) => ({ ...w, battleMaps: { ...w.battleMaps, bm_ruin: map } });
+    const empty = withItems(w.battleMaps.bm_ruin, []);
+    expect(check('place.items', on(empty), ruin, 'poi')).toMatchObject({
+      progress: 0,
+      message: expect.stringContaining('nothing to find here'),
+    });
+    // In a container it counts; words alone in one don't.
+    const holding = (container) => ({
+      ...empty,
+      geometry: { ...empty.geometry, objects: [chest(container)] },
+    });
+    const filled = on(holding({ items: [{ id: 'c1', itemId: 'coin' }] }));
+    expect(check('place.items', filled, ruin, 'poi')).toEqual({ progress: 1 });
+    expect(check('place.items', on(holding({ contents: 'straw' })), ruin, 'poi').progress).toBe(0);
+    // A generic map is shared, so what is on it isn't the place's.
+    const generic = on({ ...w.battleMaps.bm_ruin, generic: { type: 'cave' } });
+    expect(check('place.items', generic, ruin, 'poi').progress).toBe(0);
+    // And with no map of its own there is nowhere for anything to be.
+    const mapless = { ...ruin, battleMap: null };
+    expect(check('place.items', w, mapless, 'poi').message).toMatch(/no battle map of its own/);
+  });
+
+  test('on a battle map: lying on it or in its containers', () => {
+    const w = world();
+    expect(check('battleMap.items', w, MAP)).toEqual({ progress: 1 });
+    const empty = withItems(MAP, []);
+    expect(check('battleMap.items', w, empty)).toMatchObject({ progress: 0 });
+    const filled = {
+      ...empty.geometry,
+      objects: [chest({ items: [{ id: 'c1', itemId: 'coin' }] })],
+    };
+    expect(check('battleMap.items', w, { ...empty, geometry: filled })).toEqual({ progress: 1 });
+  });
+
+  test('carried by someone: their own, or their stat block’s; [] is nothing', () => {
+    const w = world({
+      statBlocks: {
+        guard: { id: 'guard', name: 'Guard', carries: [{ id: 'c1', itemId: 'coin' }] },
+      },
+    });
+    const { carries, ...mara } = w.characters.chr_mara;
+    expect(check('character.carries', w, { ...mara, carries })).toEqual({ progress: 1 });
+    expect(check('character.carries', w, mara)).toMatchObject({ progress: 0 });
+    expect(check('character.carries', w, { ...mara, statBlock: 'guard' })).toEqual({ progress: 1 });
+    expect(
+      check('character.carries', w, { ...mara, statBlock: 'guard', carries: [] })
+    ).toMatchObject({ progress: 0 });
+  });
+
+  test('a world’s catalog: some items, weapons that fit, and starting gear, a third each', () => {
+    const w = world();
+    expect(check('world.items', w, w)).toEqual({ progress: 1 });
+    expect(check('world.items', { ...w, items: {} }, w)).toMatchObject({ progress: 0 });
+    const retired = { coin: { ...w.items.coin, retired: true } };
+    expect(check('world.items', { ...w, items: retired }, w)).toMatchObject({ progress: 0 });
+    const gearless = { ...w, rules: { startingLocationId: 'port' } };
+    expect(check('world.items', gearless, gearless)).toMatchObject({
+      progress: 2 / 3,
+      tool: 'update_world',
+    });
+    // A blade that rolls what the system hasn't.
+    const blade = {
+      id: 'blade',
+      name: 'Odd Blade',
+      kind: 'weapon',
+      slot: 'main-hand',
+      weapon: { damage: '1d6 + NERVE' },
+    };
+    const misfit = { ...w, items: { ...w.items, blade } };
+    expect(check('world.items', misfit, misfit)).toMatchObject({
+      progress: 2 / 3,
+      lacking: ['Odd Blade'],
+    });
+  });
+
+  test('their pictures: the share that have one, and nothing asked of an empty catalog', () => {
+    const w = world();
+    expect(check('world.itemArt', w, w)).toEqual({ progress: 1 });
+    const half = { ...w, items: { ...w.items, key: { id: 'key', name: 'Key', kind: 'key' } } };
+    expect(check('world.itemArt', half, half)).toMatchObject({
+      progress: 0.5,
+      lacking: ['Key'],
+    });
+    expect(criterion('world.itemArt').applies({ ...w, items: {} })).toBe(false);
+  });
+
+  test('a world whose system leaves the items module off is asked none of it', () => {
+    const w = world();
+    const off = { ...w, system: { ...w.system, modules: { ...w.system.modules, items: false } } };
+    for (const id of itemIds) expect(criterion(id).applies(off)).toBe(false);
+    for (const id of itemIds) expect(criterion(id).applies(w)).toBe(true);
+    // Nor is it marked down for having none.
+    const bare = { ...off, items: {}, rules: { startingLocationId: 'port' } };
+    expect(gradeWorld(bare).ownScore).toBe(100);
   });
 });
 
@@ -1191,6 +1328,25 @@ describe('calibrated on Nisia', () => {
       const typed = gradeLocation(w, w.locations[s.id], { layers }).score;
       const without = gradeLocation(bare, bare.locations[s.id], { layers }).score;
       expect([s.name, without < typed]).toEqual([s.name, true]);
+    }
+  });
+
+  test('items move a score only by their own criteria (rubric 20)', () => {
+    // The same world with a system that leaves the module off is graded as before.
+    const system = require('../functions/loom-canon/systems').BUILT_IN['d20-fantasy'];
+    const before = { ...w, system: { ...system, modules: { ...system.modules, items: false } } };
+    const NEW = /^(place|battleMap|world)\.items$|^character\.carries$|^world\.itemArt$/;
+    const kinds = [
+      ...NISIA.settlements.map((s) => ['location', 'locations', s.id]),
+      ...NISIA.places.map((p) => ['place', 'places', p.id]),
+      ...NISIA.characters.map((c) => ['character', 'characters', c.id]),
+      ...Object.keys(NISIA.battleMaps).map((id) => ['battleMap', 'battleMaps', id]),
+    ];
+    for (const [kind, collection, id] of kinds) {
+      const now = gradeEntity(w, kind, w[collection][id], { layers });
+      const then = gradeEntity(before, kind, before[collection][id], { layers });
+      expect(now.criteria.filter((c) => !NEW.test(c.id))).toEqual(then.criteria);
+      expect(now.score).toBeLessThanOrEqual(then.score);
     }
   });
 

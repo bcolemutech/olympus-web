@@ -12,7 +12,8 @@ const catalog = require('../../../loom-canon/materials');
 //   paintUnder   floors (ground, shaded by height, water by depth), lines
 //                (rivers, roads) and dark areas
 //   paintOver    zones, objects, light sources, walls, doors by state and
-//                windows, spawns, notes and what is hidden, with numbered
+//                windows, spawns, notes, items (L-773; `nameOf` says what each
+//                is called) and what is hidden, with numbered
 //                markers for what has a name, an id to patch it by, or a
 //                setting
 //
@@ -119,6 +120,7 @@ const OTHER = {
   light: [255, 214, 102],
   dark: [0, 0, 0],
   hidden: [236, 64, 200],
+  item: [255, 193, 7],
   outline: [10, 14, 26],
 };
 
@@ -248,6 +250,7 @@ function makePainter(h) {
       skipDoors = [],
       skipObjects = [],
       layout = false,
+      nameOf = null,
     } = options;
     const g = geo.compile(geometry || {});
     // Artwork's guide (L-961): only what the painting is to show where it stands.
@@ -256,6 +259,7 @@ function makePainter(h) {
       g.lights = [];
       g.spawns = [];
       g.notes = [];
+      g.items = [];
     }
     const shown = (item) => hidden || !g.hidden[item.id];
     const ls = labelScale(c);
@@ -264,6 +268,9 @@ function makePainter(h) {
       drawn[key] = (drawn[key] || 0) + 1;
     };
     const at = (p) => [p[0] * K.x, p[1] * K.y];
+    const called = (entry) =>
+      (nameOf ? nameOf(entry) : (entry.soft && entry.soft.name) || entry.itemId) +
+      (entry.qty > 1 ? ` × ${entry.qty}` : '');
 
     for (const { item, rings } of g.zones) {
       if (!shown(item) || !rings) continue;
@@ -297,6 +304,7 @@ function makePainter(h) {
           number(c, text, m[0] - width / 2, m[1] - (7 * ls) / 2, ls);
         }
       }
+      const holding = (item.container && item.container.items) || [];
       const usable = item.container || item.locked || (item.actions || []).length;
       if ((item.name || usable) && !skipObjects.includes(item.id)) {
         const m = middle(px);
@@ -307,6 +315,7 @@ function makePainter(h) {
             kind: item.kind,
             ...(item.name ? { name: item.name } : {}),
             ...(usable ? { usable: true } : {}),
+            ...(holding.length ? { holds: holding.map(called) } : {}),
           },
           m[0],
           m[1],
@@ -441,6 +450,20 @@ function makePainter(h) {
         withAlpha(OTHER.note, 255)
       );
     }
+    // What lies there to pick up (L-773); one still hidden is marked below.
+    for (const { item, at: centre } of g.items) {
+      if (!shown(item) || !centre) continue;
+      count('items');
+      if (g.hidden[item.id]) continue;
+      mark(
+        'item',
+        { id: item.id, name: called(item), ...(item.owner ? { owner: item.owner } : {}) },
+        centre[0] * K.x,
+        centre[1] * K.y,
+        'diamond',
+        withAlpha(OTHER.item, 255)
+      );
+    }
     // What is hidden, marked: players don't see it until they find it.
     if (hidden) {
       for (const id of Object.keys(g.hidden)) {
@@ -465,7 +488,12 @@ function makePainter(h) {
         count('hidden');
         mark(
           'hidden',
-          { id, of: found.list, ...(g.hidden[id].dc !== undefined ? { dc: g.hidden[id].dc } : {}) },
+          {
+            id,
+            of: found.list,
+            ...(found.list === 'items' ? { name: called(item) } : {}),
+            ...(g.hidden[id].dc !== undefined ? { dc: g.hidden[id].dc } : {}),
+          },
           m[0],
           m[1],
           'diamond',

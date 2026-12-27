@@ -40,6 +40,7 @@ const { systemOf } = require('../../../loom-canon/checks');
 const tokens = require('../../../loom-canon/tokens');
 const sheets = require('../../../loom-canon/sheets');
 const realms = require('../../../loom-canon/realms');
+const carried = require('../../../loom-modules/items/carried');
 
 // The live characters whose position is at `level` and passes `keep`, as
 // view_image draws them (L-684): [{ id, name, x, y, place? }].
@@ -146,6 +147,9 @@ const NEEDS = [
   'cover',
   'system',
   'types',
+  'items',
+  'itemArt',
+  'carries',
 ];
 const GRADE_HELP =
   'Grades: unbuilt (a layer it needs is missing), stub (import text only), playable ' +
@@ -637,7 +641,8 @@ function cartographerApp({ reader, writer, art, studio, systems }) {
           'One battle map in full: its grid size, entries (where players arrive), exits (each ' +
           'leading out to the town or the world, or to an entry on another map), features (named ' +
           'spots such as the lever), areas (named stretches such as the back room, each with how ' +
-          'many squares it holds), whether it is generic, whether it has an image (uploaded on ' +
+          'many squares it holds), the items lying on it and in its containers (L-773), ' +
+          'whether it is generic, whether it has an image (uploaded on ' +
           'the Cartographer page), which places use it and which characters stand where (set ' +
           'with add_character or update_character), and its score, band, what it is missing and ' +
           'its checklist (every criterion with its weight and progress). Cells are { x, y } ' +
@@ -980,7 +985,12 @@ function cartographerApp({ reader, writer, art, studio, systems }) {
                   map,
                   mapPiece ? await load(mapPiece) : null,
                   people,
-                  { sight, ...options }
+                  {
+                    sight,
+                    // What its items are called (L-773).
+                    nameOf: (entry) => carried.thingOf(world, entry).name,
+                    ...options,
+                  }
                 );
               }
             } else if (args.of === 'town') {

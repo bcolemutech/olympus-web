@@ -21,7 +21,10 @@ const {
   customActions,
   personTypes,
   personRules,
+  carries,
 } = require('./schemas');
+const geo = require('../../../loom-canon/map-geometry');
+const placed = require('../../../loom-modules/items/placed');
 const { helpers } = require('./write-tools');
 const views = require('./views');
 const figures = require('../../../loom-modules/combat/figures');
@@ -323,6 +326,12 @@ const figureGroup = z.strictObject({
   leader: z.boolean().optional().describe('Whether their fall shakes the rest.'),
   types: personTypes.optional(),
   rules: personRules.optional(),
+  carries: carries
+    .optional()
+    .describe(
+      'What each of them carries (L-773): [{ itemId | soft, qty? }], items of the world ' +
+        '(list_items) or soft ones, over their stat block’s; [] for nothing.'
+    ),
   token: tokenInput
     .optional()
     .describe(
@@ -843,7 +852,7 @@ function mapTools({ writer }) {
         'take (posture: cowardly, cautious, steady, bold or reckless; it sets when they break ' +
         'and flee), whether one is a leader whose fall shakes the rest, what they are (types, ' +
         'L-751: the world’s, as on characters; guards with a challenge stop a crime) and how ' +
-        'they act beyond them (rules), and one square each. ' +
+        'they act beyond them (rules), what each carries (carries, L-773), and one square each. ' +
         'In play each is numbered ("Bandit 3"), with its own health in each save. The list ' +
         'replaces the map’s figures; an empty list clears them. Each shows its token picture ' +
         '(token, or set_token), else its stat block’s, else its initials. get_battle_map ' +
@@ -871,10 +880,21 @@ function mapTools({ writer }) {
               // Types and rules (L-751): none is left out.
               if (Array.isArray(copy.types) && !copy.types.length) delete copy.types;
               if (typeof copy.rules === 'string' && !copy.rules.trim()) delete copy.rules;
+              // What each carries (L-773), an id a thing.
+              if (copy.carries) copy.carries = geo.numbered(copy.carries);
               return copy;
             })
           );
           const errors = figures.validateFigures(world, systemOf(world), map, list);
+          errors.push(
+            ...placed.uniqueProblems(
+              {
+                ...world,
+                battleMaps: { ...world.battleMaps, [map.id]: { ...map, figures: list } },
+              },
+              list.flatMap((g) => (g.carries || []).map((entry) => entry.itemId))
+            )
+          );
           if (errors.length) throw new ToolError(errors.join(' '));
           // Each group's token (L-931): the one given, else the one it had
           // under the same id; a group gone lets its image go. Images' "in

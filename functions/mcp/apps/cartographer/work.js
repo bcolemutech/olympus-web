@@ -124,6 +124,18 @@ const HOW_TO = {
     '(place_figures). A settlement wants its named people to span several types, a town ' +
     'its guards and merchants, a city its priests and crafters too; `lacking` names what it ' +
     'still wants. A place’s kind suggests one: a tavern’s keeper is an innkeeper.',
+  items:
+    'Fill the world with things to find (L-773): first its catalog (add_items; update_world ' +
+    'startingItems gives a new character their gear), then items lying on a battle map ' +
+    '(set_map_items) or in its containers (set_objects, container.items). A point of interest ' +
+    'or a place in town wants some on its own map. What no longer fits the world’s system is ' +
+    'put right with update_item (list_items misfits: true).',
+  itemArt:
+    'Give the catalog’s items pictures: studio_generate, then studio_assign (target item). ' +
+    '`lacking` names those with none.',
+  carries:
+    'Say what people have on them (L-773): update_character with carries, or carries on the ' +
+    'stat block they name (set_stat_block), which reaches everyone who names it.',
   tokens:
     'Give each stat block placed on a battle map a token picture: set_token (target ' +
     'statBlock); `lacking` names them. Make them with studio_generate (from a stat block).',

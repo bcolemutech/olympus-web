@@ -8,9 +8,12 @@
  *   ./settings.js  the settings, checked on save, and the slots
  *   ./carried.js   what a save's character carries, worn or packed, and what
  *                  it weighs (L-772)
+ *   ./placed.js    items in the world, on maps, in containers and on people,
+ *                  and what a save has taken and left (L-773)
  */
 
 module.exports = {
   settings: require('./settings'),
   carried: require('./carried'),
+  placed: require('./placed'),
 };

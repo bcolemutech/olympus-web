@@ -30,6 +30,7 @@ const journeys = require('../loom-canon/journeys');
 const clock = require('../loom-canon/clock');
 const checks = require('../loom-canon/checks');
 const carried = require('../loom-modules/items/carried');
+const placed = require('../loom-modules/items/placed');
 const apRules = require('../loom-canon/ap');
 const advancement = require('../loom-modules/advancement');
 const levelUp = require('../loom-modules/advancement/level-up');
@@ -605,7 +606,7 @@ function placeCustomView(canonWorld, save, kind, place) {
 /**
  * The objects of a battle map the save has seen that there is something to do
  * with (L-926): `{ objects: [{ id, name, state?, description?, cardArt?,
- * actions: [{ id, name, cost?, long? }] }] }`, or nothing. `cost` is what
+ * contents?, items?, actions: [{ id, name, cost?, long? }] }] }`, or nothing. `cost` is what
  * this character pays (their traits and conditions in it), left out with AP
  * off; `long` the AP of a long action. The page draws the menu and the card.
  */
@@ -635,6 +636,14 @@ function objectsView(canonWorld, save, map, on) {
         // What it holds, once it has been opened (and not before).
         ...(state === 'open' && mapObjects.contentsOf(o)
           ? { contents: mapObjects.contentsOf(o) }
+          : {}),
+        // And the items in it (L-773), less what this save has taken.
+        ...(state === 'open' && placed.heldIn(map, o, save).length
+          ? {
+              items: placed
+                .heldIn(map, o, save)
+                .map((entry) => placed.shown(canonWorld, entry, { linkOf: artLink })),
+            }
           : {}),
         actions,
       };
@@ -742,6 +751,9 @@ function battleView(canonWorld, save, record) {
     // The objects there is something to do with that it has seen (L-926): each
     // with its state and what its menu offers this character, at its AP cost.
     ...objectsView(canonWorld, save, map, on),
+    // What lies on the squares it has seen (L-773), hidden things only once
+    // found: for its markers. What someone carries is never sent.
+    items: placed.seenOn(canonWorld, save, map, on, { linkOf: artLink }),
     // Its areas (#670), as far as they've been seen: a label, never a target.
     areas: seenAreas(map, known, takenSquares(map, cell, people)),
     hereArea: (mapAreas.areaAt(map, cell) || {}).name || null,

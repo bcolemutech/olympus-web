@@ -489,7 +489,7 @@ function renderBattleMap(
   map,
   art,
   people = [],
-  { sight = null, heights = true, hidden = true, sizes = false } = {}
+  { sight = null, heights = true, hidden = true, sizes = false, nameOf = null } = {}
 ) {
   // Its walls, doors and obstacles in squares and corners, read back from
   // its geometry (L-928), as the grid tools take them.
@@ -530,6 +530,7 @@ function renderBattleMap(
     {
       hidden,
       sizes,
+      nameOf,
       skipDoors: (map.doors || []).map((d) => d.id),
       // The obstacles the grid tools number (made into objects, `layer-` before the id).
       skipObjects: (map.obstacles || []).flatMap((o) => [o.id, 'layer-' + o.id]),
@@ -658,9 +659,10 @@ function renderBattleMap(
         'roads and pipes; walls are drawn at any angle, coloured by material, doors amber ' +
         '(red locked, pale open) and windows cyan; objects are boxes by group, a red-edged ' +
         'one locked; teal outlines are zones, red outlines and circles spawns, yellow ' +
-        'circles lights (black shades dark areas), violet circles notes and magenta ' +
+        'circles lights (black shades dark areas), violet circles notes, gold diamonds items ' +
+        'lying there (an object’s holds: the items in it) and magenta ' +
         'diamonds what is hidden (hidden false draws the map as players see it, without ' +
-        'them). Doors, objects with a name or a setting, zones, spawns, lights, notes and ' +
+        'them). Doors, objects with a name or a setting, zones, spawns, lights, notes, items and ' +
         'hidden things are numbered, with the id to patch each by (get_geometry, set_ground ' +
         'and the rest). Violet outlines are areas, along the grid lines, numbered at their ' +
         'middle square.',
