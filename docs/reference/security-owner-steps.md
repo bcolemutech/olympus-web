@@ -88,7 +88,39 @@ curl -X POST \
 
 This works for the owner's own account too: it needs the Google Cloud login, not Olympus.
 
+## S-404: passkeys
+
+Do these after S-404 is deployed. Until step 1 is done a passkey can be added but not used: signing in says "Passkeys are not ready to use yet".
+
+### 1. Let the functions sign their own sign-in tokens
+
+A passkey sign-in ends with a token signed by the functions' service account, which needs the **Service Account Token Creator** role on itself. In [Cloud Shell](https://shell.cloud.google.com):
+
+```bash
+gcloud config set project olympus-dfa00
+gcloud services enable iamcredentials.googleapis.com
+SA=$(gcloud functions describe passkeySignInFinish --gen2 --region=us-central1 \
+  --format='value(serviceConfig.serviceAccountEmail)')
+echo "$SA"
+gcloud iam service-accounts add-iam-policy-binding "$SA" \
+  --member="serviceAccount:$SA" \
+  --role=roles/iam.serviceAccountTokenCreator
+```
+
+It can take a few minutes to take effect. The role is on that one account, not the project. To undo it, run the last command with `remove-iam-policy-binding`.
+
+### 2. Try it
+
+- On https://bcoletech.com/account/ choose **Add a passkey**, leave Olympus, and sign in with **Use a passkey**. Then click in the email field: the passkey should be among the suggestions.
+- Try it on a phone too: a passkey saved in iCloud Keychain or Google Password Manager is on your other devices already.
+- Passkeys do not work on https://olympus-dfa00.web.app: they belong to `bcoletech.com`.
+
+### If someone loses a device
+
+Any other way in still works: they sign in and remove that passkey on the Account page. If they can't, until the Pantheon can do it (S-407), delete their passkeys in Firebase console → Firestore → `auth_passkeys`, filtered by `uid`.
+
 ## For the stories that follow
 
 - **S-203/S-204 (CSP):** the vendored Auth SDK loads Google's script `https://apis.google.com/js/api.js` for the Google pop-up, the sign-in frame from the project's `firebaseapp.com` domain, and, with App Check (S-301), reCAPTCHA from `https://www.google.com/recaptcha/`; the password pages (S-402) call `https://api.pwnedpasswords.com/` (`connect-src`). The policy has to allow them.
-- **S-404 (passkeys):** Firebase's second step does not cover custom tokens, so a passkey sign-in is not asked for the authenticator's code; it stands on its own (`amr: 'passkey'`).
+- **S-406 (strong sign-in):** a passkey session's token has `passkey: true`. It is not `amr`, which Firebase reserves.
+- **S-301 (App Check):** the passkey callables are called while signed out, so they need it most.

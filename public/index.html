@@ -1174,8 +1174,13 @@
             <span id="submit-text">Enter</span>
           </button>
         </form>
-        <button class="form-secondary" id="google-btn" type="button">Continue with Google</button>
-        <button class="form-link" id="forgot-btn" type="button">Forgot your password?</button>
+        <div id="other-ways">
+          <button class="form-secondary hidden" id="passkey-btn" type="button">
+            Use a passkey
+          </button>
+          <button class="form-secondary" id="google-btn" type="button">Continue with Google</button>
+          <button class="form-link" id="forgot-btn" type="button">Forgot your password?</button>
+        </div>
 
         <!-- The second step, for accounts with an authenticator app (S-403) -->
         <form id="code-form" class="hidden" novalidate>
@@ -1910,13 +1915,14 @@
             passwordInput,
             googleButton: googleBtn,
             forgotButton: document.getElementById('forgot-btn'),
+            passkeyButton: document.getElementById('passkey-btn'),
             secondStep: {
               form: document.getElementById('code-form'),
               input: document.getElementById('code'),
               cancelButton: document.getElementById('code-cancel'),
               show(on) {
                 document.getElementById('code-form').classList.toggle('hidden', !on);
-                for (const id of ['login-form', 'google-btn', 'forgot-btn'])
+                for (const id of ['login-form', 'other-ways'])
                   document.getElementById(id).classList.toggle('hidden', on);
               },
             },

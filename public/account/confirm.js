@@ -1,7 +1,7 @@
 // "Confirm it's you" on the Account page (S-403): sign in again, in a dialog,
 // before a change someone at an unlocked computer must not make. It asks for
 // the password or Google, and for the authenticator's code when the account
-// has one.
+// has one; or, where the page allows it, for a passkey (S-404).
 
 import {
   EmailAuthProvider,
@@ -9,10 +9,15 @@ import {
   reauthenticateWithCredential,
   reauthenticateWithPopup,
 } from '/vendor/firebase/firebase-auth.js';
+import { signInWithPasskey, stopAsking } from '/js/passkeys.js';
 
 const $ = (id) => document.getElementById(id);
 
-const QUIET_CODES = ['auth/popup-closed-by-user', 'auth/cancelled-popup-request'];
+const QUIET_CODES = [
+  'auth/popup-closed-by-user',
+  'auth/cancelled-popup-request',
+  'passkey/cancelled',
+];
 
 function words(error) {
   switch (error && error.code) {
@@ -62,6 +67,7 @@ function inDialog(why, steps) {
       'close',
       () => {
         listeners.abort();
+        stopAsking();
         $('confirm-form').reset();
         $('confirm-code-form').reset();
         resolve(result);
@@ -84,15 +90,19 @@ function inDialog(why, steps) {
 }
 
 // Sign in again. Resolves true once it is them, false if they give up.
-export function confirmIdentity(user, why) {
+//
+// `passkey` offers a passkey too. It is not for the authenticator app: Firebase
+// adds a second step only to a session that began with a password or Google.
+export function confirmIdentity(user, why, { passkey = false } = {}) {
   const has = (id) => user.providerData.some((p) => p.providerId === id);
   return inDialog(why, (finish, signal) => {
     const { OlympusSignIn } = window;
     $('confirm-form').classList.toggle('hidden', !has('password'));
     $('confirm-google').classList.toggle('hidden', !has('google.com'));
+    $('confirm-passkey').classList.toggle('hidden', !passkey);
 
     async function attempt(signInAgain) {
-      const buttons = [$('confirm-btn'), $('confirm-google')];
+      const buttons = [$('confirm-btn'), $('confirm-google'), $('confirm-passkey')];
       say('');
       for (const b of buttons) b.disabled = true;
       try {
@@ -131,6 +141,12 @@ export function confirmIdentity(user, why) {
     $('confirm-google').addEventListener(
       'click',
       () => attempt(() => reauthenticateWithPopup(user, new GoogleAuthProvider())),
+      { signal }
+    );
+    // The server takes only a passkey of the account signed in.
+    $('confirm-passkey').addEventListener(
+      'click',
+      () => attempt(async () => signInWithPasskey(await OlympusSignIn.ready)),
       { signal }
     );
   });

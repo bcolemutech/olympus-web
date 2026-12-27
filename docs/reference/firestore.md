@@ -217,6 +217,18 @@ A copy of a thing as it was (VR1, VR2): `of` (its path: `muse_projects/{p}` for 
 
 Scriptorium notes, via MCP (`list_notes` pages titles and dates without bodies by a cursor; `get_note` reads one; L-397)
 
+## `auth_passkeys/{sha256 of the credential ID}`
+
+**Access:** Deny (server only)
+
+Passkeys (S-404, `functions/passkeys/service.js`), one document each: `uid`, `credentialId`, `publicKey` (base64url), `counter`, `transports[]`, `backedUp` (synced by its keeper), `name`, `createdAtMs` and `lastUsedAtMs` (null until used). Nothing here can sign in: the private key never leaves the device.
+
+## `auth_challenges/{sha256 of the challenge}`
+
+**Access:** Deny (server only)
+
+The challenges passkeys answer (S-404): `kind` (`register` or `sign-in`), `uid` (null when signed out), `expiresAtMs`, and `expireAt` for the TTL policy that clears the unanswered ones. Read and deleted in one transaction, so each works once, for 5 minutes.
+
 ## `mcp_*` (`oauth_clients`, `oauth_codes`, `oauth_tokens`, `oauth_grants`, `audit`, `rate_limits`)
 
 **Access:** Deny (server only)

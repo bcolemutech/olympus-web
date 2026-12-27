@@ -13,6 +13,12 @@
       "sha256": "31f3354e4f449a1d9a74d0c9d67ab8f78f7caac73edac22edfad52f38556028a",
       "replace": "https://www.gstatic.com/firebasejs/12.9.0/firebase-app.js",
       "with": "./firebase-app.js"
+    },
+    "firebase-functions.js": {
+      "upstreamSha256": "8d644a3ff433ec29597a1dcd3bc7fc2790f9b2b3ca625703c7fa01d93a000076",
+      "sha256": "5a2eace868c84be255fc3d800cf7fc4e41ab7913d48f8ff6e57c8e835c309979",
+      "replace": "https://www.gstatic.com/firebasejs/12.9.0/firebase-app.js",
+      "with": "./firebase-app.js"
     }
   }
 }

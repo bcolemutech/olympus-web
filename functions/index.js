@@ -252,6 +252,31 @@ exports.mcpRevokeConnection = onCall(async (request) => {
   return connectionsService().revoke(uid, (request.data || {}).grantId);
 });
 
+// ── Passkeys (S-404) ─────────────────────────────────────
+// Added, renamed and removed on the Account page; signing in with one is open
+// to anyone signed out. See functions/passkeys/service.js.
+let _passkeyService;
+function passkeyService() {
+  if (!_passkeyService) {
+    const { createPasskeyService, LIMITS } = require('./passkeys/service');
+    const { createFirestoreRateLimiter } = require('./mcp/rate-limit');
+    _passkeyService = createPasskeyService({
+      db: getFirestore(),
+      auth: getAuth(),
+      rateLimiter: createFirestoreRateLimiter(getFirestore, { limits: LIMITS }),
+    });
+  }
+  return _passkeyService;
+}
+
+exports.passkeyRegisterBegin = onCall(async (request) => passkeyService().registerBegin(request));
+exports.passkeyRegisterFinish = onCall(async (request) => passkeyService().registerFinish(request));
+exports.passkeySignInBegin = onCall(async (request) => passkeyService().signInBegin(request));
+exports.passkeySignInFinish = onCall(async (request) => passkeyService().signInFinish(request));
+exports.passkeyList = onCall(async (request) => passkeyService().list(request));
+exports.passkeyRename = onCall(async (request) => passkeyService().rename(request));
+exports.passkeyRemove = onCall(async (request) => passkeyService().remove(request));
+
 const { sendPasswordSetupEmail } = require('./password-setup');
 
 /**

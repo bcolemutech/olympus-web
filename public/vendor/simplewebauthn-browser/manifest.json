@@ -1,0 +1,17 @@
+{
+  "package": "@simplewebauthn/browser",
+  "version": "14.2.0",
+  "license": "MIT",
+  "source": "https://registry.npmjs.org/@simplewebauthn/browser/-/browser-14.2.0.tgz",
+  "note": "dist/bundle/index.umd.min.js and LICENSE.md, byte for byte. Imported for its effect: it sets globalThis.SimpleWebAuthnBrowser, which public/js/passkeys.js reads. tests/vendor.test.js checks the hashes.",
+  "files": {
+    "index.umd.min.js": {
+      "upstreamSha256": "552402e4d2893acc9deb4b40e38b455c8c48e16697f58da1c973b9f34a331bfa",
+      "sha256": "552402e4d2893acc9deb4b40e38b455c8c48e16697f58da1c973b9f34a331bfa"
+    },
+    "LICENSE.md": {
+      "upstreamSha256": "bd9e3f45696472076c7160c7f66e54b2d62d38bc2646c812d19be83ee4400c63",
+      "sha256": "bd9e3f45696472076c7160c7f66e54b2d62d38bc2646c812d19be83ee4400c63"
+    }
+  }
+}
