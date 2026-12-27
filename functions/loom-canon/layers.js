@@ -11,7 +11,7 @@
   //              straight across or down; they block movement and sight
   //   doors:     [{ id, name, from: { x, y }, to: { x, y }, locked, key }]
   //              — one square long, on a grid line, in a gap in the walls;
-  //              closed to start with; `key` names the inventory item that
+  //              closed to start with; `key` names the carried item that
   //              opens a locked one
   //   obstacles: [{ id, name, kind, x, y, w, h }] — rectangles of squares
   //              (w and h default to 1): `solid` blocks movement and sight (a

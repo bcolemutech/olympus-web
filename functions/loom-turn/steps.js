@@ -10,6 +10,7 @@ const { systemOf } = require('../loom-canon/checks');
 const { sheetOf, widthOf } = require('../loom-canon/sheets');
 const { turnStateOf } = require('../loom-models');
 const apRules = require('../loom-canon/ap');
+const carried = require('../loom-modules/items/carried');
 const { doorSides, knownMap } = require('./known-map');
 
 /**
@@ -46,7 +47,7 @@ const { doorSides, knownMap } = require('./known-map');
  *
  * A door beside the player (on either side of it) opens or closes with a tap
  * (planDoor; L-625 / #450), for its door cost in AP; a locked one opens
- * only with its key in the character's inventory (L-626 / #451).
+ * only with its key among what the character carries (L-626 / #451).
  *
  * People standing on squares (planning/the-loom-movement-and-vision.md §6;
  * L-642 / #461) are walked through at the normal cost, but a move never
@@ -70,9 +71,13 @@ const OUT_OF_MOVEMENT = "You're out of movement. End your turn to go on.";
 // On a battle map, where the steps are paid in AP (L-832).
 const OUT_OF_AP = "That's as far as your AP takes you. End your turn to go on.";
 
-/** A character's prices in AP on a battle map (L-832). */
+/** A character's prices in AP on a battle map (L-832), with what they carry in them (L-772). */
 function pricesFor(canonWorld, save) {
-  return apRules.pricesOf(systemOf(canonWorld), sheetOf(save));
+  return carried.pricesWith(
+    canonWorld,
+    save,
+    apRules.pricesOf(systemOf(canonWorld), sheetOf(save))
+  );
 }
 
 // A long action under way (CT4) ends when the player walks off.
@@ -405,23 +410,9 @@ function planStep(canonWorld, save, target, known) {
 
 const capitalised = (text) => text.charAt(0).toUpperCase() + text.slice(1);
 
-// "A brass key", "the Brass Key" and "brass key" are one item.
-const itemName = (item) =>
-  String((item && item.name) || item || '')
-    .trim()
-    .toLowerCase()
-    .replace(/^(a|an|the)\s+/, '');
-
-/** Whether the save's character carries an item (L-626; L-743), by its name. */
-function carries(save, name) {
-  if (!name) return false;
-  const inventory = (save && save.character && save.character.inventory) || [];
-  return inventory.some((item) => itemName(item) === itemName(name));
-}
-
-/** Whether the save's character carries a door's key (L-626). */
-function hasKey(save, door) {
-  return carries(save, mapDoors.keyOf(door));
+/** Whether the save's character carries a door's or an object's key (L-626; L-772). */
+function hasKey(canonWorld, save, door) {
+  return carried.carries(canonWorld, save, mapDoors.keyOf(door));
 }
 
 /** Whether a square is beside a door: on either side of it. */
@@ -446,7 +437,7 @@ function planDoor(canonWorld, save, doorId, open) {
   }
   const state = mapDoors.stateOf(door, doorStatesOf(save, map.id));
   // A locked door opens with its key, in one go (L-626 / #451).
-  const withKey = open && state === 'locked' && hasKey(save, door);
+  const withKey = open && state === 'locked' && hasKey(canonWorld, save, door);
   if (open && state === 'open') return { refused: capitalised(name) + ' is already open.' };
   if (open && state === 'locked' && !withKey) {
     return { refused: capitalised(name) + ' is locked.' };
@@ -462,7 +453,11 @@ function planDoor(canonWorld, save, doorId, open) {
     turn: { ...turn, ap: turn.ap - cost },
     lines: [
       withKey
-        ? 'You unlock ' + name + ' with ' + mapDoors.keyOf(door) + ' and open it.'
+        ? 'You unlock ' +
+          name +
+          ' with ' +
+          carried.keyName(canonWorld, mapDoors.keyOf(door)) +
+          ' and open it.'
         : (open ? 'You open ' : 'You close ') + name + '.',
     ],
     door: { mapId: map.id, doorId: door.id, state: open ? 'open' : 'closed' },
@@ -482,7 +477,6 @@ module.exports = {
   objectStatesOf,
   doorSides,
   hasKey,
-  carries,
   besideDoor,
   OUT_OF_MOVEMENT,
   OUT_OF_AP,

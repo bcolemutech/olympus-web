@@ -47,7 +47,8 @@ const mapDoors = require('../loom-canon/doors');
 const custom = require('../loom-canon/custom-actions');
 const npcTypes = require('../loom-canon/npc-types');
 const people = require('./people');
-const { doorStatesOf, carries } = require('./steps');
+const { doorStatesOf } = require('./steps');
+const carried = require('../loom-modules/items/carried');
 const { walksTown, atDoorOf } = require('./town-steps');
 
 const live = (e) => Boolean(e) && !e.retired;
@@ -123,13 +124,17 @@ function offMapRefusal(canonWorld, save, located) {
 
 /**
  * Whether an action's `requires` is met: null, or the line saying what is
- * wanted. An item is in the character's inventory; a door is in the state
+ * wanted. An item is one the character carries; a door is in the state
  * named on its map (as this save has it).
  */
 function requiresRefusal(canonWorld, save, action) {
   const needs = custom.requirementOf(action);
   if (!needs) return null;
-  if (needs.item) return carries(save, needs.item) ? null : 'You need ' + needs.item + ' for that.';
+  if (needs.item) {
+    return carried.carries(canonWorld, save, needs.item)
+      ? null
+      : 'You need ' + carried.keyName(canonWorld, needs.item) + ' for that.';
+  }
   const map = (canonWorld.battleMaps || {})[needs.door.map];
   const door = map && mapDoors.doorOf(map, needs.door.id);
   const name = (door && door.name) || 'the door';

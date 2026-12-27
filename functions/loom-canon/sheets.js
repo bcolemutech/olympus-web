@@ -559,6 +559,7 @@ function attackView(system, a, values) {
 }
 
 module.exports = {
+  valuesOf,
   DEFAULT_AP,
   MAX_AP,
   characterView,

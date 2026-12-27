@@ -1285,7 +1285,11 @@ describe('locked doors (L-626)', () => {
     const { saveId } = await newGame();
     await standAt(saveId, 'plc_1_tavern', 'bm_tavern', { x: 5, y: 3 });
     await remember(saveId, 'bm_tavern'); // the kitchen, seen before (L-635)
-    await db.collection('loom_saves').doc(saveId).update({ 'character.inventory': inventory });
+    // A list of names, as a save from before items has it (L-772).
+    await db
+      .collection('loom_saves')
+      .doc(saveId)
+      .update({ 'character.inventory': inventory, 'character.items': FieldValue.delete() });
     return saveId;
   };
   beforeAll(async () => {

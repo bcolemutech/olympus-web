@@ -24,6 +24,7 @@ const { mapView } = require('./loom-turn/map-view');
 const { firstLook, seenRef } = require('./loom-turn/seen');
 const { seenTownRef } = require('./loom-turn/town-seen');
 const { makeSave } = require('./loom-models');
+const carried = require('./loom-modules/items/carried');
 
 initializeApp();
 
@@ -1528,7 +1529,13 @@ exports.loomCreateSave = onCall(async (request) => {
     ownerUid: uid,
     worldId: worldId.trim(),
     name: name.trim(),
-    character: { name: characterName.trim(), sheet, ...(token ? { token } : {}) },
+    character: {
+      name: characterName.trim(),
+      sheet,
+      ...(token ? { token } : {}),
+      // Their world's starting gear (L-772), worn where it says.
+      ...carried.settle(canonWorld, { character: { sheet } }),
+    },
     location: canonWorld.rules && canonWorld.rules.startingLocationId,
     // A start with a town layout (L-342) begins at its first open entrance,
     // and on its battle map if it has one (L-351).
