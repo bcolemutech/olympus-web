@@ -1,6 +1,6 @@
 # The Loom — Inventory — Design Document v0.1
 
-**Status:** Decided (2026-10-11); **refreshed 2026-12-27** (§3.1), since combat, sheets, effects, action points, usable objects and types have all shipped since. Sub-issues L-771 to L-779 filed (§6). **L-771 built 2026-12-27:** each world's catalog, over MCP; nothing in play reads it yet.
+**Status:** Decided (2026-10-11); **refreshed 2026-12-27** (§3.1), since combat, sheets, effects, action points, usable objects and types have all shipped since. Sub-issues L-771 to L-779 filed (§6). **L-771 built 2026-12-27:** each world's catalog, over MCP. **L-772 built 2026-12-27:** a save's items, starting gear, and what they weigh; the page draws none of it until L-775, and nothing can be picked up until L-774.
 **Project:** Olympus (`olympus-dfa00`)
 **Epic:** L-770 (#530)
 **Phase:** 8 — People and trade ([`roadmap.md`](./roadmap.md) §4). **First of the trade epics:** inventory, then currency (L-760, whose coins are items), then businesses (L-780).

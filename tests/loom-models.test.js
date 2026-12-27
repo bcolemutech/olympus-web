@@ -170,6 +170,28 @@ describe('validateCharacter', () => {
     expect(result.valid).toBe(true);
   });
 
+  it('takes items, and refuses a list that is not one (L-772)', () => {
+    const having = (items) =>
+      validateCharacter({ name: 'Ishmael', condition: 'healthy', items, abilities: [], goals: [] });
+    const soft = { name: 'a lamp', kind: 'other', value: 0, weight: 0, description: '' };
+    expect(having([{ id: 'i1', soft, qty: 1, where: 'pack' }]).valid).toBe(true);
+    expect(having([{ id: 'i1', itemId: 'lamp', qty: 2, where: 'main-hand' }]).valid).toBe(true);
+    for (const bad of [
+      'a lamp',
+      ['a lamp'],
+      [{ id: 'i1', qty: 1, where: 'pack' }],
+      [{ id: 'i1', itemId: 'lamp', soft, qty: 1, where: 'pack' }],
+      [{ id: 'i1', itemId: 'lamp', qty: 0, where: 'pack' }],
+      [{ id: 'i1', itemId: 'lamp', qty: 1 }],
+      [
+        { id: 'i1', itemId: 'lamp', qty: 1, where: 'pack' },
+        { id: 'i1', itemId: 'rope', qty: 1, where: 'pack' },
+      ],
+    ]) {
+      expect(having(bad).valid).toBe(false);
+    }
+  });
+
   it('rejects a character missing name', () => {
     const result = validateCharacter({
       condition: 'healthy',
@@ -271,7 +293,7 @@ describe('makeCharacter', () => {
     expect(makeCharacter({ name: 'Ishmael' })).toEqual({
       name: 'Ishmael',
       condition: 'healthy',
-      inventory: [],
+      items: [],
       abilities: [],
       goals: [],
       speed: 20,
@@ -291,7 +313,7 @@ describe('makeSave', () => {
     expect(save.character).toEqual({
       name: 'Ishmael',
       condition: 'healthy',
-      inventory: [],
+      items: [],
       abilities: [],
       goals: [],
       speed: 20,

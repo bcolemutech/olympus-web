@@ -241,7 +241,7 @@ function fateMutations(world, save, fate, { sheet, hours = FATE_HOURS }) {
   const mutations = wakeMutations(world, save, { sheet, hours });
   let line;
   if (which === 'robbed') {
-    mutations.push(setSave('character.inventory', []));
+    mutations.push(setSave('character.items', []));
     line = 'You come round where you fell, hours later: everything you carried is gone.';
   } else {
     const settlement = nearestSettlement(world, save);

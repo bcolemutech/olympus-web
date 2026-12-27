@@ -263,7 +263,7 @@ describe('afterwards (DF2, DF3)', () => {
     );
     const robbed = down.fateMutations(world, save, 'robbed', { sheet: hurt(SCIFI) });
     expect(robbed.mutations).toContainEqual(
-      expect.objectContaining({ path: 'character.inventory', value: [] })
+      expect.objectContaining({ path: 'character.items', value: [] })
     );
     expect(robbed.mutations.find((m) => m.path === 'location')).toBeUndefined();
     // Anything else is a rescue.

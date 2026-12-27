@@ -11,6 +11,7 @@
 
 const clock = require('./loom-canon/clock');
 const { DEFAULT_AP, MAX_AP, sheetOf } = require('./loom-canon/sheets');
+const carried = require('./loom-modules/items/carried');
 
 // ── Mutation vocabulary (design doc §8, §10 L-401) ─────────────────────────
 // state_mutations are deltas, never whole-document overwrites, so retried
@@ -266,8 +267,12 @@ function validateCharacter(character) {
   if (!sheet && (typeof character.condition !== 'string' || character.condition.length === 0)) {
     errors.push('character.condition must be a non-empty string');
   }
-  if (!Array.isArray(character.inventory)) {
-    errors.push('character.inventory must be an array');
+  // What they carry (L-772): items, or a list of names on a save from before,
+  // until its next turn.
+  if (character.items !== undefined) errors.push(...carried.problemsOf(character.items));
+  else if (!Array.isArray(character.inventory)) errors.push('character.items must be an array');
+  if (character.geared !== undefined && typeof character.geared !== 'boolean') {
+    errors.push('character.geared must be true or false');
   }
   if (!sheet && !Array.isArray(character.abilities)) {
     errors.push('character.abilities must be an array');
@@ -602,11 +607,16 @@ function makeCharacter(fields) {
   fields = fields || {};
   // Their token picture (L-933; ./loom-canon/tokens.js), when one was chosen.
   const token = fields.token ? { token: fields.token } : {};
+  // What they carry (L-772; ./loom-modules/items/carried.js), and whether
+  // they have had their world's starting gear. Names become soft items.
+  const items = carried.itemsOf({ character: fields });
+  const geared = fields.geared ? { geared: true } : {};
   // With a sheet (L-811): its condition, traits and pool of AP are in it.
   if (fields.sheet) {
     return {
       name: fields.name,
-      inventory: fields.inventory || [],
+      items,
+      ...geared,
       goals: fields.goals || [],
       sheet: fields.sheet,
       ...token,
@@ -615,7 +625,8 @@ function makeCharacter(fields) {
   return {
     name: fields.name,
     condition: fields.condition || 'healthy',
-    inventory: fields.inventory || [],
+    items,
+    ...geared,
     abilities: fields.abilities || [],
     goals: fields.goals || [],
     speed: fields.speed === undefined ? DEFAULT_AP : fields.speed,

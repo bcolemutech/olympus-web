@@ -29,6 +29,7 @@ const travel = require('../loom-canon/travel');
 const journeys = require('../loom-canon/journeys');
 const clock = require('../loom-canon/clock');
 const checks = require('../loom-canon/checks');
+const carried = require('../loom-modules/items/carried');
 const apRules = require('../loom-canon/ap');
 const advancement = require('../loom-modules/advancement');
 const levelUp = require('../loom-modules/advancement/level-up');
@@ -194,6 +195,8 @@ function mapView(canonWorld, save, record, townRecord) {
       clock.timeOf(save),
       { world: canonWorld }
     ),
+    // What they carry (L-772), its weight and their limit.
+    carrying: carried.viewOf(canonWorld, save, { linkOf: artLink }),
     // Their own token (L-933): a portrait's link and crop, or their upload's
     // file to read as its owner; null with none (drawn as initials).
     token: tokens.forPlayer(save.character && save.character.token),
@@ -616,12 +619,14 @@ function objectsView(canonWorld, save, map, on) {
     .filter((o) => mapObjects.squaresOf(map, o).some(on))
     .map((o) => {
       const state = mapObjects.stateOf(o, states);
-      const actions = mapObjects.actionsOf(o, state, { hasKey: hasKey(save, o) }).map((a) => ({
-        id: a.id,
-        name: a.name,
-        ...(free ? {} : { cost: prices.of(a.spend, a.own) }),
-        ...(a.long ? { long: a.long } : {}),
-      }));
+      const actions = mapObjects
+        .actionsOf(o, state, { hasKey: hasKey(canonWorld, save, o) })
+        .map((a) => ({
+          id: a.id,
+          name: a.name,
+          ...(free ? {} : { cost: prices.of(a.spend, a.own) }),
+          ...(a.long ? { long: a.long } : {}),
+        }));
       return {
         id: o.id,
         name: mapObjects.nameOf(o),

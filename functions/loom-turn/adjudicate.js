@@ -35,6 +35,7 @@ const ground = require('../loom-canon/ground');
 const { planTownStep, walksTown, nearestWayOut } = require('./town-steps');
 const { UNKNOWN } = require('./town-found');
 const combat = require('../loom-modules/combat');
+const carried = require('../loom-modules/items/carried');
 const wilds = require('../loom-modules/wilds');
 const { namedTurn } = require('./named-turns');
 const depth = require('./depth');
@@ -1713,13 +1714,13 @@ function spendOf(proposedAction, characterState, canonWorld, map) {
   const door = map && named('door:', mapDoors.doorsOf(map));
   if (door) {
     const state = mapDoors.stateOf(door, doorStatesOf(characterState, map.id));
-    const picking = state === 'locked' && !hasKey(characterState, door);
+    const picking = state === 'locked' && !hasKey(canonWorld, characterState, door);
     return picking
       ? { spend: 'lock', what: 'picking the lock', long: door.long, name: door.name }
       : { spend: 'door', what: 'a door', own: door.ap, name: door.name };
   }
   const object = map && named('object:', mapObjects.allOf(map));
-  if (object) return objectSpend(object, proposedAction, characterState, map);
+  if (object) return objectSpend(object, proposedAction, characterState, map, canonWorld);
   const feature = map && named('feature:', map.features);
   const long = params.long || (feature && feature.long);
   // Searching the area for what is hidden (L-927): a standard action.
@@ -2222,7 +2223,7 @@ function fightFrom(proposedAction, resolution, characterState, canonWorld) {
 // What an action at an object costs (L-926; L-832): picking a lock its lock
 // price (a long action where the object says so), anything else the price of
 // handling an object or its own, the object's or its action's.
-function objectSpend(object, proposedAction, characterState, map) {
+function objectSpend(object, proposedAction, characterState, map, canonWorld) {
   const name = mapObjects.nameOf(object);
   const what = mapObjects.intent(object, proposedAction);
   const state = mapObjects.stateOf(object, objectStatesOf(characterState, map.id));
@@ -2238,7 +2239,12 @@ function objectSpend(object, proposedAction, characterState, map) {
   }
   // Only an explicit unlock (picking or forcing) works at the lock; opening a
   // locked object without its key is turned down (evaluateObjectAttempt).
-  if (what && what.act === 'unlock' && state === 'locked' && !hasKey(characterState, object)) {
+  if (
+    what &&
+    what.act === 'unlock' &&
+    state === 'locked' &&
+    !hasKey(canonWorld, characterState, object)
+  ) {
     return { spend: 'lock', what: 'picking the lock', long: object.long, name };
   }
   return { spend: 'object', what: 'handling ' + name, own: object.ap, name };
@@ -2338,15 +2344,15 @@ function evaluateObjectAttempt(proposedAction, objectId, characterState, dice, c
   if (state === 'closed') return opened('You ' + (searching ? 'search ' : 'open ') + name + '.');
   // Locked: its key opens it; without, only unlocking it (picking or forcing)
   // is tried, the rest turned down.
-  if (!hasKey(characterState, object) && what.act !== 'unlock') {
+  if (!hasKey(canonWorld, characterState, object) && what.act !== 'unlock') {
     return blocked(Name + ' is locked.');
   }
-  if (hasKey(characterState, object)) {
+  if (hasKey(canonWorld, characterState, object)) {
     return opened(
       'You unlock ' +
         name +
         ' with ' +
-        mapObjects.keyOf(object) +
+        carried.keyName(canonWorld, mapObjects.keyOf(object)) +
         ' and ' +
         (searching ? 'search it.' : 'open it.')
     );
@@ -2432,11 +2438,17 @@ function evaluateDoorAttempt(proposedAction, doorId, characterState, dice, canon
       constraints: [name.charAt(0).toUpperCase() + name.slice(1) + " isn't locked."],
     };
   }
-  if (hasKey(characterState, door)) {
+  if (hasKey(canonWorld, characterState, door)) {
     return {
       outcome: 'success',
       mutations: [set('open')],
-      constraints: ['You unlock ' + name + ' with ' + mapDoors.keyOf(door) + ' and open it.'],
+      constraints: [
+        'You unlock ' +
+          name +
+          ' with ' +
+          carried.keyName(canonWorld, mapDoors.keyOf(door)) +
+          ' and open it.',
+      ],
     };
   }
   // The lock's difficulty wins over any proposed (DC3), placed on the
