@@ -1,5 +1,7 @@
 'use strict';
 
+const { applyConfig } = require('./identity-config.cjs');
+
 /**
  * Olympus's password policy for Identity Platform (S-402, LG2), and the calls
  * that set it. Used by scripts/set-password-policy.js and tested by
@@ -18,7 +20,6 @@ const POLICY = {
   forceUpgradeOnSignin: true,
 };
 
-const BASE = 'https://identitytoolkit.googleapis.com';
 const UPDATE_MASK = 'passwordPolicyConfig';
 
 // The `passwordPolicyConfig` the project should have.
@@ -59,39 +60,14 @@ function matchesPolicy(config, policy = POLICY) {
   );
 }
 
-async function call(fetchImpl, method, url, token, body) {
-  const res = await fetchImpl(url, {
-    method,
-    headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
-    body: body ? JSON.stringify(body) : undefined,
+// Read the project's config, and with `apply` set the policy and check it took
+// (identity-config.cjs has the options). Returns { before, after, changed }.
+const applyPolicy = (options) =>
+  applyConfig({
+    ...options,
+    updateMask: UPDATE_MASK,
+    body: { passwordPolicyConfig: buildPolicyConfig() },
+    matches: (config) => matchesPolicy(config),
   });
-  const json = await res.json().catch(() => ({}));
-  if (!res.ok) {
-    const message = (json.error && json.error.message) || JSON.stringify(json);
-    throw new Error(`Identity Toolkit ${method} failed (${res.status}): ${message}`);
-  }
-  return json;
-}
-
-/**
- * Read the project's config, and with `apply` set the policy, then read it
- * back and check it took. Returns { before, after, changed }.
- *   project  Firebase project ID      token  an access token for it
- *   base     API origin (a stub, in tests)
- */
-async function applyPolicy({ project, token, apply = false, base = BASE, fetchImpl = fetch }) {
-  const url = `${base}/admin/v2/projects/${project}/config`;
-  const before = await call(fetchImpl, 'GET', url, token);
-  if (!apply) return { before, after: before, changed: false };
-
-  await call(fetchImpl, 'PATCH', `${url}?updateMask=${UPDATE_MASK}`, token, {
-    passwordPolicyConfig: buildPolicyConfig(),
-  });
-  const after = await call(fetchImpl, 'GET', url, token);
-  if (!matchesPolicy(after)) {
-    throw new Error('The policy was sent, but the project does not report it back as set.');
-  }
-  return { before, after, changed: !matchesPolicy(before) };
-}
 
 module.exports = { POLICY, UPDATE_MASK, buildPolicyConfig, matchesPolicy, applyPolicy };

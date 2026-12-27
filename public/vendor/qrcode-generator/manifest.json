@@ -1,0 +1,13 @@
+{
+  "package": "qrcode-generator",
+  "version": "2.0.4",
+  "license": "MIT",
+  "source": "https://registry.npmjs.org/qrcode-generator/-/qrcode-generator-2.0.4.tgz",
+  "note": "qrcode.js is the package's dist/qrcode.mjs byte for byte, renamed so every server gives it a JavaScript type. 'upstreamSha256' is the hash of the upstream file; 'sha256' is the hash of the file here. tests/vendor.test.js checks both.",
+  "files": {
+    "qrcode.js": {
+      "upstreamSha256": "ea91d7118a5395289170da848b7c6758b996163bfbccf312591ab65a4911b7c0",
+      "sha256": "ea91d7118a5395289170da848b7c6758b996163bfbccf312591ab65a4911b7c0"
+    }
+  }
+}
