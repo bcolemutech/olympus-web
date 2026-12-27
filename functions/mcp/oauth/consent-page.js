@@ -122,6 +122,7 @@ function renderConsentPage({ appId, appName, clientName, redirectHost, oauthPara
       </div>
       <button class="btn-primary" id="signin-btn" type="submit">Sign in</button>
     </form>
+    <button class="btn-google hidden" id="passkey-btn" type="button">Use a passkey</button>
     <button class="btn-google" id="google-btn" type="button">Continue with Google</button>
     <button class="btn-link" id="forgot-btn" type="button">Forgot your password?</button>
   </div>
@@ -189,6 +190,7 @@ function renderConsentPage({ appId, appName, clientName, redirectHost, oauthPara
       passwordInput: document.getElementById('password'),
       googleButton: document.getElementById('google-btn'),
       forgotButton: document.getElementById('forgot-btn'),
+      passkeyButton: document.getElementById('passkey-btn'),
       secondStep: {
         form: codeForm,
         input: document.getElementById('code'),

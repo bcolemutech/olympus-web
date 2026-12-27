@@ -10,8 +10,9 @@
 //
 // `attach` takes a page's own markup and makes it work; each page keeps its
 // look and its words (`messages`). An account with an authenticator app is
-// asked for its 6-digit code (S-403) in the page's `secondStep` markup.
-// Passkeys (S-404) fill `OlympusSignIn.hooks`.
+// asked for its 6-digit code (S-403) in the page's `secondStep` markup. A
+// passkey (S-404, ./passkeys.js) is a whole sign-in on its own, from the page's
+// `passkeyButton` or the email field's suggestions.
 
 import { initializeApp, getApps } from '/vendor/firebase/firebase-app.js';
 import {
@@ -26,6 +27,15 @@ import {
   onAuthStateChanged,
   signOut,
 } from '/vendor/firebase/firebase-auth.js';
+import { emulatorHost } from './emulator.js';
+import {
+  passkeysHere,
+  autofillHere,
+  askPasskey,
+  redeemPasskey,
+  signInWithPasskey,
+  stopAsking,
+} from './passkeys.js';
 
 // What a page says, unless it brings its own words.
 const DEFAULT_MESSAGES = {
@@ -48,6 +58,12 @@ const DEFAULT_MESSAGES = {
   codeFormat: 'Enter the 6 digits your authenticator app shows.',
   codeWrong: 'That code is not right. Codes change every 30 seconds: try the one showing now.',
   codeExpired: 'That took too long. Sign in again.',
+  passkeyUnknown:
+    'Olympus does not know that passkey: it may have been removed. Sign in another way.',
+  passkeyExpired: 'That took too long. Try the passkey again.',
+  passkeyFailed: 'The passkey could not be used. Try again, or sign in another way.',
+  passkeyUnavailable: 'Passkeys are not ready to use yet. Sign in another way.',
+  passkeyOtherAccount: 'That passkey belongs to another account. Choose one of yours.',
   unknown: 'Sign-in failed. Try again.',
   // The same reply whether or not the address has an account.
   resetSent: 'If that address has an account, a reset link is on its way.',
@@ -71,27 +87,33 @@ const CODE_KEYS = {
   'auth/invalid-verification-code': 'codeWrong',
   'auth/totp-challenge-timeout': 'codeExpired',
   'auth/invalid-multi-factor-session': 'codeExpired',
+  'passkey/unknown': 'passkeyUnknown',
+  'passkey/expired': 'passkeyExpired',
+  'passkey/refused': 'passkeyFailed',
+  'passkey/failed': 'passkeyFailed',
+  'passkey/unavailable': 'passkeyUnavailable',
+  'passkey/otherAccount': 'passkeyOtherAccount',
+  'passkey/disabled': 'disabled',
+  'passkey/tooMany': 'tooMany',
 };
 
 const CANCELLED = 'olympus/second-step-cancelled';
 
-// Closing the Google window, or going back from the code, is not an error to show.
-const QUIET_CODES = ['auth/popup-closed-by-user', 'auth/cancelled-popup-request', CANCELLED];
+// Closing the Google or passkey window, or going back from the code, is not an
+// error to show.
+const QUIET_CODES = [
+  'auth/popup-closed-by-user',
+  'auth/cancelled-popup-request',
+  'passkey/cancelled',
+  CANCELLED,
+];
+
+// The server forgets a challenge after 5 minutes: a waiting page asks for a new
+// one before that.
+const RENEW_PASSKEY_MS = 4 * 60 * 1000;
 
 function messageKey(code) {
   return CODE_KEYS[code] || 'unknown';
-}
-
-const isLocal = ['localhost', '127.0.0.1'].includes(window.location.hostname);
-
-// Where the Auth emulator is, if one is wanted: on this machine only, from the
-// Hosting emulator's init.js (the compat pages load it) or `?authEmulator=host:port`.
-function emulatorHost() {
-  if (!isLocal) return null;
-  const query = new URLSearchParams(window.location.search).get('authEmulator');
-  if (query) return query;
-  const found = window.firebaseEmulators && window.firebaseEmulators.auth;
-  return found ? `${found.host}:${found.port}` : null;
 }
 
 let authPromise = null;
@@ -104,15 +126,12 @@ function getOlympusAuth() {
     const config = await res.json();
     const app = getApps().length ? getApps()[0] : initializeApp(config);
     const auth = getAuth(app);
-    const host = emulatorHost();
+    const host = emulatorHost('auth');
     if (host) connectAuthEmulator(auth, 'http://' + host, { disableWarnings: true });
     return auth;
   })();
   return authPromise;
 }
-
-// S-404 sets `passkey(auth)`, a whole sign-in on its own.
-const hooks = { passkey: null };
 
 // Whether Firebase accepted the password or Google and wants a second step.
 const needsSecondStep = (error) => !!error && error.code === 'auth/multi-factor-auth-required';
@@ -189,6 +208,8 @@ function askInForm(step, { say, clear }) {
 //
 //   form, emailInput, passwordInput   the password form (submit = sign in)
 //   googleButton, forgotButton        optional buttons
+//   passkeyButton                     optional; hidden in the markup, and shown where passkeys
+//                                     can be used
 //   secondStep                        optional: { form, input, cancelButton, show(on) }, the
 //                                     form for an authenticator app's code; `show` swaps it
 //                                     with the password form
@@ -198,6 +219,7 @@ function askInForm(step, { say, clear }) {
 //   onError({ method, code })         called on a failure, for logging
 function attach(options) {
   const { form, emailInput, passwordInput, googleButton, forgotButton, secondStep, ui } = options;
+  const passkeyButton = passkeysHere() ? options.passkeyButton : null;
   const words = Object.assign({}, DEFAULT_MESSAGES, options.messages);
   const signedIn = options.onSignedIn || (() => {});
   const failed = options.onError || (() => {});
@@ -218,6 +240,8 @@ function attach(options) {
   async function run(method, signIn) {
     ui.clear();
     ui.busy(true, method);
+    // A second press would close the window the first one opened.
+    if (passkeyButton) passkeyButton.disabled = true;
     try {
       const auth = await getOlympusAuth();
       try {
@@ -226,13 +250,63 @@ function attach(options) {
         if (!needsSecondStep(error) || !secondStep) throw error;
         await finishSecondStep(error, auth, askCode);
       }
+      if (passkeyButton) stopSuggesting();
       signedIn({ method });
     } catch (error) {
       if (secondStep) secondStep.show(false);
       fail(method, error);
       ui.busy(false, method);
+      if (passkeyButton) passkeyButton.disabled = false;
+      // The button gave up the waiting request, and an answer used it.
+      if (method === 'passkey' && suggests) suggestPasskeys();
     }
   }
+
+  // Passkeys among the email field's suggestions: a request that waits for one
+  // to be picked, renewed while the page stays open.
+  let suggests = false;
+  let renewal = null;
+
+  async function suggestPasskeys() {
+    window.clearTimeout(renewal);
+    renewal = window.setTimeout(renewWhenSeen, RENEW_PASSKEY_MS);
+    let response;
+    try {
+      response = await askPasskey(await getOlympusAuth(), { autofill: true });
+    } catch {
+      // Given up for the button or a renewal, or not to be had: the button is there.
+      return;
+    }
+    run('passkey', (auth) => redeemPasskey(auth, response));
+  }
+
+  function renewWhenSeen() {
+    if (!document.hidden) suggestPasskeys();
+    else document.addEventListener('visibilitychange', renewWhenSeen, { once: true });
+  }
+
+  function stopSuggesting() {
+    window.clearTimeout(renewal);
+    document.removeEventListener('visibilitychange', renewWhenSeen);
+    stopAsking();
+  }
+
+  async function startPasskeys() {
+    passkeyButton.classList.remove('hidden');
+    passkeyButton.addEventListener('click', () => {
+      stopSuggesting();
+      run('passkey', signInWithPasskey);
+    });
+    const auth = await getOlympusAuth();
+    await auth.authStateReady();
+    if (auth.currentUser || !(await autofillHere())) return;
+    // The browser offers passkeys only in a field that says so.
+    emailInput.setAttribute('autocomplete', 'username webauthn');
+    suggests = true;
+    suggestPasskeys();
+  }
+
+  if (passkeyButton) startPasskeys().catch((error) => console.error('Passkeys:', error));
 
   form.addEventListener('submit', (event) => {
     event.preventDefault();
@@ -285,7 +359,6 @@ ready.catch((error) => console.error('Sign-in unavailable:', error));
 window.OlympusSignIn = {
   ready,
   attach,
-  hooks,
   messageKey,
   needsSecondStep,
   finishSecondStep,

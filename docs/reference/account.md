@@ -1,6 +1,6 @@
 # The Account page, passwords, the authenticator app and the email action page
 
-Added by S-402 (#1055); the authenticator app by S-403 (#1056). Design: [`planning/security.md`](../../planning/security.md) §0 (LG2), §2 S-400.
+Added by S-402 (#1055); the authenticator app by S-403 (#1056); passkeys by S-404 (#1057). Design: [`planning/security.md`](../../planning/security.md) §0 (LG2), §2 S-400.
 
 ## The password policy (LG2)
 
@@ -14,7 +14,7 @@ Added by S-402 (#1055); the authenticator app by S-403 (#1056). Design: [`planni
 `public/account/index.html`, `account.js` (a module on the vendored modular SDK), `account.css`. Linked from the Grand Hall's header and from every app's header (`public/js/components/app-header.js`).
 
 - Signed-out visitors go to `/`.
-- Shows the email and how the person signs in: password, Google, the authenticator app and, once S-404 adds them, passkeys.
+- Shows the email and how the person signs in: password, Google, the authenticator app and passkeys.
 - Change password (for accounts with a password): the current password is entered and checked again (`reauthenticateWithCredential`), then the new one twice, against the policy and the breach list, then `updatePassword`. A wrong current password, a mismatch, the same password, 11 characters or a leaked password changes nothing. An account that signs in only with Google has no password to change. An account with an authenticator is asked for its code too.
 
 ## The authenticator app (S-403)
@@ -27,6 +27,18 @@ A second step after the password or Google: a 6-digit code (TOTP) from any authe
 - **Removing it** needs signing in again, code included. Google may end the session as it removes the factor: the page says it is removed and to sign in again.
 - **Signing in again** is `public/account/confirm.js`, a dialog that asks for the password or Google, then the code (`confirmIdentity`), or only the code (`confirmCode`, for the password form).
 - **A lost phone** needs an admin: by command until S-407 puts it in the Pantheon ([`security-owner-steps.md`](security-owner-steps.md)).
+
+## Passkeys (S-404)
+
+A whole sign-in on its own: the device unlocks the passkey with a face, a fingerprint or its PIN, our functions check it (WebAuthn, `@simplewebauthn/server`), and Firebase signs the person in with a custom token. No password and no authenticator code: Firebase's second step does not cover custom tokens.
+
+- **The session's token** has `passkey: true` beside the user's own claims (`apps`, `admin`, `roles`), for as long as the session lasts. `amr` is a name Firebase reserves.
+- **Where they work:** `https://bcoletech.com` only. A passkey belongs to one site, so the button and the card's controls are hidden on `*.web.app`, preview channels and browsers without WebAuthn (`passkeysHere` in `public/js/passkeys.js`). Under the emulators the site is `localhost` (not `127.0.0.1`).
+- **On the server:** `functions/passkeys/service.js` ([callables](cloud-functions.md), [collections](firestore.md)). User verification is required. A challenge is used once, within 5 minutes, and is used up by a wrong answer too. An answer is refused for another origin or RP ID, a counter that goes back, an unknown passkey or a disabled account. A device that can't keep a passkey (an old security key) is refused when it is added, since signing in never asks who you are first.
+- **Adding, renaming, removing** (`public/account/passkeys.js`): at most 20 for an account, named by device ("iPhone", "Mac 2"). Adding and removing ask who you are first and need a sign-in from the last 5 minutes, checked by the server. Removing one here stops it signing in; the device keeps its copy until it is deleted there. It does not end sessions already open.
+- **Signing in** (`public/js/sign-in.js`): a page gives `attach` a `passkeyButton`, hidden in its markup. Where the browser can, passkeys also show among the email field's suggestions (conditional mediation): a request waits while the page is open and is renewed every 4 minutes.
+- **Confirming it's you** with a passkey (`confirmIdentity(user, why, { passkey: true })`) is offered for passkey changes. The authenticator app's changes still ask for the password or Google: Firebase adds a second step only to a session that began that way. The server takes only a passkey of the account signed in. It starts a new session, so the page reads `auth.currentUser` each time rather than keep a user object.
+- The browser side is `public/vendor/simplewebauthn-browser/`, and the callables go through `public/vendor/firebase/firebase-functions.js`.
 
 ## The email action page: `/account/action`
 
@@ -43,4 +55,5 @@ Firebase does not send people here yet: Google has locked this project's email t
 - `tests/password-policy.test.js`: the page's checks and the script against a stand-in Identity Toolkit.
 - `tests/totp-config.test.js`: turning on authenticator apps, against a stand-in Identity Toolkit.
 - `tests/account-page.test.js`: the page and the action page in headless Chrome against the Auth emulator; `tests/sign-in-page.test.js`: the sign-in pages.
+- `tests/passkeys.test.js`: the passkey functions with a software passkey (`tests/helpers/passkey.js`) and every refusal; `tests/passkeys-page.test.js`: adding one, and signing in with it on both pages, in headless Chrome with its virtual authenticator, through the real callables.
 - The emulator has no TOTP. `tests/helpers/totp-identity.js` answers for Google's side of it in front of the emulator, with an RFC 6238 generator, so the pages still run the real SDK.

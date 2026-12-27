@@ -66,9 +66,10 @@ function drawQr(text) {
   return svg;
 }
 
-// `show(box, text)` is the page's message; `changed()` is called when a factor
-// is added or removed; `signedOut(text)` when removing one ended the session.
-export function attachAuthenticator(user, { show, changed, signedOut }) {
+// `me()` is who is signed in now; `show(box, text)` is the page's message;
+// `changed()` is called when a factor is added or removed; `signedOut(text)`
+// when removing one ended the session.
+export function attachAuthenticator(me, { show, changed, signedOut }) {
   let secret = null;
 
   function panel(id) {
@@ -81,7 +82,7 @@ export function attachAuthenticator(user, { show, changed, signedOut }) {
     $('totp-key').textContent = '';
     $('totp-link').removeAttribute('href');
     $('totp-form').reset();
-    const factor = authenticatorOf(user);
+    const factor = authenticatorOf(me());
     if (factor) {
       $('totp-name-shown').textContent = factor.displayName || DEFAULT_NAME;
       const since = new Date(factor.enrollmentTime);
@@ -109,6 +110,7 @@ export function attachAuthenticator(user, { show, changed, signedOut }) {
   }
 
   async function begin() {
+    const user = me();
     // Firebase adds a second step only to an account whose address is confirmed.
     if (!user.emailVerified) {
       panel('totp-verify');
@@ -129,11 +131,13 @@ export function attachAuthenticator(user, { show, changed, signedOut }) {
   onStep($('totp-start'), 'click', begin);
 
   onStep($('totp-verify-send'), 'click', async () => {
+    const user = me();
     await sendEmailVerification(user);
     show('notice', `A link is on its way to ${user.email}. Follow it, then come back here.`);
   });
 
   onStep($('totp-verify-done'), 'click', async () => {
+    const user = me();
     await user.reload();
     if (!user.emailVerified) {
       show('error', 'Your address is not confirmed yet. Follow the link in the email first.');
@@ -151,7 +155,7 @@ export function attachAuthenticator(user, { show, changed, signedOut }) {
       show('error', window.OlympusSignIn.DEFAULT_MESSAGES.codeFormat);
       return;
     }
-    await multiFactor(user).enroll(
+    await multiFactor(me()).enroll(
       TotpMultiFactorGenerator.assertionForEnrollment(secret, code),
       $('totp-name').value.trim() || DEFAULT_NAME
     );
@@ -169,6 +173,7 @@ export function attachAuthenticator(user, { show, changed, signedOut }) {
   });
 
   onStep($('totp-remove'), 'click', async () => {
+    const user = me();
     if (!(await confirmIdentity(user, 'Before removing your authenticator app, sign in again.')))
       return;
     try {

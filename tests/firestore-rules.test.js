@@ -1895,6 +1895,55 @@ describe('scriptorium_notes — Firestore Security Rules', function () {
   });
 });
 
+describe('auth_passkeys and auth_challenges — Firestore Security Rules', function () {
+  const { deleteDoc } = require('firebase/firestore');
+  var testEnv;
+  var clients;
+
+  var OWNER_UID = 'keyholder-001';
+
+  beforeAll(async function () {
+    var hostAndPort = (process.env.FIRESTORE_EMULATOR_HOST || '127.0.0.1:8080').split(':');
+    testEnv = await initializeTestEnvironment({
+      projectId: PROJECT_ID,
+      firestore: {
+        rules: readFileSync(RULES_PATH, 'utf8'),
+        host: hostAndPort[0],
+        port: parseInt(hostAndPort[1], 10),
+      },
+    });
+    await testEnv.clearFirestore();
+    await testEnv.withSecurityRulesDisabled(async function (ctx) {
+      var db = ctx.firestore();
+      for (var name of ['auth_passkeys', 'auth_challenges']) {
+        await setDoc(doc(db, name, 'one'), { uid: OWNER_UID });
+      }
+    });
+    // Only the passkey functions (Admin SDK) use them: not the owner, nor an admin.
+    clients = {
+      owner: testEnv.authenticatedContext(OWNER_UID, { passkey: true }).firestore(),
+      admin: testEnv.authenticatedContext('admin-001', { admin: true }).firestore(),
+      nobody: testEnv.unauthenticatedContext().firestore(),
+    };
+  });
+
+  afterAll(async function () {
+    await testEnv.cleanup();
+  });
+
+  for (const name of ['auth_passkeys', 'auth_challenges']) {
+    for (const who of ['owner', 'admin', 'nobody']) {
+      it('denies ' + who + ' reading and writing ' + name, async function () {
+        var db = clients[who];
+        await assertFails(getDoc(doc(db, name, 'one')));
+        await assertFails(setDoc(doc(db, name, 'two'), { uid: OWNER_UID }));
+        await assertFails(updateDoc(doc(db, name, 'one'), { uid: 'someone-else' }));
+        await assertFails(deleteDoc(doc(db, name, 'one')));
+      });
+    }
+  }
+});
+
 describe('mcp_* — Firestore Security Rules', function () {
   var testEnv;
 

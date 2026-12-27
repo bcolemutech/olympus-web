@@ -281,6 +281,24 @@ Runs one studio job, at most 8 at once: a new image, or an edit that becomes an 
 
 Grand Hall "Manage connections"
 
+## `passkeyRegisterBegin` / `passkeyRegisterFinish`
+
+**Who can call:** Signed-in user, signed in within the last 5 minutes
+
+Add a passkey (S-404, `functions/passkeys/service.js`). Begin returns `options` for the browser and keeps their challenge; finish takes `{ response, name }`, checks it and keeps the passkey. At most 20 for an account; a passkey can't be added to two accounts.
+
+## `passkeySignInBegin` / `passkeySignInFinish`
+
+**Who can call:** Anyone, signed out; a signed-in user, for their own passkeys only
+
+Sign in with a passkey. Begin returns `options`, the same for everyone; finish takes `{ response }` and returns `{ token }`, a Firebase custom token with `passkey: true`. Limited by caller's address (120 begins and 30 finishes in 10 minutes, counted in `mcp_rate_limits`). Signing the token needs the functions' service account to hold Service Account Token Creator on itself ([owner step](security-owner-steps.md)). A refusal has `details.reason`: `expired`, `unknown`, `refused`, `otherAccount`, `disabled`, `tooMany`, `recent`, `unavailable`, `exists`, `full` or `notKept`; `public/js/sign-in.js` and `public/account/passkeys.js` turn it into words.
+
+## `passkeyList` / `passkeyRename` / `passkeyRemove`
+
+**Who can call:** Signed-in user (own passkeys); removing needs a sign-in within the last 5 minutes
+
+The Account page's list (`id`, `name`, `createdAt`, `lastUsedAt`), a new name (1 to 40 characters), and taking one away. Someone else's passkey reads as not found.
+
 ## `mcpServer`
 
 **Who can call:** OAuth bearer token per connector
