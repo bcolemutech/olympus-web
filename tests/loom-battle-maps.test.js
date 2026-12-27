@@ -339,6 +339,7 @@ describe('a visit to the Gull & Anchor', () => {
       people: [{ id: 'chr_brannoch', name: 'Brannoch the Innkeeper' }],
       hazards: [], // none here (L-815)
       areas: [], // none here (#670)
+      items: [], // nothing lying about (L-773)
       hereArea: null,
       // Open ground, all in sight: 96 bits set, 12 bytes of 0xff (L-633).
       fog: {
