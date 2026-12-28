@@ -42,7 +42,15 @@ Set or remove a user's role in one app (P-101): `{ uid, appId, role }` sets `rol
 
 **Who can call:** Admin only
 
-Enable/disable a user
+Enable/disable a user. Disabling ends their sessions and every connected assistant (S-407)
+
+## `resetUserFactors`
+
+**Who can call:** Admin only, for anyone but themselves
+
+For a user locked out of their account (S-407, LG6): `{ uid }` removes their authenticator app and every passkey, ends their sessions, and emails them a link to set a password. Returns `{ factors, emailSent }`; if the email can't be sent the reset stands. `listUsers` gives each user's `factors`: `{ password, google, authenticators: [{ name, addedAt }], passkeys: [{ name, addedAt, lastUsedAt }] }`.
+
+This, `setAdminRole`, `removeAdminRole`, `manageAccess`, `setUserAppRole`, `setUserDisabled` and `inviteUser` each write an [`admin_audit`](firestore.md) entry. Those that take something away end the user's sessions, and every callable then refuses them on their next call ([`account.md`](account.md#when-access-is-taken-away-s-407))
 
 ## `loomCreateSave` / `loomDeleteSave`
 

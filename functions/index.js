@@ -3,7 +3,7 @@
 const { initializeApp } = require('firebase-admin/app');
 const { getAuth } = require('firebase-admin/auth');
 const { getFirestore, FieldValue } = require('firebase-admin/firestore');
-const { onCall, HttpsError } = require('firebase-functions/v2/https');
+const { onCall: firebaseOnCall, HttpsError } = require('firebase-functions/v2/https');
 const { onDocumentWritten } = require('firebase-functions/v2/firestore');
 const { onTaskDispatched } = require('firebase-functions/v2/tasks');
 const { runTurnPipeline, LoomTurnError } = require('./loom-turn');
@@ -26,8 +26,12 @@ const { firstLook, seenRef } = require('./loom-turn/seen');
 const { seenTownRef } = require('./loom-turn/town-seen');
 const { makeSave } = require('./loom-models');
 const carried = require('./loom-modules/items/carried');
+const { liveCallable, endSessions } = require('./admin/sessions');
 
 initializeApp();
+
+// Every callable refuses a session an admin has ended (S-407).
+const onCall = liveCallable(firebaseOnCall, getAuth);
 
 // ── Inbound MCP (Initiative 1) ─────────────────────────
 // Streamable HTTP MCP server + OAuth discovery, served on the primary origin
@@ -279,18 +283,57 @@ exports.passkeyRename = onCall(async (request) => passkeyService().rename(reques
 exports.passkeyRemove = onCall(async (request) => passkeyService().remove(request));
 
 const { sendPasswordSetupEmail } = require('./password-setup');
+const { createAdminAudit } = require('./admin/audit');
+const { factorsOf, clearFactors } = require('./admin/factors');
+const { registry: mcpRegistry } = require('./mcp/registry');
 
-/**
- * Validates that the caller has the admin custom claim and that the provided
- * email is a non-empty string. Throws HttpsError on any violation.
- */
-function requireAdminCaller(request, email) {
+// Every change below is recorded in `admin_audit`, by who made it (S-407).
+let _adminAudit;
+function adminAudit() {
+  if (!_adminAudit) _adminAudit = createAdminAudit(getFirestore());
+  return _adminAudit;
+}
+
+/** Sets a user's claims, and ends their sessions if that took something away. */
+async function changeClaims(uid, claims, { ends = false, appIds = null } = {}) {
+  try {
+    await getAuth().setCustomUserClaims(uid, claims);
+  } catch (err) {
+    console.error('setCustomUserClaims error:', err);
+    throw new HttpsError('internal', 'Failed to update user claims.');
+  }
+  if (ends) await endUserSessions(uid, appIds);
+}
+
+async function endUserSessions(uid, appIds = null) {
+  try {
+    await endSessions(uid, { auth: getAuth(), connections: connectionsService(), appIds });
+  } catch (err) {
+    console.error('endSessions error:', err);
+    throw new HttpsError(
+      'internal',
+      'The change was made, but their open sessions could not all be ended. ' +
+        'Disable the user to end them.'
+    );
+  }
+}
+
+/** Validates that the caller has the admin custom claim. */
+function requireAdmin(request) {
   if (!request.auth) {
     throw new HttpsError('unauthenticated', 'You must be signed in to call this function.');
   }
   if (!request.auth.token.admin) {
     throw new HttpsError('permission-denied', 'Only admins can perform this action.');
   }
+}
+
+/**
+ * Validates that the caller has the admin custom claim and that the provided
+ * email is a non-empty string. Throws HttpsError on any violation.
+ */
+function requireAdminCaller(request, email) {
+  requireAdmin(request);
   if (typeof email !== 'string' || email.trim().length === 0) {
     throw new HttpsError('invalid-argument', 'A valid email address is required.');
   }
@@ -315,6 +358,22 @@ async function getUserByEmail(email) {
   }
 }
 
+/** Looks up a user by uid, with the same errors as getUserByEmail. */
+async function getUserByUid(uid) {
+  if (typeof uid !== 'string' || uid.trim().length === 0) {
+    throw new HttpsError('invalid-argument', 'A user ID is required.');
+  }
+  try {
+    return await getAuth().getUser(uid.trim());
+  } catch (err) {
+    if (err.code === 'auth/user-not-found') {
+      throw new HttpsError('not-found', `No user found with ID: ${uid}`);
+    }
+    console.error('getUser error:', err);
+    throw new HttpsError('internal', 'Failed to look up user.');
+  }
+}
+
 /**
  * setAdminRole — grants admin: true to the user identified by email.
  *
@@ -334,12 +393,13 @@ exports.setAdminRole = onCall(async (request) => {
   const existingClaims = user.customClaims || {};
   const existingApps = Array.isArray(existingClaims.apps) ? existingClaims.apps : [];
   const apps = existingApps.includes('admin') ? existingApps : [...existingApps, 'admin'];
-  try {
-    await getAuth().setCustomUserClaims(user.uid, { ...existingClaims, admin: true, apps });
-  } catch (err) {
-    console.error('setCustomUserClaims error:', err);
-    throw new HttpsError('internal', 'Failed to update user claims.');
-  }
+  await adminAudit().record(
+    request,
+    'admin.grant',
+    user,
+    { before: { admin: existingClaims.admin === true }, after: { admin: true } },
+    () => changeClaims(user.uid, { ...existingClaims, admin: true, apps })
+  );
 
   return { success: true, email: email.trim() };
 });
@@ -351,8 +411,7 @@ exports.setAdminRole = onCall(async (request) => {
  * Data: { email: string }
  * Returns: { success: true, email: string }
  *
- * Note: The target user must sign out and back in (or call
- * user.getIdToken(true)) for the claim removal to take effect.
+ * It ends the user's sessions (S-407), so it takes effect on their next call.
  */
 exports.removeAdminRole = onCall(async (request) => {
   const email = request.data && request.data.email;
@@ -361,15 +420,17 @@ exports.removeAdminRole = onCall(async (request) => {
   const user = await getUserByEmail(email.trim());
 
   const existingClaims = { ...(user.customClaims || {}) };
+  const wasAdmin = existingClaims.admin === true;
   delete existingClaims.admin;
   const existingApps = Array.isArray(existingClaims.apps) ? existingClaims.apps : [];
   existingClaims.apps = existingApps.filter((id) => id !== 'admin');
-  try {
-    await getAuth().setCustomUserClaims(user.uid, existingClaims);
-  } catch (err) {
-    console.error('setCustomUserClaims error:', err);
-    throw new HttpsError('internal', 'Failed to update user claims.');
-  }
+  await adminAudit().record(
+    request,
+    'admin.remove',
+    user,
+    { before: { admin: wasAdmin }, after: { admin: false } },
+    () => changeClaims(user.uid, existingClaims, { ends: true, appIds: [] })
+  );
 
   return { success: true, email: email.trim() };
 });
@@ -382,7 +443,8 @@ exports.removeAdminRole = onCall(async (request) => {
  * Returns: { users: Array, nextPageToken: string | null }
  *
  * Each user object contains: uid, email, emailVerified, disabled,
- * customClaims, creationTime, lastSignInTime.
+ * customClaims, creationTime, lastSignInTime, and `factors`: how they sign in
+ * (S-407; functions/admin/factors.js).
  *
  * Firebase Auth listUsers does not support server-side prefix filtering;
  * emailPrefix filtering is applied after fetching each page.
@@ -401,7 +463,7 @@ exports.listUsers = onCall(async (request) => {
       ? emailPrefix.trim().toLowerCase()
       : null;
 
-  const mapUser = (u) => ({
+  const mapUser = (u, factors) => ({
     uid: u.uid,
     email: u.email || '',
     emailVerified: u.emailVerified,
@@ -409,6 +471,7 @@ exports.listUsers = onCall(async (request) => {
     customClaims: u.customClaims || {},
     creationTime: u.metadata.creationTime,
     lastSignInTime: u.metadata.lastSignInTime,
+    factors,
   });
 
   // When filtering by prefix, accumulate pages until we have at least one
@@ -428,15 +491,20 @@ exports.listUsers = onCall(async (request) => {
       throw new HttpsError('internal', 'Failed to list users.');
     }
 
-    const mapped = result.users.map(mapUser);
     users = users.concat(
-      prefix ? mapped.filter((u) => u.email.toLowerCase().startsWith(prefix)) : mapped
+      prefix
+        ? result.users.filter((u) => (u.email || '').toLowerCase().startsWith(prefix))
+        : result.users
     );
     nextToken = result.pageToken || null;
     pages++;
   } while (prefix && users.length === 0 && nextToken && pages < MAX_PAGES);
 
-  return { users, nextPageToken: nextToken || null };
+  const factors = await factorsOf(getFirestore(), users);
+  return {
+    users: users.map((u) => mapUser(u, factors[u.uid])),
+    nextPageToken: nextToken || null,
+  };
 });
 
 /**
@@ -445,6 +513,9 @@ exports.listUsers = onCall(async (request) => {
  * Caller must have admin: true in their custom claims.
  * Data: { email: string, action: 'grant'|'revoke'|'set', apps: string[] }
  * Returns: { apps: string[] } — the updated apps list
+ *
+ * Taking an app away ends the user's sessions, and their assistants connected
+ * to it (S-407).
  *
  * Replicates the logic in scripts/manage-access.js as a callable function.
  */
@@ -475,7 +546,8 @@ exports.manageAccess = onCall(async (request) => {
 
   const user = await getUserByEmail(email.trim());
   const currentClaims = user.customClaims || {};
-  let apps = Array.isArray(currentClaims.apps) ? currentClaims.apps : [];
+  const before = Array.isArray(currentClaims.apps) ? currentClaims.apps : [];
+  let apps = before;
 
   if (action === 'grant') {
     apps = [...new Set([...apps, ...newAppIds])];
@@ -485,12 +557,19 @@ exports.manageAccess = onCall(async (request) => {
     apps = newAppIds;
   }
 
-  try {
-    await getAuth().setCustomUserClaims(user.uid, { ...currentClaims, apps });
-  } catch (err) {
-    console.error('setCustomUserClaims error:', err);
-    throw new HttpsError('internal', 'Failed to update user claims.');
-  }
+  const removed = before.filter((id) => !apps.includes(id));
+  await adminAudit().record(
+    request,
+    'access.set',
+    user,
+    { before: { apps: before }, after: { apps } },
+    () =>
+      changeClaims(
+        user.uid,
+        { ...currentClaims, apps },
+        { ends: removed.length > 0, appIds: removed }
+      )
+  );
 
   return { apps };
 });
@@ -509,12 +588,7 @@ exports.manageAccess = onCall(async (request) => {
  * are kept, never overwritten.
  */
 exports.setUserAppRole = onCall(async (request) => {
-  if (!request.auth) {
-    throw new HttpsError('unauthenticated', 'You must be signed in to call this function.');
-  }
-  if (!request.auth.token.admin) {
-    throw new HttpsError('permission-denied', 'Only admins can perform this action.');
-  }
+  requireAdmin(request);
 
   const { uid, appId, role } = request.data || {};
   if (typeof uid !== 'string' || uid.trim().length === 0) {
@@ -530,21 +604,12 @@ exports.setUserAppRole = onCall(async (request) => {
     );
   }
 
-  let user;
-  try {
-    user = await getAuth().getUser(uid.trim());
-  } catch (err) {
-    if (err.code === 'auth/user-not-found') {
-      throw new HttpsError('not-found', `No user found with ID: ${uid}`);
-    }
-    console.error('getUser error:', err);
-    throw new HttpsError('internal', 'Failed to look up user.');
-  }
-
+  const user = await getUserByUid(uid);
   const currentClaims = user.customClaims || {};
   const roles = {
     ...(currentClaims.roles && typeof currentClaims.roles === 'object' ? currentClaims.roles : {}),
   };
+  const oldRole = roles[appId] || null;
   if (role === null) {
     delete roles[appId];
   } else {
@@ -558,12 +623,20 @@ exports.setUserAppRole = onCall(async (request) => {
     delete claims.roles;
   }
 
-  try {
-    await getAuth().setCustomUserClaims(user.uid, claims);
-  } catch (err) {
-    console.error('setCustomUserClaims error:', err);
-    throw new HttpsError('internal', 'Failed to update user claims.');
-  }
+  // A role taken away or changed ends their sessions, and an assistant connected
+  // to an app that asks for a role.
+  const app = mcpRegistry.getApp(appId);
+  await adminAudit().record(
+    request,
+    'role.set',
+    user,
+    { before: { appId, role: oldRole }, after: { appId, role } },
+    () =>
+      changeClaims(user.uid, claims, {
+        ends: oldRole !== null && oldRole !== role,
+        appIds: app && app.requires ? [appId] : [],
+      })
+  );
 
   return { roles };
 });
@@ -586,14 +659,80 @@ exports.setUserDisabled = onCall(async (request) => {
 
   const user = await getUserByEmail(email.trim());
 
-  try {
-    await getAuth().updateUser(user.uid, { disabled });
-  } catch (err) {
-    console.error('updateUser error:', err);
-    throw new HttpsError('internal', 'Failed to update user.');
-  }
+  await adminAudit().record(
+    request,
+    disabled ? 'user.disable' : 'user.enable',
+    user,
+    { before: { disabled: user.disabled === true }, after: { disabled } },
+    async () => {
+      try {
+        await getAuth().updateUser(user.uid, { disabled });
+      } catch (err) {
+        console.error('updateUser error:', err);
+        throw new HttpsError('internal', 'Failed to update user.');
+      }
+      if (disabled) await endUserSessions(user.uid);
+    }
+  );
 
   return { success: true, disabled };
+});
+
+/**
+ * resetUserFactors — for a user locked out of their account (S-407, LG6):
+ * removes their authenticator app and every passkey, ends their sessions, and
+ * emails them a link to set a password.
+ *
+ * Caller must have admin: true in their custom claims, and not be the user:
+ * their own are on the Account page, and this would sign them out.
+ * Data: { uid: string }
+ * Returns: { factors: object, emailSent: boolean }
+ *
+ * Their password and Google sign-in are kept. If the email can't be sent the
+ * reset stands, and "Forgot your password?" sends the same one.
+ */
+exports.resetUserFactors = onCall(async (request) => {
+  requireAdmin(request);
+  const user = await getUserByUid(request.data && request.data.uid);
+  if (user.uid === request.auth.uid) {
+    throw new HttpsError('failed-precondition', 'Change your own on the Account page.');
+  }
+  if (!user.email) {
+    throw new HttpsError('failed-precondition', 'This account has no email address to write to.');
+  }
+
+  const db = getFirestore();
+  const before = (await factorsOf(db, [user]))[user.uid];
+  await adminAudit().record(
+    request,
+    'factors.reset',
+    user,
+    {
+      before: {
+        authenticators: before.authenticators.length,
+        passkeys: before.passkeys.map((p) => p.name),
+      },
+      after: { authenticators: 0, passkeys: [] },
+    },
+    async () => {
+      try {
+        await clearFactors(db, getAuth(), user.uid);
+      } catch (err) {
+        console.error('clearFactors error:', err);
+        throw new HttpsError('internal', 'Failed to reset how they sign in. Try again.');
+      }
+      await endUserSessions(user.uid);
+    }
+  );
+
+  let emailSent = true;
+  try {
+    await sendPasswordSetupEmail(user.email);
+  } catch (err) {
+    console.error('sendOobCode error:', err);
+    emailSent = false;
+  }
+  return { factors: { ...before, authenticators: [], passkeys: [] }, emailSent };
 });
 
 /**
@@ -641,34 +780,32 @@ exports.inviteUser = onCall(async (request) => {
     throw new HttpsError('internal', 'Failed to create user.');
   }
 
-  // Step 2: Set initial custom claims if provided
-  if (apps.length > 0) {
-    try {
-      await getAuth().setCustomUserClaims(userRecord.uid, { apps });
-    } catch (err) {
-      console.error('setCustomUserClaims error:', err);
-      // Non-fatal — user is created, claims just not set; clean up and surface error
-      try {
-        await getAuth().deleteUser(userRecord.uid);
-      } catch (deleteErr) {
-        console.error('Failed to clean up user after claims error:', deleteErr);
-      }
-      throw new HttpsError('internal', 'Failed to set initial app access.');
-    }
-  }
-
-  // Step 3: Send password-reset email via Identity Toolkit REST API
+  // Step 2: Set initial custom claims if provided, and send the password-reset
+  // email via the Identity Toolkit REST API. If either fails, the user goes.
   try {
-    await sendPasswordSetupEmail(email.trim());
+    await adminAudit().record(request, 'user.invite', userRecord, { after: { apps } }, async () => {
+      if (apps.length > 0) {
+        try {
+          await getAuth().setCustomUserClaims(userRecord.uid, { apps });
+        } catch (err) {
+          console.error('setCustomUserClaims error:', err);
+          throw new HttpsError('internal', 'Failed to set initial app access.');
+        }
+      }
+      try {
+        await sendPasswordSetupEmail(email.trim());
+      } catch (err) {
+        console.error('sendOobCode error:', err);
+        throw new HttpsError('internal', 'Failed to send invitation email.');
+      }
+    });
   } catch (err) {
-    console.error('sendOobCode error:', err);
-    // Clean up orphaned user
     try {
       await getAuth().deleteUser(userRecord.uid);
     } catch (deleteErr) {
       console.error('Failed to clean up orphaned user:', deleteErr);
     }
-    throw new HttpsError('internal', 'Failed to send invitation email.');
+    throw err;
   }
 
   return { uid: userRecord.uid, email: email.trim() };

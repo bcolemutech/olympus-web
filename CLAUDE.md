@@ -109,6 +109,7 @@ olympus-web/
 │   ├── loom-turn/                 # Turn pipeline: intake → interpret → adjudicate → narrate → commit
 │   ├── loom-models.js             # Loom save and turn document shapes
 │   ├── loom-modules/              # Game-system modules (Phase 9): combat/ (settings, fights, attacks, strikes, play), wilds/ (off-road travel's settings, navigation, events)
+│   ├── admin/                     # The Pantheon on the server: the audit, ended sessions, factors (S-407)
 │   ├── cartographer/              # Azgaar parse → map → load, import and publish service
 │   ├── palaestra/                 # The Palaestra on the server: config.js, shared with the page (P-102)
 │   ├── passkeys/                  # Passkeys: adding one and signing in with it, by WebAuthn (S-404)
@@ -241,6 +242,7 @@ npm run deploy            # Deploy hosting only (production)
 - `muse_projects/{projectId}` — Owner with `hasApp('muse')`, read and write (the page writes directly, shapes checked by the rules; M-101). The Muse's projects: title, short, Markdown summary, cover, custom fields per type; `elements` (characters, factions, locations, objects, concepts, events and epochs) and their `index`, written together in one batch (the rules check each against the other; M-102); `relationships`, `versions` (the last 50 of a project, element, class or schematic, never updated; M-105; the connector keeps one, by `mcp`, before each of its writes, M-106); `classifications` and `classes` (trees per element type, at most 6 deep; an element's `classes` on its index line; M-201); `schematics` (pictures of locations and objects with up to 200 numbered points each, linking to elements; M-202); `calendar` on the project (months, weekdays, seasons, eras over one running count of years, a date pattern; dates `{ year, month?, day?, hour?, minute?, circa? }`; M-301, `calendar.js`); `lanes` on the project (the timeline's rows, optionally linked to an element) and, on an event or epoch, `when` (a date or a range), `significance`, `lane` and `partOf`, with each element's `timeline` (what it puts there, copied to its index line; a relationship has a `when` too; M-302, `timeline.js`); `manuscripts` (title, sneak peek, acts, and `contents`: each live chapter's act, place, title, status and words) and `chapters` (text, notes, words, mentions), a chapter written with its line (M-501); `bookmarks` and `days` (a day's words, start kept; the project's `timeZone`; M-503); later subcollections added by their stories
 - `scriptorium_notes/{id}` — Deny (server only). Scriptorium notes, via MCP (`list_notes` pages titles and dates without bodies by a cursor; `get_note` reads one; L-397)
 - `auth_passkeys/{id}`, `auth_challenges/{id}` — Deny (server only). Passkeys (public key, counter, name, last used) and the single-use challenges they answer (S-404)
+- `admin_audit/{id}` — Admins, read only. The Pantheon's change log (S-407)
 - `mcp_*` (`oauth_clients`, `oauth_codes`, `oauth_tokens`, `oauth_grants`, `audit`, `rate_limits`) — Deny (server only). MCP OAuth state, audit log, rate limits
 
 Full descriptions: [`docs/reference/firestore.md`](docs/reference/firestore.md).
@@ -260,6 +262,7 @@ Functions v2, all exported from `functions/index.js`. Everything is a Callable e
 - `manageAccess` — Admin only. Add/remove app from user's claims
 - `setUserAppRole` — Admin only. Set or remove a user's role in one app (the `roles` claim; P-101)
 - `setUserDisabled` — Admin only. Enable/disable a user
+- `resetUserFactors` — Admin only. For a locked-out user: removes their authenticator and passkeys, ends their sessions, emails a link to set a password (S-407). Admin changes are recorded in `admin_audit`; taking access away ends the user's sessions, which every callable checks (`functions/admin/`)
 - `loomCreateSave` / `loomDeleteSave` — `loom` claim (own saves). Start or delete a game; a new game's character is made from the player's choices by the world's system's method (`creation`, checked by `functions/loom-canon/creation.js`), or is the world's premade one (`rules.startingSheet`)
 - `loomCreationRules` — `loom` claim. How a new character is made in a world, for the new-game form: the method and its settings, each score's modifier, the skills and traits to choose; or that it's premade; and the world's player portraits (L-933)
 - `loomUploadToken` — `loom` claim (own saves). A player's own picture for their token (L-933): checked, squared at its crop to 512 px WebP with no metadata, stored at `loom_tokens/{uid}/{saveId}.webp` for its owner only

@@ -60,14 +60,17 @@ function oauthHandlers() {
 
     const { store, audit, rateLimiter } = services();
     const verifyIdToken = async (idToken) => {
-      const decoded = await getAuth().verifyIdToken(idToken);
+      // Revocation checked: an ended session can't connect an assistant (S-407).
+      const decoded = await getAuth().verifyIdToken(idToken, true);
       return { uid: decoded.uid, sub: decoded.sub, apps: decoded.apps, roles: decoded.roles };
     };
     // Current app entitlements for a uid, re-checked on refresh so a revoked
     // claim stops working within the access-token TTL. An app that asks more
     // than its claim (the Palaestra's role, P-207) is left out unless met.
     const getEntitlements = async (uid) => {
-      const claims = (await getAuth().getUser(uid)).customClaims || {};
+      const user = await getAuth().getUser(uid);
+      if (user.disabled) return [];
+      const claims = user.customClaims || {};
       const apps = Array.isArray(claims.apps) ? claims.apps : [];
       return apps.filter((appId) => !registry.refusal(appId, claims));
     };

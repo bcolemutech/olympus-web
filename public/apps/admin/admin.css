@@ -654,3 +654,71 @@
   border-radius: 4px;
   padding: 0.15rem 0.35rem;
 }
+
+/* ── Ways to sign in, and the reset (S-407) ── */
+
+.detail-factors {
+  margin-top: 1.25rem;
+  padding-top: 1rem;
+  border-top: 1px solid rgba(255, 255, 255, 0.07);
+}
+
+.factor-list {
+  list-style: none;
+  margin: 0.5rem 0;
+  padding: 0;
+  font-size: 0.85rem;
+  color: #cfd8dc;
+}
+
+.factor {
+  padding: 0.2rem 0;
+  overflow-wrap: anywhere;
+}
+
+.factor-when {
+  margin-left: 0.6rem;
+  font-size: 0.78rem;
+  color: #90a4ae;
+}
+
+.factors-reset .btn-danger {
+  margin-left: 0;
+}
+
+.factors-confirm .diff-lines {
+  margin-top: 0;
+  max-width: 38rem;
+}
+
+/* ── Audit tab (S-407) ── */
+
+.audit-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  font-size: 0.85rem;
+}
+
+.audit-entry {
+  display: grid;
+  grid-template-columns: 10rem minmax(0, 1fr) minmax(0, 1.6fr) minmax(0, 1fr);
+  gap: 0.25rem 1rem;
+  align-items: baseline;
+  padding: 0.6rem 0.4rem;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.07);
+  color: #cfd8dc;
+  overflow-wrap: anywhere;
+}
+
+.audit-when,
+.audit-actor {
+  color: #90a4ae;
+  font-size: 0.8rem;
+}
+
+@media (max-width: 800px) {
+  .audit-entry {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}

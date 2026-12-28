@@ -1,6 +1,6 @@
 # Olympus Security — Design Document v0.1
 
-**Status:** Gap sheet (§0) answered 2026-12-17 (SE1–SE7); sign-in questions LG1–LG6 answered 2026-12-17, S-400 refreshed and first (LG1). Epics S-100 to S-600 filed 2026-12-17; stories for S-100 to S-400 filed (§4), the rest filed when next. S-400: S-401 to S-404 built, S-405 cut (LG5).
+**Status:** Gap sheet (§0) answered 2026-12-17 (SE1–SE7); sign-in questions LG1–LG6 answered 2026-12-17, S-400 refreshed and first (LG1). Epics S-100 to S-600 filed 2026-12-17; stories for S-100 to S-400 filed (§4), the rest filed when next. S-400: S-401 to S-404 and S-407 built, S-405 cut (LG5), S-406 next.
 **Project:** Olympus (`olympus-dfa00`)
 **Phase:** Olympus — Security, platform-wide, prefix **S-**, label `security`, milestone #29 Olympus — Security.
 **Depends on:** nothing; each epic stands alone.
@@ -117,7 +117,7 @@ Stories S-401 to S-408 filed 2026-12-17 (§4).
 - **Passkeys:** register several, named by device, from the Account page; sign in with a "Use a passkey" button and from the browser's own autofill (conditional mediation); rename and remove them. Functions: begin and finish registration and sign-in, challenges single-use with a 5-minute TTL, credentials in a server-only `auth_passkeys` collection with their counter and last use. The relying party is `bcoletech.com`, the canonical origin, so passkeys work there and on its subdomains, not on `*.web.app` or preview channels. The custom token carries `passkey: true` (planned as `amr: 'passkey'`; corrected 2026-12-27 in S-404, since Firebase reserves `amr` and refuses to sign it), so rules and functions know how the user signed in.
 - **Strong sign-in for admins (LG3):** admin callables and the Pantheon require a session that used a second factor (the token's `firebase.sign_in_second_factor`) or a passkey (the token’s `passkey`); an admin without one is sent to the Account page to add one. Any user may add either.
 - **Passwords stay (LG5, changed 2026-12-28):** a passkey is a way in beside the password or Google, never in place of it. S-405 (removing the password, invitations that set up only a passkey) is cut.
-- **Admin:** the Pantheon shows each user's factors and can reset them for a locked-out user; every claim change and factor reset writes an `admin_audit` entry; removing access, disabling a user or resetting factors calls `revokeRefreshTokens`.
+- **Admin:** the Pantheon shows each user's factors and can reset them for a locked-out user; every claim change and factor reset writes an `admin_audit` entry; removing access, disabling a user or resetting factors calls `revokeRefreshTokens`. Built before S-406 (2026-12-28), so an admin can undo a lockout before strong sign-in is required; S-406 then covers these callables too.
 - Email-enumeration protection on; the browser API key restricted to Olympus's referrers and APIs; authorized domains trimmed.
 
 ### S-500 Uploads and rendering
