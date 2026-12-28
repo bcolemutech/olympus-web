@@ -186,6 +186,7 @@ describe.each(Object.keys(mockCases))('item actions in play under %s', (id) => {
     const before = await viewOf(ref);
     const took = await item(ref, { act: 'take', item: 'item-arrows', from: 'map' });
     expect(took.narration).toContain('You pick up Arrow × 20.');
+    expect(took.ruled).toBe(true); // for the Inventory panel (L-775)
     expect(mockPrompts).toEqual([]);
     expect(await turnsOf(ref)).toBe(1);
     const after = await viewOf(ref);
@@ -223,6 +224,7 @@ describe.each(Object.keys(mockCases))('item actions in play under %s', (id) => {
     const ref = await standing('seen');
     const answer = await item(ref, { act: 'take', item: 'item-key', from: 'map' });
     expect(answer.narration).toBe('You go on.');
+    expect(answer).not.toHaveProperty('ruled');
     expect(mockPrompts.join('\n')).toMatch(/theft/);
     expect((await dataOf(ref)).sides).toEqual({
       'fig-fig_guards-1': 'wary',

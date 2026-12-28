@@ -114,7 +114,8 @@
       Loom.shell.mount(); // hosts the map and story panes before they are used
       Loom.rules.mount(); // L-805: the rules reference, from the menu bar
       Loom.character.mount(); // L-814: the Character panel, beside it
-      Loom.people.mount(); // L-732: the People panel, after it
+      Loom.inventory.mount(); // L-775: the Inventory panel, after it
+      Loom.people.mount(); // L-732: the People panel, after that
       Loom.worlds.renderWorldList();
       Loom.map.init();
       Loom.overlay.mount(Loom.getRef('loom-map-panel')); // L-725: over the map

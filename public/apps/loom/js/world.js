@@ -1105,6 +1105,7 @@
     setData: setData,
     reset: reset,
     tap: tap,
+    actionCtx: actionCtx,
     doubleTap: doubleTap,
     hover: hover,
     light: light,

@@ -2221,6 +2221,48 @@
     return { thing: squareThing(cell), title: about.title, subtitle: about.facts || undefined };
   }
 
+  /**
+   * What is open within reach, for the Inventory panel (L-775): containers
+   * standing open and people down and searched, each `{ key, name, items,
+   * thing }`, `key` as the server is told it and `thing` as the registry sees
+   * it.
+   */
+  function nearby() {
+    var d = battle.data;
+    if (!d || !d.here) return [];
+    var boxes = (d.objects || [])
+      .filter(function (o) {
+        // Emptied, it still takes things: as the menu's Put something in.
+        var item = o.state === 'open' && objectItem(o.id);
+        return item && besideObject(item);
+      })
+      .map(function (o) {
+        var item = objectItem(o.id);
+        return {
+          key: 'object:' + o.id,
+          name: o.name,
+          items: o.items || [],
+          thing: { kind: 'object', object: o, item: item, beside: true },
+        };
+      });
+    var fallen = (d.people || [])
+      .filter(function (p) {
+        return p.items && distance(p, d.here) <= 1;
+      })
+      .map(function (p) {
+        return {
+          key: 'person:' + p.id,
+          name: p.name,
+          items: p.items,
+          thing: Object.assign({ bands: {} }, squareThing({ x: p.x, y: p.y }), {
+            kind: 'person',
+            person: p,
+          }),
+        };
+      });
+    return boxes.concat(fallen);
+  }
+
   function openMenuFor(point, picked, ctx) {
     engine.openMenu(point, {
       title: picked.title,
@@ -2766,6 +2808,8 @@
   });
 
   Loom.battle = {
+    actionCtx: actionCtx,
+    nearby: nearby,
     setData: setData,
     reset: reset,
     bounds: bounds,

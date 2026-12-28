@@ -1186,6 +1186,7 @@
     herePoint: herePoint,
     selectHere: selectHere,
     tap: tap,
+    actionCtx: actionCtx,
     doubleTap: doubleTap,
     hover: hover,
     light: light,

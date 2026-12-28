@@ -832,7 +832,7 @@ async function runTurnPipeline(params) {
   // A turn the rules wrote whole (L-822: an attack in a fight that neither
   // starts nor ends it; EN5): its lines and roll card, not narrated.
   if (resolution.ruled) {
-    return commitTurn({
+    const answer = await commitTurn({
       db,
       saveRef,
       worldStateRef,
@@ -846,6 +846,8 @@ async function runTurnPipeline(params) {
       inventedEntities: [],
       suggestedActions: [],
     });
+    // The page's panels tell the rules' words from the story's (L-775).
+    return { ...answer, ruled: true };
   }
   const told = await narrateResolution({
     actionText,

@@ -731,6 +731,10 @@
     // Shows a layer: 'world', 'town' or 'battle', or 'peek:<mapId>' for a
     // region map above (the trail, the menu bar's Map levels).
     setLevel: setMode,
+    /** What the player can do now, where they are (L-775), as the click menus see it. */
+    actionCtx: function () {
+      return Loom[map.playerMode].actionCtx();
+    },
     peeking: function () {
       return map.peek ? map.peek.mapId : null;
     },
