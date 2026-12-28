@@ -55,6 +55,7 @@ function oauthHandlers() {
     const { getAuth } = require('firebase-admin/auth');
     const { createAuthorizeHandler } = require('./oauth/authorize');
     const { createTokenHandler } = require('./oauth/token');
+    const { isStrongSession } = require('../admin/strong');
     const { createRegisterHandler } = require('./oauth/register');
     const { createRevokeHandler } = require('./oauth/revoke');
 
@@ -62,7 +63,8 @@ function oauthHandlers() {
     const verifyIdToken = async (idToken) => {
       // Revocation checked: an ended session can't connect an assistant (S-407).
       const decoded = await getAuth().verifyIdToken(idToken, true);
-      return { uid: decoded.uid, sub: decoded.sub, apps: decoded.apps, roles: decoded.roles };
+      const { uid, sub, apps, roles } = decoded;
+      return { uid, sub, apps, roles, strong: isStrongSession(decoded) };
     };
     // Current app entitlements for a uid, re-checked on refresh so a revoked
     // claim stops working within the access-token TTL. An app that asks more
@@ -80,6 +82,7 @@ function oauthHandlers() {
         verifyIdToken,
         isKnownApp: (appId) => registry.has(appId),
         refusal: (appId, claims) => registry.refusal(appId, claims),
+        needsStrongSession: (appId) => registry.needsStrongSession(appId),
         audit,
         rateLimiter,
       }),

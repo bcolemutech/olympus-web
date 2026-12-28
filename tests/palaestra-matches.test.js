@@ -43,7 +43,7 @@ const editGames = (data, auth) => call(functions.palaestraEditGames, data, auth)
 const refused = (promise, code, message) =>
   expect(promise).rejects.toMatchObject({ code, ...(message ? { message } : {}) });
 
-const APP_ADMIN = { uid: 'boss', token: { apps: ['palaestra'], roles: { palaestra: 'admin' } } };
+const APP_ADMIN = { uid: 'boss', token: { apps: ['palaestra'], roles: { palaestra: 'admin' }, passkey: true } };
 const LEAGUE_ADMIN = { uid: 'lea', token: { apps: ['palaestra'] } }; // runs 'tue'
 const ANN = { uid: 'u-ann', token: { apps: ['palaestra'] } }; // plays as 'ann'
 const BOB = { uid: 'u-bob', token: { apps: ['palaestra'] } }; // plays as 'bob'

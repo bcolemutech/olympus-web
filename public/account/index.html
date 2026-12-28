@@ -8,6 +8,7 @@
     <script defer src="/__/firebase/init.js?useEmulator=true"></script>
     <script type="module" src="/js/sign-in.js"></script>
     <script defer src="/js/password.js"></script>
+    <script defer src="/js/strong-session.js"></script>
     <script type="module" src="/account/account.js"></script>
   </head>
   <body>
@@ -19,6 +20,17 @@
     <main class="acct-main hidden" id="account">
       <h1>Your account</h1>
       <p class="acct-lead">Signed in as <b id="acct-email"></b></p>
+
+      <!-- For an admin whose session is not strong (strong.js) -->
+      <section class="acct-card acct-strong hidden" id="strong-card" aria-labelledby="strong-title">
+        <h2 id="strong-title">Your admin tools are waiting</h2>
+        <p>
+          They need a stronger sign-in than a password or Google alone: a passkey, or a code from an
+          authenticator app. Everything else works as before.
+        </p>
+        <p id="strong-how"></p>
+        <button class="btn" id="strong-btn" type="button">Use a passkey</button>
+      </section>
 
       <section class="acct-card" aria-labelledby="how-title">
         <h2 id="how-title">How you sign in</h2>

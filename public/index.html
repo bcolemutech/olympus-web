@@ -25,6 +25,7 @@
     <script defer src="/js/analytics.js"></script>
     <!-- The one sign-in (S-401): modular SDK, vendored under /vendor/firebase/ -->
     <script type="module" src="/js/sign-in.js"></script>
+    <script defer src="/js/strong-session.js"></script>
 
     <!-- React 18 (UMD) — for inline JSX applets -->
     <script
@@ -845,6 +846,32 @@
         color: #e0e0e0;
       }
 
+      /* A nudge to add a passkey or an authenticator app (S-406) */
+      .strong-prompt {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        gap: 0.75rem 1rem;
+        max-width: 720px;
+        margin: 0 auto 2rem;
+        padding: 1rem 1.25rem;
+        text-align: left;
+        background: rgba(17, 24, 39, 0.8);
+        border: 1px solid rgba(255, 183, 77, 0.35);
+        border-radius: 12px;
+      }
+
+      .strong-prompt p {
+        flex: 1 1 260px;
+        font-size: 0.9rem;
+        line-height: 1.5;
+        color: #cfd8dc;
+      }
+
+      .strong-prompt.hidden {
+        display: none;
+      }
+
       .empty-state {
         text-align: center;
         padding: 4rem 2rem;
@@ -1225,6 +1252,13 @@
         <h1 class="hall-title">The Grand Hall of Olympus</h1>
         <p class="hall-subtitle">The gods have granted you passage</p>
         <div class="hall-divider"></div>
+
+        <!-- No passkey or authenticator app yet (S-406, /js/strong-session.js) -->
+        <aside class="strong-prompt hidden" id="strong-prompt" aria-label="Safer sign-in">
+          <p id="strong-prompt-text"></p>
+          <a class="signout-btn" href="/account/">Set it up</a>
+          <button class="signout-btn" id="strong-later" type="button">Not now</button>
+        </aside>
 
         <div class="app-grid hidden" id="app-grid"></div>
 
@@ -1696,6 +1730,33 @@
             console.error('Failed to load apps:', err);
             renderAppTiles([], appGrid, emptyState);
           }
+
+          // After the apps: their load has renewed the claims this reads.
+          try {
+            await window.OlympusStrong.inTheHall(user, strongUi);
+          } catch (err) {
+            console.error('Failed to check how you signed in:', err);
+          }
+        };
+
+        // ── Safer sign-in: an admin's way to it, others' prompt (S-406) ──
+        const strongPrompt = document.getElementById('strong-prompt');
+        let strongLater = () => {};
+        document.getElementById('strong-later').addEventListener('click', () => strongLater());
+        const strongUi = {
+          show(isAdmin, later) {
+            strongLater = later;
+            document.getElementById('strong-prompt-text').textContent = isAdmin
+              ? 'Your admin tools need a stronger sign-in. Add a passkey or an authenticator app to open them.'
+              : 'Sign in with your face, fingerprint or device PIN. Add a passkey, or an authenticator app, to keep your account safe.';
+            strongPrompt.classList.remove('hidden');
+          },
+          hide: () => strongPrompt.classList.add('hidden'),
+          listPasskeys: async () =>
+            (await firebase.functions().httpsCallable('passkeyList')()).data.passkeys,
+          go: (url) => {
+            window.location.href = url;
+          },
         };
 
         // ── Sworn Envoys: MCP connections (phase 1i) ─────────

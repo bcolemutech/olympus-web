@@ -1,6 +1,6 @@
 # The Account page, passwords, the authenticator app and the email action page
 
-Added by S-402 (#1055); the authenticator app by S-403 (#1056); passkeys by S-404 (#1057). Design: [`planning/security.md`](../../planning/security.md) §0 (LG2), §2 S-400.
+Added by S-402 (#1055); the authenticator app by S-403 (#1056); passkeys by S-404 (#1057); strong sign-in for admins by S-406 (#1059). Design: [`planning/security.md`](../../planning/security.md) §0 (LG2), §2 S-400.
 
 ## The password policy (LG2)
 
@@ -40,6 +40,21 @@ A whole sign-in on its own: the device unlocks the passkey with a face, a finger
 - **Confirming it's you** with a passkey (`confirmIdentity(user, why, { passkey: true })`) is offered for passkey changes. The authenticator app's changes still ask for the password or Google: Firebase adds a second step only to a session that began that way. The server takes only a passkey of the account signed in. It starts a new session, so the page reads `auth.currentUser` each time rather than keep a user object.
 - The browser side is `public/vendor/simplewebauthn-browser/`, and the callables go through `public/vendor/firebase/firebase-functions.js`.
 
+## Strong sign-in for admins (S-406)
+
+What an admin role allows needs a **strong session**: one that began with a passkey (`passkey: true` on the token) or used a second step (`firebase.sign_in_second_factor`). Both stay on the token for as long as the session lasts. The test is written three times and must agree: `isStrongSession` in `functions/admin/strong.js`, `strongSession()` in `firestore.rules`, and `OlympusStrong.isStrong` in `public/js/strong-session.js`.
+
+It never stops anyone signing in, using the Account page, or using the apps as anyone else does, so an admin can always add what is missing. Adding a passkey or an authenticator does not make the session strong: it has to be used.
+
+- **Held back:** every admin callable (`requireAdmin` in `functions/index.js`), the Palaestra's app-admin role (below), reading `admin_audit` and the admin's reads of `apps`, and approving an assistant that `requires` a role (the Palaestra's). Refused with `failed-precondition`, `details.reason: 'strong-session'`, and words that name this page.
+- **The Palaestra** (`functions/palaestra/access.js`): in a weak session its app admin is a player, or a league's admin, like any other. `serve` says why when they are refused something the role would allow.
+- **This page** (`public/account/strong.js`): a card at the top for an admin in a weak session. With a passkey, **Use a passkey**; with an authenticator, **Sign in again**; with neither, it says to add one below. The card goes once the session is strong; nobody has to leave and come back.
+- **The Grand Hall** sends an admin in a weak session here once for each sign-in (kept in `localStorage` by the token's `auth_time`; where that is blocked it sends nobody, so the Hall can always be reached). Anyone with neither is shown a prompt to add one; **Not now** hides it for a week. It asks `passkeyList` first, so someone who has a passkey and used their password is not asked.
+- **The Pantheon** sends an admin in a weak session here each time. The Palaestra's page says so on its home and shows what a player sees.
+- **The consent page** answers `insufficient_user_authentication` and offers to sign in again, or to open this page in a new tab.
+- **An assistant already connected** keeps working: refreshing a token has no session to look at. End it under "Manage connections" to have it ask again.
+- **Off `bcoletech.com`** (`*.web.app`, previews) passkeys don't work, so admin tools there need an authenticator app.
+
 ## A locked-out user (S-407)
 
 In the Pantheon, a user's row shows their ways to sign in: password, Google, the authenticator app, and each passkey with when it was added and last used. **Reset for a locked-out user** (`resetUserFactors`, LG6) removes the authenticator and every passkey, signs them out everywhere, and emails them a link to set a password. Their password and Google sign-in are kept, so they can sign in at once and add a factor again here. An admin can't reset their own from there: an admin who can't sign in needs another admin, or the owner's command.
@@ -72,4 +87,5 @@ Firebase does not send people here yet: Google has locked this project's email t
 - `tests/account-page.test.js`: the page and the action page in headless Chrome against the Auth emulator; `tests/sign-in-page.test.js`: the sign-in pages.
 - `tests/passkeys.test.js`: the passkey functions with a software passkey (`tests/helpers/passkey.js`) and every refusal; `tests/passkeys-page.test.js`: adding one, and signing in with it on both pages, in headless Chrome with its virtual authenticator, through the real callables.
 - `tests/admin-access.test.js`: the admin callables, the reset, ended sessions and the audit, against the Auth and Firestore emulators; `tests/pantheon-factors-page.test.js`: the Pantheon's side of them and the header's check, in headless Chrome.
+- `tests/strong-session-page.test.js`: the Grand Hall, the Pantheon and the consent page in a weak session, in headless Chrome; `tests/palaestra-access.test.js`: the Palaestra's caller; the refusals themselves are in `admin-access`, `palaestra-mcp`, `palaestra-rules` and `firestore-rules`.
 - The emulator has no TOTP. `tests/helpers/totp-identity.js` answers for Google's side of it in front of the emulator, with an RFC 6238 generator, so the pages still run the real SDK.

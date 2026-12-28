@@ -59,7 +59,7 @@ const {
 } = require('../functions/index');
 const { APP_ROLES } = require('../functions/app-roles');
 
-const ADMIN = { uid: 'admin-001', token: { admin: true, apps: ['admin'] } };
+const ADMIN = { uid: 'admin-001', token: { admin: true, apps: ['admin'], passkey: true } };
 const PLAYER = { uid: 'player-001', token: { apps: ['palaestra'] } };
 
 const call = (fn, data, auth) => functionsTest.wrap(fn)({ data, auth });

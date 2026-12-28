@@ -147,6 +147,11 @@ function renderConsentPage({ appId, appName, clientName, redirectHost, oauthPara
   </div>
 
   <div class="error hidden" id="error" role="alert"></div>
+  <!-- An admin's connector, in a session without a passkey or a second step (S-406) -->
+  <div class="hidden" id="stronger">
+    <button class="btn-google" id="again-btn" type="button">Sign in again</button>
+    <a class="btn-link" href="/account/" target="_blank" rel="noopener">Add one on your Account page</a>
+  </div>
   <div class="notice hidden" id="notice" role="status"></div>
 </div>
 
@@ -163,6 +168,8 @@ function renderConsentPage({ appId, appName, clientName, redirectHost, oauthPara
     var noticeBox = document.getElementById('notice');
     var signinBtn = document.getElementById('signin-btn');
     var codeForm = document.getElementById('code-form');
+
+    var stronger = document.getElementById('stronger');
 
     function showError(msg) {
       noticeBox.classList.add('hidden');
@@ -219,6 +226,13 @@ function renderConsentPage({ appId, appName, clientName, redirectHost, oauthPara
       onSignedIn: function () { signinBtn.disabled = false; },
     });
 
+    // Out, and the form above comes back: this time with a passkey or a code.
+    document.getElementById('again-btn').addEventListener('click', function () {
+      stronger.classList.add('hidden');
+      errorBox.classList.add('hidden');
+      sign.signOut().catch(function (err) { showError(err.message || 'Could not sign out.'); });
+    });
+
     document.getElementById('deny-btn').addEventListener('click', function () {
       var url = new URL(REDIRECT_URI);
       url.searchParams.set('error', 'access_denied');
@@ -247,6 +261,10 @@ function renderConsentPage({ appId, appName, clientName, redirectHost, oauthPara
           window.location.href = r.data.redirect;
         } else {
           showError((r.data && (r.data.error_description || r.data.error)) || 'Authorization failed.');
+          stronger.classList.toggle(
+            'hidden',
+            !(r.data && r.data.error === 'insufficient_user_authentication')
+          );
           btn.disabled = false;
         }
       }).catch(function (err) {

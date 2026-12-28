@@ -96,7 +96,7 @@ function stub({ users, entries }) {
   const user = {
     uid: 'olympus-admin',
     email: 'olympus-admin@example.test',
-    getIdTokenResult: () => Promise.resolve({ claims: { admin: true } }),
+    getIdTokenResult: () => Promise.resolve({ claims: { admin: true, passkey: true } }),
     // As the SDK does: a session that was ended signs itself out.
     getIdToken: () => {
       window.__refreshes += 1;

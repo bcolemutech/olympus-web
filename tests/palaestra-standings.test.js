@@ -28,7 +28,7 @@ const { getFirestore, Timestamp } = require(
 
 const db = getFirestore();
 const call = (fn, data, auth) => functionsTest.wrap(fn)({ data, auth });
-const APP_ADMIN = { uid: 'boss', token: { apps: ['palaestra'], roles: { palaestra: 'admin' } } };
+const APP_ADMIN = { uid: 'boss', token: { apps: ['palaestra'], roles: { palaestra: 'admin' }, passkey: true } };
 
 // A final match: `race` and `score` as [first, second].
 const DAY = 86400000;
