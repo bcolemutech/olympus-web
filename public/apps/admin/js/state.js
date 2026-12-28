@@ -21,6 +21,11 @@
       loading: false,
       emailPrefix: '',
     },
+
+    audit: {
+      last: null, // the last entry shown, where the next page starts
+      loading: false,
+    },
   };
 
   Pantheon.init = function (user) {

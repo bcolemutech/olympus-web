@@ -26,7 +26,7 @@ A second step after the password or Google: a 6-digit code (TOTP) from any authe
 - **Signing in with it** (`public/js/sign-in.js`): a page gives `attach` a `secondStep` (`form`, `input`, `cancelButton`, `show(on)`), and an account with an authenticator is asked there for its code, on the Grand Hall's gate and the MCP consent page. A wrong code is asked for again; "Start again" or a sign-in that has run out goes back to the password form.
 - **Removing it** needs signing in again, code included. Google may end the session as it removes the factor: the page says it is removed and to sign in again.
 - **Signing in again** is `public/account/confirm.js`, a dialog that asks for the password or Google, then the code (`confirmIdentity`), or only the code (`confirmCode`, for the password form).
-- **A lost phone** needs an admin: by command until S-407 puts it in the Pantheon ([`security-owner-steps.md`](security-owner-steps.md)).
+- **A lost phone** needs an admin, who resets it in the Pantheon ([below](#a-locked-out-user-s-407)); the owner can also do it by command ([`security-owner-steps.md`](security-owner-steps.md)).
 
 ## Passkeys (S-404)
 
@@ -39,6 +39,21 @@ A whole sign-in on its own: the device unlocks the passkey with a face, a finger
 - **Signing in** (`public/js/sign-in.js`): a page gives `attach` a `passkeyButton`, hidden in its markup. Where the browser can, passkeys also show among the email field's suggestions (conditional mediation): a request waits while the page is open and is renewed every 4 minutes.
 - **Confirming it's you** with a passkey (`confirmIdentity(user, why, { passkey: true })`) is offered for passkey changes. The authenticator app's changes still ask for the password or Google: Firebase adds a second step only to a session that began that way. The server takes only a passkey of the account signed in. It starts a new session, so the page reads `auth.currentUser` each time rather than keep a user object.
 - The browser side is `public/vendor/simplewebauthn-browser/`, and the callables go through `public/vendor/firebase/firebase-functions.js`.
+
+## A locked-out user (S-407)
+
+In the Pantheon, a user's row shows their ways to sign in: password, Google, the authenticator app, and each passkey with when it was added and last used. **Reset for a locked-out user** (`resetUserFactors`, LG6) removes the authenticator and every passkey, signs them out everywhere, and emails them a link to set a password. Their password and Google sign-in are kept, so they can sign in at once and add a factor again here. An admin can't reset their own from there: an admin who can't sign in needs another admin, or the owner's command.
+
+## When access is taken away (S-407)
+
+Removing an app, removing or changing a role, removing admin, disabling a user and resetting factors all end the user's sessions (`functions/admin/sessions.js`):
+
+- **Callables** refuse the old session on its next call (`unauthenticated`, `details.reason: 'session-ended'`): `onCall` in `functions/index.js` is wrapped to check each signed-in caller with `verifyIdToken(token, true)`, one Auth read a call. If the check itself fails the call is refused as `unavailable`.
+- **Connected assistants** to an app taken away lose their connection at once; disabling a user ends all of them.
+- **Pages** renew their token on opening, on coming back to the tab, and every 5 minutes (`checkSession` in `public/js/components/app-header.js`). If the session was ended the SDK signs out and the app's guard goes to `/`. Offline changes nothing.
+- **Firestore and Storage rules** can't see that a session was ended. A token already issued can still read and write what it allowed until it runs out, within an hour.
+
+Giving access ends nothing, and shows when the page is next opened or checked.
 
 ## The email action page: `/account/action`
 
@@ -56,4 +71,5 @@ Firebase does not send people here yet: Google has locked this project's email t
 - `tests/totp-config.test.js`: turning on authenticator apps, against a stand-in Identity Toolkit.
 - `tests/account-page.test.js`: the page and the action page in headless Chrome against the Auth emulator; `tests/sign-in-page.test.js`: the sign-in pages.
 - `tests/passkeys.test.js`: the passkey functions with a software passkey (`tests/helpers/passkey.js`) and every refusal; `tests/passkeys-page.test.js`: adding one, and signing in with it on both pages, in headless Chrome with its virtual authenticator, through the real callables.
+- `tests/admin-access.test.js`: the admin callables, the reset, ended sessions and the audit, against the Auth and Firestore emulators; `tests/pantheon-factors-page.test.js`: the Pantheon's side of them and the header's check, in headless Chrome.
 - The emulator has no TOTP. `tests/helpers/totp-identity.js` answers for Google's side of it in front of the emulator, with an RFC 6238 generator, so the pages still run the real SDK.

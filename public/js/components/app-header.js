@@ -93,6 +93,31 @@
 
     container.innerHTML = '';
     container.appendChild(header);
+    watchSession();
+  }
+
+  // ── A session an admin has ended (S-407) ──
+  // Renewing the token asks Google whether the session still stands. If it was
+  // ended, or the account disabled, the SDK signs out, and each app's own guard
+  // sends the person to the gate. Any other failure (offline) changes nothing.
+  // It brings in newly granted apps too.
+  var CHECK_EVERY_MS = 5 * 60 * 1000;
+  var CHECK_AGAIN_MS = 60 * 1000;
+  var checkedAt = 0;
+
+  function checkSession() {
+    var user = firebase.auth().currentUser;
+    if (!user || document.hidden || Date.now() - checkedAt < CHECK_AGAIN_MS) return;
+    checkedAt = Date.now();
+    user.getIdToken(true).catch(function () {});
+  }
+
+  function watchSession() {
+    if (watchSession.on) return;
+    watchSession.on = true;
+    checkSession();
+    window.setInterval(checkSession, CHECK_EVERY_MS);
+    document.addEventListener('visibilitychange', checkSession);
   }
 
   // Expose globally
