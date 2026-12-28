@@ -21,6 +21,7 @@
  *   save.mapItems[mapId]   { taken?: { [id]: how many }, left?: [{ id, itemId |
  *                          soft, qty, at }], held?: { [objectId]: [entry] } }
  *   save.carried[personId] [entry]
+ *   save.searched[personId] true       someone down it has searched (L-774)
  *
  * A container or person keeps its canon list until the save first changes it,
  * and the save's own after, so an author's later changes reach whatever
@@ -40,8 +41,9 @@
  *   seenOn / shown                       what the page is sent
  *   problemsOf(save)                     what's wrong with a save's own
  *
- * Nothing here says who may look: the callers send what lies on squares seen
- * and what an open container holds, and never what someone carries.
+ * Nothing here says who may look: the callers send what lies on squares seen,
+ * what an open container holds, and what someone carries only once they are
+ * down and searched.
  *
  * Pure.
  */
@@ -390,13 +392,19 @@ const mapOk = (state) =>
   (state.held === undefined || (isObject(state.held) && Object.values(state.held).every(listOk)));
 
 /** What's wrong with what a save has taken and left, in words. */
-function problemsOf({ mapItems, carried } = {}) {
+function problemsOf({ mapItems, carried, searched } = {}) {
   const errors = [];
   if (mapItems !== undefined && !(isObject(mapItems) && Object.values(mapItems).every(mapOk))) {
     errors.push('mapItems must be { mapId: { taken?, left?, held? } }');
   }
   if (carried !== undefined && !(isObject(carried) && Object.values(carried).every(listOk))) {
     errors.push('carried must be { personId: [{ id, itemId | soft, qty }] }');
+  }
+  if (
+    searched !== undefined &&
+    !(isObject(searched) && Object.values(searched).every((s) => s === true))
+  ) {
+    errors.push('searched must be { personId: true }');
   }
   return errors;
 }

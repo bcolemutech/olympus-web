@@ -93,6 +93,8 @@
   "loom-placed.test.js": 1,
   "loom-carried-play.test.js": 8,
   "loom-placed-play.test.js": 8,
+  "loom-item-actions.test.js": 1,
+  "loom-item-actions-play.test.js": 9,
   "cartographer-mcp-placed.test.js": 8,
   "muse-editor-marks.test.js": 1,
   "muse-manuscripts.test.js": 1,

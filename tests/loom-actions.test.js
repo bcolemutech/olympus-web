@@ -774,6 +774,219 @@ describe('a double-click’s action', () => {
   });
 });
 
+// ── Things (L-774; planning/inventory.md §4.6) ────────────────────────
+
+describe('things', () => {
+  const SLOTS = [
+    { id: 'main-hand', name: 'Main hand', hand: true, count: 1 },
+    { id: 'off-hand', name: 'Off hand', hand: true, count: 1 },
+    { id: 'body', name: 'Body', hand: false, count: 1 },
+  ];
+  const thing = (id, name, extra = {}) => ({
+    id,
+    name,
+    qty: 1,
+    where: 'pack',
+    weight: 1,
+    ...extra,
+  });
+  const SWORD_I = thing('i1', 'Short Sword', { slot: 'main-hand', where: 'main-hand' });
+  const BOW_I = thing('i2', 'Long Bow', { slot: 'main-hand', hands: 2 });
+  const MAIL = thing('i3', 'Mail Shirt', { slot: 'body' });
+  const POUCH = thing('i4', 'Pouch', { capacity: 1 });
+  const NOTE = thing('i5', 'Letter', { text: 'Come at once.', where: 'i4', weight: 0 });
+  const carrying = (items, extra = {}) => ({
+    items,
+    slots: SLOTS,
+    weight: items.reduce((n, i) => n + i.weight * i.qty, 0),
+    limit: null,
+    unit: 'lb',
+    over: false,
+    full: false,
+    ...extra,
+  });
+  const ALL = [SWORD_I, BOW_I, MAIL, POUCH, NOTE];
+  const priced = {
+    ...TURN,
+    prices: { ...PRICES, actions: { ...PRICES.actions, object: 5, equip: 3 } },
+  };
+  const ctx = (extra = {}) => battle({ turn: priced, carrying: carrying(ALL), ...extra });
+  const itemMenu = (c, item) => menu(c, { kind: 'item', item });
+  const KEY = thing('item-key', 'Brass Key');
+  const ARROWS = thing('item-arrows', 'Arrow', { qty: 20, weight: 0.05 });
+
+  test('what lies on a square: picked up at its price, with the walk first from afar', () => {
+    const near = square({ x: 3, y: 2 }, { lying: [KEY, ARROWS] });
+    expect(menu(ctx(), near).slice(1, 3)).toEqual([
+      { id: 'battle.take', label: 'Pick up the Brass Key', note: '5 AP', disabled: false },
+      { id: 'battle.take', label: 'Pick up Arrow × 20', note: '5 AP', disabled: false },
+    ]);
+    expect(built(ctx(), near, 'battle.take')).toEqual({
+      verb: 'item',
+      action: { act: 'take', item: 'item-key', from: 'map' },
+      said: 'pick up the Brass Key',
+    });
+    const far = square({ x: 9, y: 2 }, { lying: [KEY] });
+    expect(entry(ctx(), far, 'battle.take')).toMatchObject({
+      note: '5 AP · walk there first',
+      disabled: false,
+    });
+    // Too few AP greys it out where it is at hand; so does the action used.
+    const low = ctx({ turn: { ...priced, ap: 4 } });
+    expect(entry(low, near, 'battle.take').disabled).toBe(true);
+    const off = { ...TURN, apOff: true, prices: undefined };
+    expect(entry(ctx({ turn: off }), near, 'battle.take')).toMatchObject({
+      note: 'your action',
+      disabled: false,
+    });
+    expect(entry(ctx({ turn: { ...off, acted: true } }), near, 'battle.take').disabled).toBe(true);
+    // Never what a double-click does.
+    expect(actions.primary(ctx(), near).entry.id).toBe('battle.move');
+  });
+
+  test('past twice what they can carry, greyed out with the reason', () => {
+    const near = square({ x: 3, y: 2 }, { lying: [{ ...KEY, weight: 17 }] });
+    const at = (limit) => entry(ctx({ carrying: carrying(ALL, { limit }) }), near, 'battle.take');
+    expect(at(10)).toMatchObject({ disabled: true, note: "That's more than you can carry." });
+    expect(at(10.5).disabled).toBe(false);
+  });
+
+  test('an open chest: each thing taken out; a menu of theirs to put in', () => {
+    const chest = {
+      kind: 'object',
+      object: { id: 'chest', name: 'the chest', state: 'open', actions: [], items: [KEY] },
+      beside: true,
+      seen: true,
+    };
+    expect(built(ctx(), chest, 'battle.take')).toMatchObject({
+      action: { act: 'take', item: 'item-key', from: 'object:chest' },
+      said: 'take the Brass Key from the chest',
+    });
+    const put = entry(ctx(), chest, 'battle.put').group;
+    expect(put.map((e) => e.label)).toEqual(ALL.map((i) => i.name));
+    expect(put[0]).toMatchObject({ note: '5 AP', disabled: false });
+    expect(put[0].build().action).toEqual({ act: 'put', item: 'i1', to: 'object:chest' });
+    expect(put[3]).toMatchObject({ note: 'Empty it first.', disabled: true });
+    const shut = { ...chest, object: { ...chest.object, state: 'closed', items: undefined } };
+    expect(entry(ctx(), shut, 'battle.put')).toBeUndefined();
+    expect(entry(ctx(), shut, 'battle.take')).toBeUndefined();
+  });
+
+  test('the fallen: searched, then what they carry taken; not anyone standing', () => {
+    expect(entry(ctx(), person(), 'battle.searchFallen')).toBeUndefined();
+    const down = person({ down: 'dead' });
+    expect(entry(ctx(), down, 'battle.searchFallen')).toMatchObject({
+      label: 'Search Grub',
+      note: '5 AP',
+    });
+    expect(built(ctx(), down, 'battle.searchFallen').action).toEqual({
+      act: 'search',
+      from: 'person:grub',
+    });
+    const searched = person({ down: 'dead', items: [KEY] });
+    expect(entry(ctx(), searched, 'battle.searchFallen')).toBeUndefined();
+    expect(built(ctx(), searched, 'battle.take').action).toEqual({
+      act: 'take',
+      item: 'item-key',
+      from: 'person:grub',
+    });
+  });
+
+  test('Your things: worn and wielded first, each with its own menu', () => {
+    const self = { kind: 'self', cell: HERE, here: HERE, seen: true };
+    const mine = entry(ctx(), self, 'things');
+    expect(mine).toMatchObject({ label: 'Your things', note: '5 things · 4 lb' });
+    expect(mine.group.map((g) => [g.label, g.note])).toEqual([
+      ['Short Sword', 'Main hand'],
+      ['Long Bow', 'in your pack'],
+      ['Mail Shirt', 'in your pack'],
+      ['Pouch', 'in your pack'],
+      ['Letter', 'in the Pouch'],
+    ]);
+    expect(entry(ctx({ carrying: carrying([]) }), self, 'things')).toBeUndefined();
+    // In a town and on the world map too, where they are.
+    const place = { id: 'inn', name: 'The inn', open: true };
+    const town = { level: 'town', busy: false, carrying: carrying(ALL) };
+    expect(labels(town, { kind: 'place', place, here: true })).toContain('Your things');
+    expect(labels(town, { kind: 'place', place, here: false })).not.toContain('Your things');
+    const world = { ...town, level: 'world' };
+    expect(labels(world, { kind: 'you', journey: false })).toContain('Your things');
+    expect(labels(world, { kind: 'place', place, here: 'inn' })).toContain('Your things');
+    expect(labels(world, { kind: 'place', place, here: 'other' })).not.toContain('Your things');
+  });
+
+  test('out of a fight, what is worn and wielded changes free', () => {
+    expect(itemMenu(ctx(), BOW_I)).toEqual([
+      {
+        id: 'item.equip',
+        label: 'Wield',
+        note: 'Free · in place of the Short Sword',
+        disabled: false,
+      },
+      { id: 'item.stow', label: 'Put in the Pouch', note: 'Free', disabled: false },
+      { id: 'item.drop', label: 'Drop', note: 'Free', disabled: false },
+    ]);
+    expect(itemMenu(ctx(), SWORD_I).map((e) => e.label)).toEqual([
+      'Wield, off hand',
+      'Put away',
+      'Put in the Pouch',
+      'Drop',
+    ]);
+    expect(itemMenu(ctx(), MAIL)[0]).toMatchObject({
+      label: 'Wear',
+      note: 'Free',
+      disabled: false,
+    });
+    expect(built(ctx(), { kind: 'item', item: SWORD_I }, 'item.equip').action).toEqual({
+      act: 'equip',
+      item: 'i1',
+      slot: 'off-hand',
+    });
+  });
+
+  test('in a fight: 3 AP for a hand, body armour greyed out, dropping free', () => {
+    const fight = ctx({ fight: {}, combat: COMBAT });
+    expect(itemMenu(fight, BOW_I)[0]).toMatchObject({
+      note: '3 AP · in place of the Short Sword',
+      disabled: false,
+    });
+    expect(itemMenu(fight, MAIL)[0]).toMatchObject({
+      disabled: true,
+      note: 'Body armour can’t be changed in a fight.',
+    });
+    const worn = itemMenu(fight, { ...MAIL, where: 'body' });
+    expect(worn.map((e) => [e.id, e.disabled])).toEqual([
+      ['item.unequip', true],
+      ['item.stow', true],
+      ['item.drop', true],
+    ]);
+    expect(entry(fight, { kind: 'item', item: BOW_I }, 'item.drop').note).toBe('Free');
+    const low = ctx({ fight: {}, combat: COMBAT, turn: { ...priced, ap: 2 } });
+    expect(itemMenu(low, BOW_I)[0].disabled).toBe(true);
+    const off = ctx({ fight: {}, combat: COMBAT, turn: { apOff: true, acted: true } });
+    expect(itemMenu(off, BOW_I)[0].disabled).toBe(true);
+  });
+
+  test('bags, reading, and leaving something for good off a battle map', () => {
+    const inBag = { kind: 'item', item: NOTE };
+    expect(labels(ctx(), inBag)).toEqual(['Read', 'Take out', 'Drop']);
+    expect(built(ctx(), inBag, 'item.read')).toEqual({ verb: 'read', item: NOTE });
+    // Reading waits for no turn under way.
+    expect(entry(ctx({ busy: true }), inBag, 'item.read').disabled).toBe(false);
+    expect(entry(ctx({ busy: true }), inBag, 'item.drop').disabled).toBe(true);
+    const bulky = { kind: 'item', item: { ...BOW_I, weight: 2 } };
+    expect(entry(ctx(), bulky, 'item.stow')).toMatchObject({
+      disabled: true,
+      note: "It won't fit.",
+    });
+    const town = { level: 'town', busy: false, carrying: carrying(ALL) };
+    const leave = entry(town, inBag, 'item.leave');
+    expect(leave).toMatchObject({ label: 'Leave behind', note: 'You won’t find it again' });
+    expect(leave.group.map((e) => e.label)).toEqual(['Leave the Letter for good']);
+    expect(leave.group[0].build().action).toEqual({ act: 'drop', item: 'i5', forGood: true });
+  });
+});
+
 // ── Grouping a long menu (§4.1) ───────────────────────────────────────
 
 describe('grouping', () => {
@@ -818,7 +1031,8 @@ test('every action is data: an id, a category, the kinds it applies to, availabl
     expect(a.appliesTo.length).toBeGreaterThan(0);
     a.appliesTo.forEach((k) => expect(k).toMatch(/^(battle|town|world):[a-z]+$/));
     expect(typeof a.available).toBe('function');
-    expect(typeof a.build).toBe('function');
+    // What it sends, or the menu of its own it opens (L-774).
+    expect(typeof (a.build || a.group)).toBe('function');
   });
 });
 

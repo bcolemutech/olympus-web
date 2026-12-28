@@ -37,6 +37,7 @@
  * as hurt, `down`, and now `cell` (where they have moved to) and `gone` (left
  * the map: 'fled'). withFigures gives the world as a save sees it: its map's
  * figures standing among the characters, and everyone where the save has them.
+ * Someone it turned keeps the side canon gave them as `canonSide` (L-774).
  */
 
 const maps = require('../../loom-canon/maps');
@@ -256,6 +257,15 @@ function spawnedOn(save, mapId) {
 }
 
 /**
+ * Whose side canon has someone on, whatever this save has turned them to
+ * (L-774): what was `side` before withFigures changed it, wary read as the
+ * system has it; null for nobody's.
+ */
+function canonSideOf(system, character) {
+  return 'canonSide' in character ? character.canonSide : wary.sideIn(system, character, null);
+}
+
+/**
  * The world as a save sees it (L-824): the figures on the map it stands on,
  * standing at its place as characters do (with their side, role, posture and
  * sheet), and every fighter where the save has them: moved (`cell`), or gone
@@ -283,8 +293,8 @@ function withFigures(world, save) {
       sides[c.id] === wary.WARY && side === wary.WARY && !c.challenge
         ? npcTypes.lawChallengeOf(world, c)
         : null;
-    if (challenge) return { ...c, side, challenge };
-    return side && side !== c.side ? { ...c, side } : c;
+    if (challenge) return { ...c, side, canonSide: canonSideOf(system, c), challenge };
+    return side && side !== c.side ? { ...c, side, canonSide: canonSideOf(system, c) } : c;
   };
   const place = (c) => {
     const s = states[c.id];
@@ -334,5 +344,6 @@ module.exports = {
   validateFigures,
   placeAuto,
   spawnedOn,
+  canonSideOf,
   withFigures,
 };

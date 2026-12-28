@@ -689,6 +689,14 @@ function battleView(canonWorld, save, record) {
             ...(spot && spot.point ? { point: { x: spot.point.x, y: spot.point.y } } : {}),
             ...(spot ? { width: spot.width } : {}),
             ...(down ? { down } : {}),
+            // What they carry, once searched where they lie (L-774).
+            ...(down && (save.searched || {})[c.id]
+              ? {
+                  items: placed
+                    .carriedBy(canonWorld, save, c)
+                    .map((entry) => placed.shown(canonWorld, entry, { linkOf: artLink })),
+                }
+              : {}),
             // Their side, when they have one (L-824); a figure placed from a
             // stat block says so.
             ...(['hostile', 'party', 'wary'].includes(c.side) ? { side: c.side } : {}),
@@ -752,7 +760,8 @@ function battleView(canonWorld, save, record) {
     // with its state and what its menu offers this character, at its AP cost.
     ...objectsView(canonWorld, save, map, on),
     // What lies on the squares it has seen (L-773), hidden things only once
-    // found: for its markers. What someone carries is never sent.
+    // found: for its markers. What someone carries is sent with them, only
+    // once they are down and searched.
     items: placed.seenOn(canonWorld, save, map, on, { linkOf: artLink }),
     // Its areas (#670), as far as they've been seen: a label, never a target.
     areas: seenAreas(map, known, takenSquares(map, cell, people)),
@@ -903,6 +912,8 @@ function pricesView(canonWorld, save) {
   for (const id of ['speak', 'standUp', 'lock', 'object', 'withdraw', 'dodge', 'attack']) {
     actions[id] = finite(prices.of(id));
   }
+  // Changing what is wielded or worn costs only in a fight (L-774).
+  actions.equip = combat.play.fightOf(save) ? finite(prices.of('equip')) : 0;
   // Searching the area for what is hidden (L-927) is a standard action.
   actions.search = finite(apRules.tierCost(checks.systemOf(canonWorld), 'standard'));
   return { move, difficult, climb: finite(climb), door, doors, features, actions };

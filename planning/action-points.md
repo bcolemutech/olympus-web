@@ -97,6 +97,7 @@ Settled with the user through a questionnaire (2026-10-23); every answer took th
 | Stand up from prone                                           | 5                            |
 | Try a lock; pick up, hand over or use an object               | 5                            |
 | Withdraw; Defend (a reaction)                                 | 5                            |
+| Change what you wield or wear, in a fight (L-774)             | 3                            |
 | Dodge                                                         | 8                            |
 | Attack                                                        | 10, or the attack's own `ap` |
 | An attack off your turn (opportunity, readied)                | the attack's                 |

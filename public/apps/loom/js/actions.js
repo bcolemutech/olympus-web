@@ -29,7 +29,9 @@
   //   you're beside it, the way there previewed).
   // - The menu lists what applies in the registry's order; past LONG items it
   //   groups them by category (§4.1), a category of one showing its item.
-  // - Later epics register their own (trade, items, hiring; §4.2).
+  // - An action with `group` in place of `build` opens a menu of its own: the
+  //   entries group(ctx, thing) gives (L-774: Your things).
+  // - Later epics register their own (trade, hiring; §4.2).
   //
   // Pure but for perform(), so its available and build are unit-tested in
   // Node (tests/loom-actions.test.js).
@@ -40,6 +42,7 @@
   var CATEGORIES = {
     move: 'Move',
     interact: 'Interact',
+    items: 'Things',
     talk: 'Talk',
     fight: 'Fight',
     inspect: 'Inspect',
@@ -496,6 +499,461 @@
       }
     )
   );
+  // ── Things (L-774; planning/inventory.md §4.6) ────
+  // What the player does with items. In the world: pick up what lies on a
+  // square, take from an open chest or someone down and searched, search the
+  // fallen, and put something in a chest, each at the price of handling an
+  // object; from too far off it is chosen all the same, and the server offers
+  // the walk there first. Their own (ctx.carrying, as loomGetMap sends it):
+  // "Your things", in the menu of wherever they stand, opens a menu for each
+  // ({ kind: 'item', item }): wear or wield it, put it away, stow it in a bag,
+  // read it, drop it. Free, but for what is worn or wielded in a fight.
+
+  var HEAVY = "That's more than you can carry.";
+  var ARMOUR = 'Body armour can’t be changed in a fight.';
+
+  function carriedOf(ctx) {
+    return (ctx.carrying && ctx.carrying.items) || [];
+  }
+
+  function countOf(item) {
+    return item.name + (item.qty > 1 ? ' × ' + item.qty : '');
+  }
+
+  // A thing in a sentence: "the Brass Key", "Arrow × 20".
+  function theItem(item) {
+    return item.qty > 1 ? countOf(item) : 'the ' + item.name.replace(/^(a|an|the)\s+/i, '');
+  }
+
+  function slotNamed(ctx, id) {
+    return (
+      ((ctx.carrying && ctx.carrying.slots) || []).filter(function (s) {
+        return s.id === id;
+      })[0] || null
+    );
+  }
+
+  function carriedById(ctx, id) {
+    return (
+      carriedOf(ctx).filter(function (i) {
+        return i.id === id;
+      })[0] || null
+    );
+  }
+
+  function insideOf(ctx, id) {
+    return carriedOf(ctx).filter(function (i) {
+      return i.where === id;
+    });
+  }
+
+  // Body armour worn, in a fight: it waits (RI6).
+  function armourWaits(ctx, item) {
+    return Boolean(ctx.fight) && item.where === 'body';
+  }
+
+  // Whether something is more than they can lift: past twice their limit.
+  function tooHeavy(ctx, item) {
+    var c = ctx.carrying;
+    if (!c || c.limit === null || c.limit === undefined) return false;
+    return c.full || c.weight + (item.weight || 0) * item.qty > 2 * c.limit + 0.0005;
+  }
+
+  // Whether the thing clicked is beside the player.
+  function atHand(thing) {
+    return thing.kind === 'object' ? thing.beside : distance(thing.here, thing.cell) <= 1;
+  }
+
+  // Why something in the world can't be handled now, or true: its price, once
+  // beside it; from further off the walk there comes first, and is priced.
+  function handling(ctx, thing) {
+    if (!atHand(thing)) return true;
+    return acted(ctx) ? ACTED : short(ctx, actionCost(ctx, 'object')) || true;
+  }
+
+  function handlingNote(ctx, thing) {
+    return noted(
+      ctx,
+      actionCost(ctx, 'object'),
+      [atHand(thing) ? '' : 'walk there first', apOff(ctx) ? 'your action' : '']
+        .filter(Boolean)
+        .join(' · ')
+    );
+  }
+
+  function itemBuilt(action, said) {
+    return { verb: 'item', action: action, said: said };
+  }
+
+  // What can be taken here: lying on the square, in the open chest, on the
+  // fallen; each with where from, as the server is told it.
+  function takeable(thing) {
+    var from = function (where, items) {
+      return (items || []).map(function (item) {
+        return { item: item, from: where };
+      });
+    };
+    return from('map', thing.lying)
+      .concat(thing.object ? from('object:' + thing.object.id, thing.object.items) : [])
+      .concat(thing.person ? from('person:' + thing.person.id, thing.person.items) : []);
+  }
+
+  register({
+    id: 'battle.searchFallen',
+    label: function (ctx, thing) {
+      return 'Search ' + thing.person.name;
+    },
+    category: 'items',
+    appliesTo: ['battle:person'],
+    available: function (ctx, thing) {
+      // Searched already: what they carry is in the menu.
+      if (!thing.person.down || thing.person.items) return false;
+      return handling(ctx, thing);
+    },
+    note: handlingNote,
+    build: function (ctx, thing) {
+      return itemBuilt(
+        { act: 'search', from: 'person:' + thing.person.id },
+        'search ' + thing.person.name
+      );
+    },
+  });
+
+  register({
+    id: 'battle.take',
+    label: function (ctx, thing, t) {
+      return (t.from === 'map' ? 'Pick up ' : 'Take ') + theItem(t.item);
+    },
+    category: 'items',
+    appliesTo: ['battle:square', 'battle:self', 'battle:object', 'battle:person'],
+    options: function (ctx, thing) {
+      return takeable(thing);
+    },
+    available: function (ctx, thing, t) {
+      return tooHeavy(ctx, t.item) ? HEAVY : handling(ctx, thing);
+    },
+    note: handlingNote,
+    build: function (ctx, thing, t) {
+      return itemBuilt(
+        { act: 'take', item: t.item.id, from: t.from },
+        t.from === 'map'
+          ? 'pick up ' + theItem(t.item)
+          : 'take ' + theItem(t.item) + ' from ' + (thing.object || thing.person).name
+      );
+    },
+  });
+
+  // Into an open chest: a menu of what the player has.
+  register({
+    id: 'battle.put',
+    label: 'Put something in',
+    category: 'items',
+    appliesTo: ['battle:object'],
+    available: function (ctx, thing) {
+      return thing.object.state === 'open' && carriedOf(ctx).length > 0;
+    },
+    note: handlingNote,
+    group: function (ctx, thing) {
+      return [].concat.apply(
+        [],
+        carriedOf(ctx).map(function (item) {
+          return entries(ctx, Object.assign({}, thing, { kind: 'stash', item: item }));
+        })
+      );
+    },
+  });
+  register({
+    id: 'battle.stash',
+    label: function (ctx, thing) {
+      return countOf(thing.item);
+    },
+    category: 'items',
+    appliesTo: ['battle:stash'],
+    available: function (ctx, thing) {
+      if (armourWaits(ctx, thing.item)) return ARMOUR;
+      if (insideOf(ctx, thing.item.id).length) return 'Empty it first.';
+      return !thing.beside || handling(ctx, { kind: 'object', beside: true });
+    },
+    note: function (ctx, thing) {
+      return handlingNote(ctx, { kind: 'object', beside: thing.beside });
+    },
+    build: function (ctx, thing) {
+      return itemBuilt(
+        { act: 'put', item: thing.item.id, to: 'object:' + thing.object.id },
+        'put ' + theItem(thing.item) + ' in ' + thing.object.name
+      );
+    },
+  });
+
+  // Your things, where you stand: worn and wielded first, then the pack, then
+  // what is in each bag.
+  function yoursInOrder(ctx) {
+    var slots = ((ctx.carrying && ctx.carrying.slots) || []).map(function (s) {
+      return s.id;
+    });
+    var rank = function (item) {
+      var at = slots.indexOf(item.where);
+      return at !== -1 ? at : item.where === 'pack' ? slots.length : slots.length + 1;
+    };
+    return carriedOf(ctx)
+      .map(function (item, i) {
+        return { item: item, i: i };
+      })
+      .sort(function (a, b) {
+        return rank(a.item) - rank(b.item) || a.i - b.i;
+      })
+      .map(function (x) {
+        return x.item;
+      });
+  }
+
+  function whereWords(ctx, item) {
+    var slot = slotNamed(ctx, item.where);
+    if (slot) return slot.name;
+    var bag = carriedById(ctx, item.where);
+    return bag ? 'in ' + theItem(bag) : 'in your pack';
+  }
+
+  register({
+    id: 'things',
+    label: 'Your things',
+    category: 'items',
+    appliesTo: ['battle:self', 'town:place', 'world:place', 'world:you'],
+    available: function (ctx, thing) {
+      var here =
+        thing.kind !== 'place' ||
+        (ctx.level === 'world' ? thing.place.id === thing.here : Boolean(thing.here));
+      return here && carriedOf(ctx).length > 0;
+    },
+    note: function (ctx) {
+      var c = ctx.carrying;
+      var weight = c.weight + (c.limit ? ' of ' + c.limit : '') + ' ' + c.unit;
+      return (
+        (c.items.length === 1 ? '1 thing' : c.items.length + ' things') +
+        (c.weight || c.limit ? ' · ' + weight : '') +
+        (c.over ? ', more than you carry easily' : '')
+      );
+    },
+    group: function (ctx) {
+      return yoursInOrder(ctx).map(function (item) {
+        return {
+          label: countOf(item),
+          note: whereWords(ctx, item),
+          group: entries(ctx, { kind: 'item', item: item }),
+        };
+      });
+    },
+  });
+
+  var OWN = ['battle:item', 'town:item', 'world:item'];
+
+  // Wearing or wielding something, or putting it away: free, or in a fight its
+  // price, body armour not at all.
+  function changing(ctx, item, slotId) {
+    if (!ctx.fight) return true;
+    if (slotId === 'body' || item.where === 'body') return ARMOUR;
+    return acted(ctx) ? ACTED : short(ctx, actionCost(ctx, 'equip')) || true;
+  }
+  function changingNote(ctx, rest) {
+    return ctx.fight
+      ? noted(
+          ctx,
+          actionCost(ctx, 'equip'),
+          [apOff(ctx) ? 'your action' : '', rest].filter(Boolean).join(' · ')
+        )
+      : ['Free', rest].filter(Boolean).join(' · ');
+  }
+
+  // The slots something goes in: its own, or for one hand either.
+  function slotsFor(ctx, item) {
+    var own = slotNamed(ctx, item.slot);
+    if (!own) return [];
+    return ctx.carrying.slots.filter(function (s) {
+      var fits = s.id === own.id || (s.hand && own.hand && (item.hands || 1) === 1);
+      return fits && s.id !== item.where;
+    });
+  }
+
+  register({
+    id: 'item.equip',
+    label: function (ctx, thing, slot) {
+      if (!slot.hand) return 'Wear';
+      return (thing.item.hands || 1) > 1 ? 'Wield' : 'Wield, ' + slot.name.toLowerCase();
+    },
+    category: 'items',
+    appliesTo: OWN,
+    options: function (ctx, thing) {
+      // One for both hands, in them already, has nowhere else to go.
+      if ((thing.item.hands || 1) > 1 && (slotNamed(ctx, thing.item.where) || {}).hand) return [];
+      return slotsFor(ctx, thing.item);
+    },
+    available: function (ctx, thing, slot) {
+      return changing(ctx, thing.item, slot.id);
+    },
+    note: function (ctx, thing, slot) {
+      var there = insideOf(ctx, slot.id);
+      return changingNote(
+        ctx,
+        there.length >= slot.count ? 'in place of ' + theItem(there[0]) : ''
+      );
+    },
+    build: function (ctx, thing, slot) {
+      return itemBuilt(
+        { act: 'equip', item: thing.item.id, slot: slot.id },
+        (slot.hand ? 'wield ' : 'put on ') + theItem(thing.item)
+      );
+    },
+  });
+
+  register({
+    id: 'item.unequip',
+    label: function (ctx, thing) {
+      return slotNamed(ctx, thing.item.where).hand ? 'Put away' : 'Take off';
+    },
+    category: 'items',
+    appliesTo: OWN,
+    available: function (ctx, thing) {
+      return slotNamed(ctx, thing.item.where) ? changing(ctx, thing.item) : false;
+    },
+    note: function (ctx) {
+      return changingNote(ctx);
+    },
+    build: function (ctx, thing) {
+      var hand = slotNamed(ctx, thing.item.where).hand;
+      return itemBuilt(
+        { act: 'unequip', item: thing.item.id },
+        (hand ? 'put away ' : 'take off ') + theItem(thing.item)
+      );
+    },
+  });
+
+  // Reading a document (RI4): its text on a card, by the page alone.
+  register({
+    id: 'item.read',
+    label: 'Read',
+    category: 'items',
+    appliesTo: OWN,
+    local: true,
+    available: function (ctx, thing) {
+      return Boolean(thing.item.text);
+    },
+    note: function () {
+      return 'Free';
+    },
+    build: function (ctx, thing) {
+      return { verb: 'read', item: thing.item };
+    },
+  });
+
+  register({
+    id: 'item.takeOut',
+    label: 'Take out',
+    category: 'items',
+    appliesTo: OWN,
+    available: function (ctx, thing) {
+      return Boolean(carriedById(ctx, thing.item.where));
+    },
+    note: function () {
+      return 'Free';
+    },
+    build: function (ctx, thing) {
+      return itemBuilt(
+        { act: 'stow', item: thing.item.id, to: 'pack' },
+        'take out ' + theItem(thing.item)
+      );
+    },
+  });
+
+  // Into each bag they carry (IV6: one deep, so never one bag in another).
+  register({
+    id: 'item.stow',
+    label: function (ctx, thing, bag) {
+      return 'Put in ' + theItem(bag);
+    },
+    category: 'items',
+    appliesTo: OWN,
+    options: function (ctx, thing) {
+      if (thing.item.capacity) return [];
+      return carriedOf(ctx).filter(function (i) {
+        return i.capacity && i.id !== thing.item.where;
+      });
+    },
+    available: function (ctx, thing, bag) {
+      var full = insideOf(ctx, bag.id).reduce(
+        function (sum, i) {
+          return sum + (i.weight || 0) * i.qty;
+        },
+        (thing.item.weight || 0) * thing.item.qty
+      );
+      if (full > bag.capacity + 0.0005) return "It won't fit.";
+      return slotNamed(ctx, thing.item.where) ? changing(ctx, thing.item) : true;
+    },
+    note: function (ctx, thing) {
+      return slotNamed(ctx, thing.item.where) ? changingNote(ctx) : 'Free';
+    },
+    build: function (ctx, thing, bag) {
+      return itemBuilt(
+        { act: 'stow', item: thing.item.id, to: bag.id },
+        'put ' + theItem(thing.item) + ' in ' + theItem(bag)
+      );
+    },
+  });
+
+  function dropRefusal(ctx, item) {
+    if (armourWaits(ctx, item)) return ARMOUR;
+    return insideOf(ctx, item.id).length ? 'Empty it first.' : null;
+  }
+
+  // On a battle map it lies on your square; anywhere else it is gone, so the
+  // menu asks first.
+  register({
+    id: 'item.drop',
+    label: 'Drop',
+    category: 'items',
+    appliesTo: ['battle:item'],
+    available: function (ctx, thing) {
+      return dropRefusal(ctx, thing.item) || true;
+    },
+    note: function () {
+      return 'Free';
+    },
+    build: function (ctx, thing) {
+      return itemBuilt({ act: 'drop', item: thing.item.id }, 'drop ' + theItem(thing.item));
+    },
+  });
+  register({
+    id: 'item.leave',
+    label: 'Leave behind',
+    category: 'items',
+    appliesTo: ['town:item', 'world:item'],
+    available: function (ctx, thing) {
+      return dropRefusal(ctx, thing.item) || true;
+    },
+    note: function () {
+      return 'You won’t find it again';
+    },
+    group: function (ctx, thing) {
+      return entries(ctx, { kind: 'leaving', item: thing.item });
+    },
+  });
+  register({
+    id: 'item.leaveForGood',
+    label: function (ctx, thing) {
+      return 'Leave ' + theItem(thing.item) + ' for good';
+    },
+    category: 'items',
+    appliesTo: ['town:leaving', 'world:leaving'],
+    available: function () {
+      return true;
+    },
+    build: function (ctx, thing) {
+      return itemBuilt(
+        { act: 'drop', item: thing.item.id, forGood: true },
+        'leave ' + theItem(thing.item) + ' behind'
+      );
+    },
+  });
+
   // Look (#672, L-742): the GM describes it, free. At a door, an object or
   // someone, named; at a square, "What's here?".
   register({
@@ -1032,8 +1490,9 @@
 
   /**
    * The entries a thing's menu offers, in the registry's order: { id, label,
-   * note, disabled, category, primary, outOfReach, build(), onSelect }. With a
-   * turn under way, what isn't local is greyed out (the turn's own reason).
+   * note, disabled, category, primary, outOfReach, build(), onSelect }, or for
+   * one that opens a menu of its own, `group`, its entries. With a turn under
+   * way, what isn't local is greyed out (the turn's own reason).
    */
   function entries(ctx, thing) {
     var key = ctx.level + ':' + thing.kind;
@@ -1045,6 +1504,18 @@
         var ok = action.available(ctx, thing, target);
         if (ok === false || ok == null) return;
         var why = typeof ok === 'string' ? ok : null;
+        if (action.group && !why) {
+          var inside = action.group(ctx, thing, target);
+          if (!inside.length) return;
+          out.push({
+            id: action.id,
+            label: valueOf(action.label, ctx, thing, target),
+            note: action.note ? action.note(ctx, thing, target) : undefined,
+            category: action.category,
+            group: inside,
+          });
+          return;
+        }
         if (!why && ctx.busy && !action.local) why = 'A turn is under way.';
         var build = function () {
           return action.build(ctx, thing, target);
@@ -1137,6 +1608,12 @@
         return;
       case 'object':
         play.objectAction(built.object, built.action, built.said);
+        return;
+      case 'item':
+        play.itemAction(built.action, built.said);
+        return;
+      case 'read':
+        window.Loom.reader.open(built.item);
         return;
       case 'custom':
         play.customAction(built.target, built.actionId, built.said);

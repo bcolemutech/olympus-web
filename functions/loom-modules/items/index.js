@@ -10,10 +10,12 @@
  *                  it weighs (L-772)
  *   ./placed.js    items in the world, on maps, in containers and on people,
  *                  and what a save has taken and left (L-773)
+ *   ./moves.js     wearing, wielding and stowing what is carried (L-774)
  */
 
 module.exports = {
   settings: require('./settings'),
   carried: require('./carried'),
   placed: require('./placed'),
+  moves: require('./moves'),
 };

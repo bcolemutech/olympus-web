@@ -23,6 +23,9 @@
  *   - your own square offers Search (L-927), at the standard AP price;
  *   - what lies there (L-773) is marked and named, its square's menu and card
  *     naming it; an open chest's card lists the items in it;
+ *   - your things (L-774): a menu in a menu, by mouse and by keys; what lies
+ *     there is picked up from its square, an open chest taken from; a letter
+ *     is read on a card, which Escape shuts; a long menu scrolls on the map;
  *   - a click on a standing chest's picture, above its footprint, opens its
  *     menu (L-941); without a standing picture the same point is a square.
  *
@@ -37,8 +40,9 @@ const { BUILT_IN } = require('../functions/loom-canon/systems');
 const sheets = require('../functions/loom-canon/sheets');
 const apRules = require('../functions/loom-canon/ap');
 const { battleView, turnView } = require('../functions/loom-turn/map-view');
+const { carried } = require('../functions/loom-modules/items');
 const { VAULT } = require('./helpers/vault');
-const { STOCKED, ITEMS } = require('./helpers/stocked');
+const { STOCKED, ITEMS, GEAR } = require('./helpers/stocked');
 const { serveFixtures } = require('./helpers/fixture-server');
 
 let chromium = null;
@@ -82,7 +86,7 @@ const withBrowser = (name, fn) =>
 
 // The vault as the server sends it to a player at `cell` (and the turn): the
 // page's `data` and `turn`, as JSON as they arrive.
-function sentTo(system, cell, { inventory = [], objects, ap = 20, vault = VAULT() } = {}) {
+function sentTo(system, cell, { inventory = [], items, objects, ap = 20, vault = VAULT() } = {}) {
   const world = {
     system,
     battleMaps: { bm_vault: vault },
@@ -92,18 +96,27 @@ function sentTo(system, cell, { inventory = [], objects, ap = 20, vault = VAULT(
     factions: {},
     regions: {},
     lore: {},
-    items: ITEMS,
+    items: { ...ITEMS, ...GEAR },
   };
   const save = {
     mapId: 'bm_vault',
     cell,
     location: 'x',
-    character: { name: 'Tam', inventory, sheet: sheets.defaultSheet(system) },
+    character: {
+      name: 'Tam',
+      inventory,
+      ...(items ? { items } : {}),
+      sheet: sheets.defaultSheet(system),
+    },
     turn: { n: 1, ap, kept: 0, plan: null },
     ...(objects ? { objects } : {}),
   };
   return JSON.parse(
-    JSON.stringify({ data: battleView(world, save, null), turn: turnView(save, world) })
+    JSON.stringify({
+      data: battleView(world, save, null),
+      turn: turnView(save, world),
+      carrying: carried.viewOf(world, save),
+    })
   );
 }
 
@@ -123,9 +136,16 @@ async function shown(sent, prepare) {
     Loom.play.objectAction = record('object');
     Loom.play.lookAt = record('look');
     Loom.play.tactic = record('tactic');
+    Loom.play.itemAction = record('item');
   });
   if (prepare) await page.evaluate(prepare);
-  await page.evaluate(([d, t]) => window.__show(d, t), [sent.data, sent.turn]);
+  await page.evaluate(
+    async ([d, t, c]) => {
+      await window.__show(d, t);
+      window.__store.map.carrying = c;
+    },
+    [sent.data, sent.turn, sent.carrying]
+  );
   page.errors = errors;
   return page;
 }
@@ -373,6 +393,145 @@ describe.each(['d20-fantasy', 'pool-scifi'])('an object’s menu and card under 
       await page.close();
     }
   );
+
+  // What Tam has: a sword in hand, a bow, a pouch with a letter in it.
+  const HAS = [
+    { id: 'i1', itemId: 'sword', qty: 1, where: 'main-hand' },
+    { id: 'i2', itemId: 'bow', qty: 1, where: 'pack' },
+    { id: 'i3', itemId: 'pouch', qty: 1, where: 'pack' },
+    { id: 'i4', itemId: 'letter', qty: 1, where: 'i3' },
+  ];
+  const SQUARE = [stand.x * 5 + 2.5, stand.y * 5 + 2.5];
+  const labelsOf = async (page) => (await menuOf(page)).items.map((i) => i.label);
+  const pickItem = (page, label) =>
+    page.click(`.loom-map-menu-item:has(.loom-map-menu-label:text-is("${label}"))`);
+
+  withBrowser('your things: a menu for each, by mouse and by keys (L-774)', async () => {
+    const page = await shown(sentTo(system, stand, { items: HAS }));
+    await clickAt(page, SQUARE);
+    await page.waitForSelector('.loom-map-menu');
+    const top = await labelsOf(page);
+    expect(top).toContain('Your things');
+    await pickItem(page, 'Your things');
+    expect(await labelsOf(page)).toEqual([
+      '‹ Your things',
+      'Short Sword',
+      'Long Bow',
+      'Pouch',
+      'Sealed Letter',
+    ]);
+    await pickItem(page, 'Long Bow');
+    expect((await menuOf(page)).items).toEqual([
+      { label: '‹ Long Bow', note: '', disabled: false },
+      { label: 'Wield', note: 'Free · in place of the Short Sword', disabled: false },
+      { label: 'Put in the Pouch', note: "It won't fit.", disabled: true },
+      { label: 'Drop', note: 'Free', disabled: false },
+    ]);
+    // Left goes back out one at a time, and right in again.
+    await page.keyboard.press('ArrowLeft');
+    expect((await labelsOf(page))[0]).toBe('‹ Your things');
+    await page.keyboard.press('ArrowLeft');
+    expect(await labelsOf(page)).toEqual(top);
+    await page.focus('.loom-map-menu-item[data-group]');
+    await page.keyboard.press('ArrowRight');
+    await page.keyboard.press('ArrowDown');
+    await page.keyboard.press('ArrowRight');
+    expect((await labelsOf(page))[0]).toBe('‹ Long Bow');
+    await page.keyboard.press('Enter');
+    expect(await callsOf(page)).toEqual([
+      ['item', { act: 'equip', item: 'i2', slot: 'main-hand' }, 'wield the Long Bow'],
+    ]);
+    expect(await menuOf(page)).toBeNull();
+    expect(page.errors).toEqual([]);
+    await page.close();
+  });
+
+  withBrowser('a letter is read on a card, shut by Escape', async () => {
+    const page = await shown(sentTo(system, stand, { items: HAS }));
+    await clickAt(page, SQUARE);
+    await pickItem(page, 'Your things');
+    await pickItem(page, 'Sealed Letter');
+    await pickItem(page, 'Read');
+    const card = () =>
+      page.evaluate(() => {
+        const el = document.getElementById('loom-reader');
+        return (
+          el && [
+            el.querySelector('h2').textContent,
+            el.querySelector('.loom-reader-text').textContent,
+          ]
+        );
+      });
+    expect(await card()).toEqual(['Sealed Letter', 'Meet me at the mill.']);
+    expect(await page.evaluate(() => document.activeElement.textContent)).toBe('Close');
+    await page.keyboard.press('Escape');
+    expect(await card()).toBeNull();
+    expect(await callsOf(page)).toEqual([]);
+    expect(page.errors).toEqual([]);
+    await page.close();
+  });
+
+  withBrowser('what lies there is picked up, and an open chest taken from', async () => {
+    const page = await shown(
+      sentTo(system, stand, {
+        vault: STOCKED(),
+        items: HAS,
+        objects: { bm_vault: { chest: 'open' } },
+      })
+    );
+    await clickAt(page, [17.5, 27.5]);
+    await page.waitForSelector('.loom-map-menu');
+    expect((await menuOf(page)).items).toContainEqual({
+      label: 'Pick up Arrow × 20',
+      note: `${prices.of('object')} AP`,
+      disabled: false,
+    });
+    await pickItem(page, 'Pick up Arrow × 20');
+    await clickAt(page, CHEST);
+    await pickItem(page, 'Take the Short Sword');
+    await clickAt(page, CHEST);
+    await pickItem(page, 'Put something in');
+    await pickItem(page, 'Long Bow');
+    const calls = await callsOf(page);
+    expect(calls.map((c) => c[2])).toEqual([
+      'pick up Arrow × 20',
+      'take the Short Sword from the chest',
+      'put the Long Bow in the chest',
+    ]);
+    expect(calls[0][1]).toEqual({ act: 'take', item: 'item-arrows', from: 'map' });
+    expect(calls[1][1]).toMatchObject({ act: 'take', from: 'object:chest' });
+    expect(calls[2][1]).toEqual({ act: 'put', item: 'i2', to: 'object:chest' });
+    expect(page.errors).toEqual([]);
+    await page.close();
+  });
+
+  withBrowser('a pack longer than the map scrolls inside its menu', async () => {
+    const many = Array.from({ length: 30 }, (_, i) => ({
+      id: 'i' + (i + 1),
+      itemId: 'ring',
+      qty: 1,
+      where: 'pack',
+    }));
+    const page = await shown(sentTo(system, stand, { items: many }));
+    await clickAt(page, SQUARE);
+    await pickItem(page, 'Your things');
+    const box = await page.evaluate(() => {
+      const menu = document.querySelector('.loom-map-menu');
+      const at = menu.getBoundingClientRect();
+      return { top: at.top, bottom: at.bottom, scrolls: menu.scrollHeight > menu.clientHeight };
+    });
+    expect(box.top).toBeGreaterThanOrEqual(0);
+    expect(box.bottom).toBeLessThanOrEqual(640);
+    expect(box.scrolls).toBe(true);
+    // The wheel scrolls the menu, and leaves the map as it was.
+    const zoom = () => page.evaluate(() => Loom.engine.camera.view.scale);
+    const before = await zoom();
+    await page.hover('.loom-map-menu');
+    await page.mouse.wheel(0, 200);
+    await page.waitForFunction(() => document.querySelector('.loom-map-menu').scrollTop > 0);
+    expect(await zoom()).toBe(before);
+    await page.close();
+  });
 
   withBrowser('a click on a standing chest’s picture opens its menu (L-941)', async () => {
     // A tall standing picture, so it rises well above the chest's footprint

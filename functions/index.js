@@ -20,6 +20,7 @@ const sheets = require('./loom-canon/sheets');
 const creation = require('./loom-canon/creation');
 const tokens = require('./loom-canon/tokens');
 const { rollDie } = require('./loom-turn/adjudicate');
+const itemActions = require('./loom-turn/item-actions');
 const { mapView } = require('./loom-turn/map-view');
 const { firstLook, seenRef } = require('./loom-turn/seen');
 const { seenTownRef } = require('./loom-turn/town-seen');
@@ -949,6 +950,10 @@ function requireLoomAuth(request) {
  *       object's own action (open, search, unlock, or one of its own; L-926),
  *       rolled and priced by the rules, narrated; { verb: 'look', object }
  *       asks what's there, as for a square or a door
+ *    or { worldId, saveId, action: { verb: 'item', act, item?, from?, to?, slot?,
+ *       qty?, forGood? } } — what is done with items (L-774): take, put, search
+ *       (someone down), drop, equip, unequip or stow; no model reads it, and
+ *       only a crime the law answers is narrated
  *    or { worldId, saveId, action: { verb: 'search' } } — searches the area
  *       for what is hidden (L-927): the noticing check rolled for everything
  *       in sight not yet found, at the standard AP price; no model reads it
@@ -1134,6 +1139,8 @@ exports.loomPlayTurn = onCall(async (request) => {
       /^(feature:)?[A-Za-z0-9_-]{1,80}$/.test(action.target) &&
       typeof action.actionId === 'string' &&
       /^[a-z0-9][a-z0-9-]{0,39}$/.test(action.actionId);
+    // Something done with items (L-774): picked up, worn, stowed, searched for.
+    const handling = typeof action === 'object' && itemActions.read(action);
     // "What's here?" on a battle map (#672), and Look at anything (L-742).
     const looking = typeof action === 'object' && action.verb === 'look' && lookOf(action);
     // Enter (L-742): onto a place's map from where the save stands.
@@ -1175,6 +1182,7 @@ exports.loomPlayTurn = onCall(async (request) => {
       !bare &&
       !door &&
       !objecting &&
+      !handling &&
       !custom &&
       !moving &&
       !attacking &&
@@ -1194,6 +1202,8 @@ exports.loomPlayTurn = onCall(async (request) => {
           '{ verb: "rest", rest: "short" | "long" }, { verb: "dash" | "dodge" | "withdraw" | "stand" }, ' +
           '{ verb: "ready", attack?, target? }, { verb: "use", feature: <feature id> }, ' +
           '{ verb: "object", object: <object id>, act: <action id> }, ' +
+          '{ verb: "item", act: "take" | "put" | "search" | "drop" | "equip" | "unequip" | "stow", ' +
+          'item?, from?, to?, slot?, qty?, forGood? }, ' +
           '{ verb: "custom", target: <id> | "feature:<id>", actionId: <action id> }, ' +
           '{ verb: "look", cell: { x, y } | door: <door id> | object: <object id> | ' +
           'person: <character id> | place: <place id> | route: { from, to } | ' +
@@ -1289,17 +1299,19 @@ exports.loomPlayTurn = onCall(async (request) => {
                                           action.verb === 'confirm' ||
                                           action.verb === 'search'
                                         ? { verb: action.verb }
-                                        : action.point !== undefined
-                                          ? {
-                                              verb: action.verb,
-                                              point: { x: action.point.x, y: action.point.y },
-                                            }
-                                          : typeof action.target === 'string'
-                                            ? { verb: action.verb, target: action.target }
-                                            : {
-                                                verb: 'move',
-                                                cell: { x: action.cell.x, y: action.cell.y },
-                                              },
+                                        : action.verb === 'item'
+                                          ? itemActions.read(action)
+                                          : action.point !== undefined
+                                            ? {
+                                                verb: action.verb,
+                                                point: { x: action.point.x, y: action.point.y },
+                                              }
+                                            : typeof action.target === 'string'
+                                              ? { verb: action.verb, target: action.target }
+                                              : {
+                                                  verb: 'move',
+                                                  cell: { x: action.cell.x, y: action.cell.y },
+                                                },
           }
         : { actionText: actionText.trim() }),
     });

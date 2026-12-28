@@ -211,6 +211,8 @@ describe('loomGetMap carries the turn', () => {
           withdraw: 5,
           dodge: 8,
           attack: 10,
+          // Only in a fight (L-774).
+          equip: 0,
           search: 10,
         },
         features: {},

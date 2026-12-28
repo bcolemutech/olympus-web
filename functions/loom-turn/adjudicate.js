@@ -42,6 +42,7 @@ const { namedTurn } = require('./named-turns');
 const depth = require('./depth');
 const wildJourneys = require('./wild-journeys');
 const law = require('./law');
+const itemActions = require('./item-actions');
 
 // A lock's difficulty when its door gives none (L-626).
 const DEFAULT_LOCK_DIFFICULTY = 15;
@@ -81,6 +82,16 @@ const CLOSE = /^(whisper|examine|inspect|study|read)/;
 // custom actions do (./custom.js).
 const TALKING = /^(talk|speak|ask|tell|say|greet|chat|question|haggle|bargain)/;
 const TALK_RANGE = 6;
+
+/**
+ * Why the character can't act at all, or null: down (L-827), or stopped by a
+ * condition (L-815: Stunned).
+ */
+function cantAct(canonWorld, save) {
+  if (save.down) return DOWN;
+  const stopped = conditions.flagsOf(checks.systemOf(canonWorld), sheets.sheetOf(save)).noAction;
+  return stopped.length ? "You can't act: you're " + stopped.join(' and ') + '.' : null;
+}
 
 /** Whether an action needs no roll unless someone resists it (#673). */
 function needsNoRoll(verb) {
@@ -1641,6 +1652,11 @@ function mapTarget(canonWorld, characterState, map, target) {
   if (object) {
     return { name: mapObjects.nameOf(object), squares: mapObjects.squaresOf(map, object) };
   }
+  // Something lying on the map (L-774): the square it lies on.
+  const lying = named('item:', placed.lyingOn(map, characterState));
+  if (lying) {
+    return { name: placed.nameOf(canonWorld, lying), squares: [placed.squareOf(map, lying)] };
+  }
   // Someone here (as the grid view lists them: at this place in town, or at
   // this point of interest), standing on a square.
   const person = (canonWorld.characters || {})[target];
@@ -1706,6 +1722,8 @@ const HANDLING =
 function spendOf(proposedAction, characterState, canonWorld, map) {
   const verb = String(proposedAction.verb || '').toLowerCase();
   const params = proposedAction.params || {};
+  // Picking up, putting in and searching the fallen (L-774; ./item-actions.js).
+  if (verb === 'item') return { spend: 'object', what: 'that' };
   const named = (prefix, list) => {
     const t = (proposedAction.targets || []).find(
       (x) => typeof x === 'string' && x.indexOf(prefix) === 0
@@ -1878,13 +1896,14 @@ function evaluateAction(proposedAction, characterState, dice, canonWorld) {
   const inFight = combat.play.fightOf(characterState);
   const { map } = maps.positionOf(canonWorld || {}, characterState);
   // A condition that stops acting (L-815: Stunned) turns it down, unused.
-  const stopped = conditions.flagsOf(
-    checks.systemOf(canonWorld),
-    sheets.sheetOf(characterState)
-  ).noAction;
-  if (stopped.length) {
-    return { ...blocked("You can't act: you're " + stopped.join(' and ') + '.'), plain: true };
-  }
+  const stopped = cantAct(canonWorld, characterState);
+  if (stopped) return { ...blocked(stopped), plain: true };
+  // What is done with items (L-774): the rules' own, unnarrated unless seen
+  // to be a crime. Checked again, since a typed action's verb and params are
+  // the model's: anything else called that is narrated as any other.
+  const handled =
+    proposedAction.verb === 'item' && itemActions.read({ ...proposedAction.params, verb: 'item' });
+  if (handled) return itemActions.resolve(canonWorld, characterState, handled);
   // Dodge, Withdraw and Ready (L-823; TN5): the rules' own, unnarrated;
   // Use something beside you, narrated. Each its cost (L-832).
   const tactic = combatAction(proposedAction, characterState, canonWorld, inFight);
@@ -2930,6 +2949,8 @@ module.exports = {
   TALK_RANGE,
   needsNoRoll,
   mapTarget,
+  cantAct,
+  payFor,
   rollDie,
   DEFAULT_DIFFICULTY_CLASS,
   DEFAULT_LOCK_DIFFICULTY,
