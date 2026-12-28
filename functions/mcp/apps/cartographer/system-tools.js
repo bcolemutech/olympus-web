@@ -46,7 +46,9 @@ const SHAPE =
   '{ [degree]: share of the day } } or null }, or false: no off-road travel; ' +
   'items: { slots: [{ id, name, hand?, count? }] } where things are worn, ten places when left ' +
   'out, or false: nothing is worn; the items themselves are each world’s, add_items) and gmNotes ' +
-  '(tone and pacing for the narrator). ' +
+  '(tone and pacing for the narrator). A player strikes with their sheet’s own attacks, then ' +
+  'the weapons they wield (the world’s items and its startingItems), then combat.unarmed; ' +
+  'combat.attacks is retired: accepted with a warning, never read. ' +
   'sheet: attributes [{ id, name, min, max, modifier }] and resources [{ id, name, max }] ' +
   '(at least one of each), level { min, max }, ap (a formula: action points a turn, from ' +
   'attributes, skill ranks and level; 20 if left out; one pool pays for moving, every ' +

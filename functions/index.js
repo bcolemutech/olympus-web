@@ -1086,8 +1086,8 @@ function requireLoomAuth(request) {
  *       asks what's there, as for a square or a door
  *    or { worldId, saveId, action: { verb: 'item', act, item?, from?, to?, slot?,
  *       qty?, forGood? } } — what is done with items (L-774): take, put, search
- *       (someone down), drop, equip, unequip or stow; no model reads it, and
- *       only a crime the law answers is narrated
+ *       (someone down), drop, equip, unequip, stow or use (one up, L-777); no
+ *       model reads it, and only a crime the law answers is narrated
  *    or { worldId, saveId, action: { verb: 'search' } } — searches the area
  *       for what is hidden (L-927): the noticing check rolled for everything
  *       in sight not yet found, at the standard AP price; no model reads it
@@ -1336,7 +1336,7 @@ exports.loomPlayTurn = onCall(async (request) => {
           '{ verb: "rest", rest: "short" | "long" }, { verb: "dash" | "dodge" | "withdraw" | "stand" }, ' +
           '{ verb: "ready", attack?, target? }, { verb: "use", feature: <feature id> }, ' +
           '{ verb: "object", object: <object id>, act: <action id> }, ' +
-          '{ verb: "item", act: "take" | "put" | "search" | "drop" | "equip" | "unequip" | "stow", ' +
+          '{ verb: "item", act: "take" | "put" | "search" | "drop" | "equip" | "unequip" | "stow" | "use", ' +
           'item?, from?, to?, slot?, qty?, forGood? }, ' +
           '{ verb: "custom", target: <id> | "feature:<id>", actionId: <action id> }, ' +
           '{ verb: "look", cell: { x, y } | door: <door id> | object: <object id> | ' +
@@ -1505,9 +1505,13 @@ exports.loomGetMap = onCall(async (request) => {
     }
     throw new HttpsError('not-found', 'Unknown world.');
   }
+  // Their things as the next turn will have them (L-772): starting gear set
+  // since the game began counts from the first look (L-777).
+  const things = stored.ended ? null : carried.settle(loaded, stored);
+  const held = things ? { ...stored, character: { ...stored.character, ...things } } : stored;
   // The world from where the save stands (L-903): the map it is on.
   const play = frames.playWorld(loaded);
-  const framed = frames.frameOf(play, stored);
+  const framed = frames.frameOf(play, held);
   const at = framed.at || frames.atOf(framed.view, framed.save);
   // A peek at a region map above (L-904; map levels UI1): that map, from the
   // place on it the save's path goes through.

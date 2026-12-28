@@ -137,9 +137,9 @@ function canonRung(system, difficulty) {
 /**
  * The numbers a check reads for a character (a sheet, or the system's
  * defaults): every attribute, skill rank and level, with what the
- * character's conditions add to them, and the check's own `attribute`,
- * `modifier` and `rank`. Returns `{ values, attributeId, skillId, mods }`,
- * `mods` what the conditions add, by target (./conditions.js modifiersOf).
+ * character's conditions and gear add to them, and the check's own
+ * `attribute`, `modifier` and `rank`. Returns `{ values, attributeId, skillId,
+ * mods }`, `mods` what those add, by target (./conditions.js modifiersOf).
  */
 function valuesFor(system, character, check, dice) {
   const sheet = sheetOf(system);
@@ -176,7 +176,9 @@ function valuesFor(system, character, check, dice) {
     }
   }
   for (const d of (sheetOf(system).optional || []).includes('derived') ? sheet.derived || [] : []) {
-    values[d.id] = formula.evaluate(d.formula, { values, system, dice }).total;
+    // With what gear adds to it (L-777): armour's to Armour.
+    values[d.id] =
+      formula.evaluate(d.formula, { values, system, dice }).total + conditions.sumOf(mods, d.id);
   }
 
   const skill =
@@ -228,16 +230,22 @@ function withConditions(text, mods, values, labels) {
 
 // What the roll card calls each name a check reads (L-805): the sheet's
 // fields by their names, and `attribute`, `modifier` and `rank` by what the
-// check is rolled with.
-function labelsFor(system, attributeId, skillId) {
+// check is rolled with. A field that gear changes says so (L-777), from
+// `mods`: "Armour with Leather Armour".
+function labelsFor(system, attributeId, skillId, mods = {}) {
   const sheet = sheetOf(system);
   const labels = {};
   for (const part of ['attributes', 'resources', 'skills', 'derived']) {
-    for (const field of sheet[part] || []) labels[field.id] = field.name;
+    for (const field of sheet[part] || []) {
+      // (Gear raises a resource's maximum, not what is left of it.)
+      const by = part === 'resources' ? [] : (mods[field.id] || []).filter((m) => m.gear);
+      labels[field.id] =
+        field.name + (by.length ? ' with ' + [...new Set(by.map((m) => m.name))].join(', ') : '');
+    }
   }
   labels.level = (system.words && system.words.level) || 'Level';
   const attribute = (sheet.attributes || []).find((a) => a.id === attributeId);
-  if (attribute) labels.attribute = labels.modifier = attribute.name;
+  if (attribute) labels.attribute = labels.modifier = labels[attribute.id];
   labels.rank = skillId ? labels[skillId] : 'Untrained';
   return labels;
 }
@@ -281,7 +289,7 @@ function degreeOf(system, { result, difficulty, natural, type, values, dice }) {
 function rollCheck(system, { check = {}, character = null, difficulty = null, dice }) {
   const rung = difficulty || rungByName(system, check.rung) || system.checks.ladder[0];
   const { values, attributeId, skillId, mods } = valuesFor(system, character, check, dice);
-  const labels = labelsFor(system, attributeId, skillId);
+  const labels = labelsFor(system, attributeId, skillId, mods);
   const tree = withConditions(system.checks.formula, mods, values, labels);
   const result = formula.evaluate(tree, { values, system, dice, labels });
   const natural = naturalOf(result.breakdown);

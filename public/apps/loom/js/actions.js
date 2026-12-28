@@ -132,6 +132,15 @@
 
   var ACTED = "You've acted this turn.";
 
+  // What a weapon uses up (L-777; combatView's `uses` { name, left }): "Arrow:
+  // 3 left", or why it can't be used with none; null for one that uses nothing.
+  function usesText(a) {
+    return a.uses ? a.uses.name + ': ' + a.uses.left + ' left' : null;
+  }
+  function empty(a) {
+    return a.uses && a.uses.left < 1 ? a.uses.name + ': none left.' : null;
+  }
+
   // ── Battle maps ───────────────────────────────────
   // Things: { kind: 'door', door, beside }, { kind: 'object', object, item,
   // beside }, { kind: 'self', cell, here }, { kind: 'person', cell, here,
@@ -205,7 +214,9 @@
       options: opts.options,
       available: function (ctx, thing, target) {
         if (opts.when && !opts.when(ctx)) return false;
-        return acted(ctx) ? ACTED : short(ctx, opts.cost(ctx, target)) || true;
+        if (acted(ctx)) return ACTED;
+        var stopped = opts.stops && opts.stops(target);
+        return stopped || short(ctx, opts.cost(ctx, target)) || true;
       },
       note: function (ctx, thing, target) {
         return noted(ctx, opts.cost(ctx, target), typeof note === 'function' ? note(target) : note);
@@ -378,9 +389,10 @@
     },
   });
 
-  // Attack (L-828, UI2): each of your attacks at them, with whether it reaches
-  // (in reach, range, long range), their cover and the roll; out of reach or
-  // range it can't be chosen. Not at someone down, or on your side. Never a
+  // Attack (L-828, UI2): each of your attacks at them (your own, then what you
+  // wield, L-777), with whether it reaches (in reach, range, long range), their
+  // cover, the roll and the ammunition left; out of reach, range or ammunition
+  // it can't be chosen. Not at someone down, or on your side. Never a
   // double-click's.
   register({
     id: 'battle.attack',
@@ -397,7 +409,7 @@
     available: function (ctx, thing, a) {
       var band = (thing.bands || {})[a.id];
       if (acted(ctx)) return ACTED;
-      if (band) return short(ctx, a.ap) || true;
+      if (band) return empty(a) || short(ctx, a.ap) || true;
       return a.range
         ? 'Out of range (' + a.range.long * FEET + ' ft).'
         : 'Out of reach: get closer.';
@@ -410,6 +422,7 @@
         band ? BAND_WORDS[band] : null,
         p.cover ? p.cover + ' cover' : null,
         a.attack,
+        usesText(a),
         ctx.subdue && a.lethal ? 'to subdue' : null,
       ]
         .filter(Boolean)
@@ -493,6 +506,7 @@
         cost: function (ctx, a) {
           return a.ap;
         },
+        stops: empty,
         extra: function (a) {
           return { attack: a.id };
         },
@@ -823,6 +837,39 @@
       return itemBuilt(
         { act: 'unequip', item: thing.item.id },
         (hand ? 'put away ' : 'take off ') + theItem(thing.item)
+      );
+    },
+  });
+
+  // Using one of a consumable (L-777; RI4): what it does is on its card
+  // (`numbers`); `use` has its cost on a battle map, and why it would do
+  // nothing now.
+  register({
+    id: 'item.use',
+    label: 'Use',
+    category: 'items',
+    appliesTo: OWN,
+    available: function (ctx, thing) {
+      var use = thing.item.use;
+      if (!use) return false;
+      if (use.no) return use.no;
+      if (ctx.level !== 'battle') return true;
+      return acted(ctx) ? ACTED : short(ctx, use.cost) || true;
+    },
+    note: function (ctx, thing) {
+      var onMap = ctx.level === 'battle';
+      return (
+        noted(
+          ctx,
+          onMap ? thing.item.use.cost : undefined,
+          onMap && apOff(ctx) ? 'your action' : ''
+        ) || 'Free'
+      );
+    },
+    build: function (ctx, thing) {
+      return itemBuilt(
+        { act: 'use', item: thing.item.id },
+        'use ' + theItem({ name: thing.item.name })
       );
     },
   });

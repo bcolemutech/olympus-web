@@ -35,8 +35,9 @@
  *               knock out (DF4), "-4"
  *   unarmed     the attack every fighter has (./attacks.js), unless their
  *               sheet lists one of its id
- *   attacks     the attacks a player character starts with until L-770's
- *               weapons (decided 2026-10-21)
+ *   (attacks    retired (L-777): a player strikes with what is on their sheet
+ *               and what they wield (../items/gear.js); a system that still
+ *               gives starting attacks is told so, and they aren't read.)
  *   morale      { check, rungs } (L-824; EN4): when half a side is down or its
  *               leader falls, each of the rest rolls `check` ({ skill } or
  *               { attribute }) at the rung for their posture (`rungs`:
@@ -520,7 +521,12 @@ function check(settings, { system, errors, warnings, formula }) {
       attacks.validateAttack(system, unarmed, `${at}.unarmed`).forEach((e) => errors.push(e));
     }
   }
+  // Retired with gear that counts (L-777): checked still, and not read.
   if (settings.attacks !== undefined) {
+    warnings.push(
+      `${at}.attacks is retired (L-777): players strike with their sheet's own attacks, then the ` +
+        "weapons they wield. Put these on the world's items (add_items) as starting gear."
+    );
     attacks
       .validateAttacks(system, settings.attacks, `${at}.attacks`)
       .forEach((e) => errors.push(e));

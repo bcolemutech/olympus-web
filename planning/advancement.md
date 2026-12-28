@@ -84,12 +84,12 @@ Settled with the user through a questionnaire and three follow-ups (2026-10-28).
 
 Asked when L-841 began; the user asked to keep it simple.
 
-| ID      | Question                     | Decision                                                                                                                                                                                          |
-| ------- | ---------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| **AR1** | Where an attack's rank lives | **On the sheet, `sheet.attackRanks: { [attackId]: n }`,** beside `uses`, so the system's starting attacks (not on the sheet) can rise too; each attack reads its own as `rank`, 0 when not listed |
-| **AR2** | A story moment paid twice    | **At most one story moment a turn, its id normalised on the server** (lower case, dashes); no fuzzy matching (L-842)                                                                              |
-| **AR3** | Nisia's Wanderlust           | **No code:** once L-842 ships, Wanderlust gets an `experience` curve over MCP in which a major story moment is one Circle; `use` stays off                                                        |
-| **AR4** | A skill's top rank           | **`experience.skillMax`** (default and at most 20, a sheet's top rank): what grants and use raise a skill to; a grant of more ranks than it is refused                                            |
+| ID      | Question                     | Decision                                                                                                                                                                                                                                                    |
+| ------- | ---------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **AR1** | Where an attack's rank lives | **On the sheet, `sheet.attackRanks: { [attackId]: n }`,** beside `uses`, so attacks not on the sheet can rise too (then the system's starting ones; since L-777 the weapons they wield, by item id); each attack reads its own as `rank`, 0 when not listed |
+| **AR2** | A story moment paid twice    | **At most one story moment a turn, its id normalised on the server** (lower case, dashes); no fuzzy matching (L-842)                                                                                                                                        |
+| **AR3** | Nisia's Wanderlust           | **No code:** once L-842 ships, Wanderlust gets an `experience` curve over MCP in which a major story moment is one Circle; `use` stays off                                                                                                                  |
+| **AR4** | A skill's top rank           | **`experience.skillMax`** (default and at most 20, a sheet's top rank): what grants and use raise a skill to; a grant of more ranks than it is refused                                                                                                      |
 
 ---
 

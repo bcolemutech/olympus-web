@@ -497,6 +497,8 @@
       <div class="loom-inv-card-text">
         <h3 class="loom-inv-card-name">${countOf(item)}</h3>
         <p class="loom-inv-facts">${factsOf(p.ctx.carrying, held).join(' · ')}</p>
+        ${(item.numbers || []).length > 0 &&
+        html`<p class="loom-inv-numbers">${item.numbers.join(' · ')}</p>`}
         ${item.description && html`<p class="loom-inv-about">${item.description}</p>`}
       </div>
       <div class="loom-inv-actions">

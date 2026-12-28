@@ -742,6 +742,11 @@ async function runTurnPipeline(params) {
       asked,
     });
   }
+  // A typed "drink the potion" is the menu's Use (L-777): the rules', whose
+  // numbers count.
+  if (!action || action.verb === 'suggested') {
+    proposedAction = itemActions.typed(canonWorld, save, proposedAction) || proposedAction;
+  }
   // A typed look at something on the battle map (#672) is "What's here?";
   // at something not seen, it goes on as before ("You don't see that here.").
   const looked = lookTargetOf(canonWorld, save, proposedAction);

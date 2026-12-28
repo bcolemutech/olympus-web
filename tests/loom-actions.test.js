@@ -330,6 +330,30 @@ describe('battle: features, people and attacks', () => {
     const ctx = battle({ combat: { attacks: [{ ...SWORD, lethal: true }] }, subdue: true });
     expect(entry(ctx, person({}, { sword: 'reach' }), 'battle.attack').note).toMatch(/to subdue$/);
   });
+
+  test('a bow says what is left to shoot; with none it can’t be used or readied (L-777)', () => {
+    const withArrows = (left) =>
+      battle({
+        fight: { round: 1 },
+        combat: { attacks: [{ ...BOW, uses: { name: 'Arrow', left } }] },
+      });
+    const foe = person({}, { bow: 'normal' });
+    const some = entry(withArrows(3), foe, 'battle.attack');
+    expect(some.disabled).toBe(false);
+    expect(some.note).toMatch(/ · Arrow: 3 left$/);
+    expect(entry(withArrows(0), foe, 'battle.attack')).toMatchObject({
+      disabled: true,
+      note: 'Arrow: none left.',
+    });
+    // Out of range comes first: that is what to mend.
+    expect(entry(withArrows(0), person({}, { bow: null }), 'battle.attack').note).toMatch(
+      /^Out of range/
+    );
+    const self = { kind: 'self', cell: HERE, here: HERE, seen: true };
+    const ready = (left) => entry(withArrows(left), self, 'battle.ready');
+    expect(ready(1).disabled).toBe(false);
+    expect(ready(0)).toMatchObject({ disabled: true, note: 'Arrow: none left.' });
+  });
 });
 
 describe('battle: your own square', () => {
@@ -965,6 +989,37 @@ describe('things', () => {
     expect(itemMenu(low, BOW_I)[0].disabled).toBe(true);
     const off = ctx({ fight: {}, combat: COMBAT, turn: { apOff: true, acted: true } });
     expect(itemMenu(off, BOW_I)[0].disabled).toBe(true);
+  });
+
+  test('Use, for a consumable: its cost, free off a battle map, why not (L-777)', () => {
+    const potion = (use) => thing('i6', 'Healing Potion', { use, qty: 2 });
+    const mine = { kind: 'item', item: potion({ cost: 5 }) };
+    expect(itemMenu(ctx(), mine.item)[0]).toEqual({
+      id: 'item.use',
+      label: 'Use',
+      note: '5 AP',
+      disabled: false,
+    });
+    expect(built(ctx(), mine, 'item.use')).toEqual({
+      verb: 'item',
+      action: { act: 'use', item: 'i6' },
+      said: 'use the Healing Potion',
+    });
+    expect(entry(ctx({ turn: { ...priced, ap: 4 } }), mine, 'item.use').disabled).toBe(true);
+    const off = { kind: 'item', item: potion({}) };
+    expect(entry(ctx({ turn: { ...TURN, apOff: true } }), off, 'item.use')).toMatchObject({
+      note: 'your action',
+      disabled: false,
+    });
+    expect(
+      entry(ctx({ turn: { ...TURN, apOff: true, acted: true } }), off, 'item.use').disabled
+    ).toBe(true);
+    const town = { level: 'town', busy: false, carrying: carrying(ALL) };
+    expect(entry(town, off, 'item.use')).toMatchObject({ note: 'Free', disabled: false });
+    const no = 'It would do nothing for you now.';
+    const well = { kind: 'item', item: potion({ cost: 5, no }) };
+    expect(entry(ctx(), well, 'item.use')).toMatchObject({ disabled: true, note: no });
+    expect(entry(ctx(), { kind: 'item', item: MAIL }, 'item.use')).toBeUndefined();
   });
 
   test('bags, reading, and leaving something for good off a battle map', () => {

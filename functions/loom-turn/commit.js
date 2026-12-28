@@ -19,6 +19,7 @@ const earning = require('../loom-modules/advancement/earn');
 const advancement = require('../loom-modules/advancement');
 const levelUp = require('../loom-modules/advancement/level-up');
 const using = require('../loom-modules/advancement/use');
+const { gear } = require('../loom-modules/items');
 
 // Verbs whose rolls are not the player's own doing: saves, initiative,
 // rests, the rounds of a fight.
@@ -156,6 +157,8 @@ async function commitTurn(params) {
     const mapBefore = save.mapId;
     const doorsBefore = { ...doorStatesOf(save, mapBefore) };
     applyStateMutations(save, saveMutations);
+    // What was shot this turn, gone from their things (L-777).
+    Object.assign(save.character || {}, gear.settle(save.character));
     applyStateMutations(
       save,
       discovered.map((id) => ({ op: 'add', path: 'discovered', value: id }))

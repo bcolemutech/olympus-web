@@ -52,8 +52,8 @@ const sideOf = (c) => (c.kind === PLAYER ? 'party' : c.side);
  */
 function rollInitiative(system, combatant, dice) {
   const settings = settingsOf(system);
-  const { values } = checks.valuesFor(system, { sheet: combatant.sheet || null }, {}, dice);
-  const labels = checks.labelsFor(system, null, null);
+  const { values, mods } = checks.valuesFor(system, { sheet: combatant.sheet || null }, {}, dice);
+  const labels = checks.labelsFor(system, null, null, mods);
   const result = formula.evaluate(settings.initiative.formula, { values, system, dice, labels });
   const tieBreak = settings.initiative.tieBreak;
   return {

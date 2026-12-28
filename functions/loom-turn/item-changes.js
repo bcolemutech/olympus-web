@@ -483,6 +483,8 @@ function interpretSection(world, save) {
   return (
     "THE PLAYER'S THINGS (judge an action that leans on a thing by whether it is here):\n" +
     thingLines(world, save, atHand(world, save)).join('\n') +
+    '\nTo drink, eat or use up one of them on themselves, the verb is "use" and the one target ' +
+    'its id from the brackets.' +
     '\n\n'
   );
 }

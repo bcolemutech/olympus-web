@@ -53,7 +53,8 @@ function offerOf(system, sheet, world = null) {
   const grant = advancement.grantFor(system, level);
   const { experience } = advancement.settingsOf(system);
   const held = new Set(sheet.traits || []);
-  const own = new Set(attacks.attacksOf(system, sheet, { player: true }).map((a) => a.id));
+  // The sheet's own, not what they wield (L-777).
+  const own = new Set(attacks.attacksOf(system, { attacks: sheet.attacks }).map((a) => a.id));
   const grants = {};
   const limits = {};
   if (grant.attributePoints) {
@@ -207,13 +208,8 @@ function take(system, sheet, choices, world = null) {
   }
   if ((choices.traits || []).length) out.traits = [...(out.traits || []), ...choices.traits];
   if ((choices.attacks || []).length) {
-    const unarmed = attacks.unarmedOf(system).id;
-    const had = Array.isArray(out.attacks)
-      ? out.attacks
-      : attacks
-          .attacksOf(system, sheet, { player: true })
-          .filter((a) => a.id !== unarmed)
-          .map(({ rank, ...a }) => (void rank, a));
+    // Beside the sheet's own; what a wielded weapon gives stays the weapon's (L-777).
+    const had = Array.isArray(out.attacks) ? out.attacks : [];
     const added = choices.attacks.map((id) => attacksIn(grant).find((a) => a.id === id));
     out.attacks = [...had, ...added];
   }

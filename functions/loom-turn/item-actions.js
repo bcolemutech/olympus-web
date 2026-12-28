@@ -2,7 +2,7 @@
 
 /**
  * What a player does with items from the click menu (planning/inventory.md
- * §4.4, §4.6; L-774 / #1108): the `item` verb, `{ verb: 'item', act, … }`, with
+ * §4.4, §4.6; L-774 / #1108, L-777 / #1111): the `item` verb, `{ verb: 'item', act, … }`, with
  * no INTERPRET call.
  *
  *   take     { item, from, qty? }     from the ground (`from: 'map'`), an open
@@ -11,6 +11,8 @@
  *   put      { item, to, qty? }       into an open container ('object:<id>')
  *   search   { from: 'person:<id>' }  someone down or dead: what they carry is
  *                                     open to the player from then on (RI5)
+ *   use      { item }                 one of a consumable: what it restores,
+ *                                     ends and puts on them (RI4)
  *   drop     { item, qty?, forGood? } on the player's own square; off a battle
  *                                     map it is gone, so only with `forGood`
  *   equip    { item, slot? }          worn or wielded; what is in the way goes to
@@ -18,10 +20,11 @@
  *   unequip  { item }                 back to the pack
  *   stow     { item, to, qty? }       to the pack ('pack') or a carried container
  *
- * The first three touch the world: they are ADJUDICATE's, at the `object`
- * cost, a turn of the save's record in the rules' own words, and needing the
- * player beside the thing (`outOfReach` when they aren't, for the walk there
- * to be offered; ./reach.js). Taking what has an owner, or from the fallen,
+ * The first four are ADJUDICATE's, at the `object` cost (a consumable's own
+ * `ap` in its place), a turn of the save's record in the rules' own words. The
+ * first three touch the world, so they need the player beside the thing
+ * (`outOfReach` when they aren't, for the walk there to be offered;
+ * ./reach.js). Taking what has an owner, or from the fallen,
  * is a crime the law's enforcers in sight answer (./law.js), unless it is
  * someone canon has as hostile's.
  *
@@ -33,20 +36,25 @@
  *   read(action)                        it checked, as the page sent it, or null
  *   isOwn(act)                          whether it only moves their own things
  *   targetsOf(action)                   what it is aimed at, as a proposed action's
+ *   typed(canonWorld, save, proposed)   a typed "drink the potion" as `use`
  *   saysOf(canonWorld, save, action)    it in words, for the turn's record
  *   plan(canonWorld, save, action)      { priced, mutations, lines, crime? } or
  *                                       { refused, outOfReach? }
  *   resolve(canonWorld, save, action)   the resolution, paid for
  *
- * Pure.
+ * The last two take `{ dice }`, for what a consumable restores. Pure.
  */
 
 const maps = require('../loom-canon/maps');
 const sight = require('../loom-canon/sight');
 const mapObjects = require('../loom-canon/objects');
+const items = require('../loom-canon/items');
+const sheets = require('../loom-canon/sheets');
+const clock = require('../loom-canon/clock');
+const effects = require('../loom-canon/effects');
 const { systemOf } = require('../loom-canon/checks');
-const { figures, play } = require('../loom-modules/combat');
-const { carried, placed, moves } = require('../loom-modules/items');
+const { figures, play, rests } = require('../loom-modules/combat');
+const { carried, placed, moves, gear } = require('../loom-modules/items');
 const { doorStatesOf, objectStatesOf } = require('./steps');
 // ./adjudicate.js needs this file: required when used.
 const adjudicate = () => require('./adjudicate');
@@ -62,6 +70,7 @@ const FIELDS = {
   take: { item: isId, from: isPlace, 'qty?': isMany },
   put: { item: isId, to: isPlace, 'qty?': isMany },
   search: { from: isPlace },
+  use: { item: isId },
   drop: { item: isId, 'qty?': isMany, 'forGood?': (v) => v === true },
   equip: { item: isId, 'slot?': isId },
   unequip: { item: isId },
@@ -99,7 +108,7 @@ function read(action) {
 
 /** What an action is aimed at, as a proposed action's targets. */
 function targetsOf(action) {
-  if (isOwn(action.act)) return [];
+  if (isOwn(action.act) || action.act === 'use') return [];
   const place = placeOf(action.act === 'put' ? action.to : action.from);
   if (!place) return [];
   if (place.kind === 'map') return ['item:' + action.item];
@@ -136,7 +145,10 @@ function saysOf(canonWorld, save, action) {
   const list = action.act === 'take' ? holder && listIn(canonWorld, save, holder) : null;
   const entry = (list || carried.itemsOf(save)).find((e) => e.id === action.item);
   const thing = entry
-    ? placed.nameOf(canonWorld, { ...entry, qty: action.qty || entry.qty })
+    ? placed.nameOf(canonWorld, {
+        ...entry,
+        qty: action.act === 'use' ? 1 : action.qty || entry.qty,
+      })
     : 'something';
   if (action.act === 'put') return `put ${thing} in ${holder ? holder.name : 'it'}`;
   if (action.act !== 'take') return `${action.act} ${thing}`;
@@ -302,8 +314,74 @@ function planOwn(canonWorld, save, action) {
   };
 }
 
+// Using one of a consumable (L-777; RI4): what it restores, to the most they
+// can have, the conditions it ends and the one it puts on them. One that would
+// do nothing for them is kept.
+function planUse(canonWorld, save, action, dice) {
+  const system = systemOf(canonWorld);
+  const list = carried.itemsOf(save);
+  const entry = moves.entryIn(list, action.item);
+  if (!entry) return refused(moves.NOT_YOURS);
+  const thing = placed.nameOf(canonWorld, { ...entry, qty: 1 });
+  const use = gear.useOf(canonWorld, entry);
+  if (!use) return refused(`${cap(thing)} isn't something to use up.`);
+  if (!gear.helps(canonWorld, save, use)) {
+    return refused(`${cap(thing)} would do nothing for you now.`);
+  }
+  const sheet = sheets.sheetOf(save) || sheets.defaultSheet(system);
+  // As a rest restores and clears (../loom-modules/combat/rests.js).
+  const { sheet: better, lines } = rests.restored(
+    system,
+    sheet,
+    { restore: use.restore || {}, clears: use.clears },
+    dice
+  );
+  const { map } = maps.positionOf(canonWorld, save);
+  const put = use.effect
+    ? effects.apply(
+        system,
+        better,
+        { ...use.effect, source: { kind: 'item', id: entry.itemId, name: thing } },
+        { now: clock.timeOf(save), dice, turnSeconds: clock.turnSeconds(canonWorld, Boolean(map)) }
+      )
+    : null;
+  return {
+    priced: { spend: 'object', what: 'using that', own: use.ap },
+    mutations: [
+      itemsSet(moves.without(list, entry.id, 1)),
+      set('character.sheet', put ? put.sheet : better),
+    ],
+    lines: [`You use ${thing}.`, ...lines, ...(put ? [put.line] : [])],
+  };
+}
+
+const USING = /^(use|drink|eat|quaff|swallow|sip|chew|consume|apply|take)$/;
+
+/**
+ * A typed action read as using up one of the player's own things ("drink the
+ * potion"), as the menu's `use`, so that it is the rules' and its numbers
+ * count; or null, for it to go on as typed. Only at the thing alone: a potion
+ * given to someone else, or thrown, is the story's.
+ */
+function typed(canonWorld, save, proposed) {
+  const { verb, targets = [], params = {} } = proposed || {};
+  if (!USING.test(String(verb || '').toLowerCase()) || targets.length !== 1) return null;
+  if (params.plausibility && params.plausibility !== 'ordinary') return null;
+  const named = String(targets[0]);
+  const found = carried
+    .itemsOf(save)
+    .find(
+      (e) =>
+        gear.useOf(canonWorld, e) &&
+        (e.id === named ||
+          items.nameKey(carried.thingOf(canonWorld, e).name) === items.nameKey(named))
+    );
+  return found ? { verb: 'item', targets: [], params: { act: 'use', item: found.id } } : null;
+}
+
 /** What an action does, or why it can't be done; nothing is paid yet. */
-function plan(canonWorld, save, action) {
+function plan(canonWorld, save, action, { dice = () => 1 } = {}) {
+  if (action.act === 'use') return planUse(canonWorld, save, action, dice);
   return (isOwn(action.act) ? planOwn : planWorld)(canonWorld, save, action);
 }
 
@@ -311,9 +389,9 @@ function plan(canonWorld, save, action) {
  * An action's resolution, its cost in AP spent (or with AP off the turn's
  * action used): the rules' own words, unnarrated unless the law answers it.
  */
-function resolve(canonWorld, save, action) {
+function resolve(canonWorld, save, action, { dice } = {}) {
   const no = (line) => ({ outcome: 'blocked', mutations: [], constraints: [line], plain: true });
-  const done = plan(canonWorld, save, action);
+  const done = plan(canonWorld, save, action, { dice });
   if (done.refused) return no(done.refused);
   const { map } = maps.positionOf(canonWorld, save);
   const paid = adjudicate().payFor(save, canonWorld, map, done.priced, 'item ' + action.act);
@@ -327,4 +405,4 @@ function resolve(canonWorld, save, action) {
   };
 }
 
-module.exports = { read, isOwn, targetsOf, saysOf, plan, resolve };
+module.exports = { read, isOwn, targetsOf, saysOf, typed, plan, resolve };
