@@ -56,7 +56,7 @@ afterAll(async () => {
 const PHONE = devices['iPhone 13'] || { viewport: { width: 390, height: 844 }, hasTouch: true };
 const DESKTOP = { viewport: { width: 1280, height: 900 } };
 const PLAYER = { apps: ['palaestra'] };
-const APP_ADMIN = { apps: ['palaestra'], roles: { palaestra: 'admin' } };
+const APP_ADMIN = { apps: ['palaestra'], roles: { palaestra: 'admin' }, passkey: true };
 
 const player = (name, over = {}) => ({
   name,

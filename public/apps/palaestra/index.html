@@ -62,6 +62,12 @@
           </p>
         </div>
 
+        <!-- An app admin signed in without a passkey or a second step (S-406) -->
+        <p class="pal-card hidden" id="pal-weak-admin">
+          Your admin tools need a stronger sign-in: a passkey, or your authenticator app.
+          <a href="/account/">Open your Account page</a> to use one.
+        </p>
+
         <!-- Admin entry points: for an app admin only (Players by P-201,
              Leagues by P-202). -->
         <nav class="pal-dock hidden" id="pal-admin" aria-label="Admin">
@@ -249,6 +255,7 @@
 
     <!-- Shared header component -->
     <script src="/js/components/app-header.js"></script>
+    <script src="/js/strong-session.js"></script>
 
     <!-- The Palaestra's modules, in dependency order -->
     <script src="/apps/palaestra/js/config.js"></script>

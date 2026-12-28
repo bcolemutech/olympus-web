@@ -245,6 +245,31 @@ function site() {
     await context.close();
   });
 
+  test('an app admin with only a password is told, and a new passkey opens their tools (S-406)', async () => {
+    if (!browser) return;
+    const { email } = await makeUser();
+    const { context, page, errors, answers } = await openBrowser();
+    await openAccount(page, email);
+    await page.waitForSelector('#strong-card:not(.hidden)');
+    expect(await page.isVisible('#strong-btn')).toBe(false);
+    await addPasskey(page);
+    await page.waitForSelector('#strong-btn:not(.hidden)');
+
+    // Not answered: nothing is lost, and it can be tried again.
+    await answers(false);
+    await page.click('#strong-btn');
+    await page.waitForFunction(() => document.getElementById('strong-btn').disabled);
+    await answers(true);
+    await page.waitForSelector('#strong-card', { state: 'hidden' });
+    expect(await page.textContent('#notice')).toMatch(/admin tools are open/);
+    expect(await tokenOf(page)).toMatchObject({ email, passkey: true });
+    await page.reload();
+    await page.waitForSelector('#passkeys-list li');
+    expect(await page.isVisible('#strong-card')).toBe(false);
+    expect(errors).toEqual([]);
+    await context.close();
+  });
+
   test('a passkey picked from the browser’s autofill signs in', async () => {
     if (!browser) return;
     const { email } = await makeUser();

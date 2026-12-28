@@ -146,7 +146,7 @@ const run = (name, options, fn) =>
 
 const queries = (page) => page.evaluate(() => window.__queries);
 const PLAYER = { apps: ['palaestra'] };
-const APP_ADMIN = { apps: ['palaestra'], roles: { palaestra: 'admin' } };
+const APP_ADMIN = { apps: ['palaestra'], roles: { palaestra: 'admin' }, passkey: true };
 
 describe('getting in', () => {
   run('a user without the claim is sent back to the Grand Hall', { claims: {} }, async (page) => {
@@ -177,6 +177,24 @@ describe('getting in', () => {
       await expect(page.locator('h1:visible').innerText()).resolves.toMatch(/The Palaestra/i);
     }
   );
+});
+
+describe('an app admin signed in with only a password (S-406)', () => {
+  const { passkey: _, ...WEAK } = APP_ADMIN;
+  run('has what a player has, and is told why', { claims: WEAK, uid: 'bea' }, async (page) => {
+    await page.locator('.pal-league').first().waitFor();
+    await expect(page.locator('#pal-weak-admin').innerText()).resolves.toMatch(/passkey/);
+    await expect(page.locator('#pal-weak-admin a').getAttribute('href')).resolves.toBe('/account/');
+    await expect(page.locator('#pal-admin').isHidden()).resolves.toBe(true);
+    await expect(page.locator('.pal-tag').first().innerText()).resolves.toMatch(/Player/i);
+    // Only the leagues the rules let them read are asked for.
+    expect((await queries(page)).filter((q) => !q.wheres.length)).toEqual([]);
+  });
+
+  run('a strong session shows no such word', { claims: APP_ADMIN, uid: 'boss' }, async (page) => {
+    await page.locator('#pal-admin:not(.hidden)').waitFor();
+    await expect(page.locator('#pal-weak-admin').isHidden()).resolves.toBe(true);
+  });
 });
 
 describe('a player’s home screen', () => {

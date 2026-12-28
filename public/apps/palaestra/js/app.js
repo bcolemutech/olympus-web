@@ -16,16 +16,19 @@
   // still opens the page
   // (P-304). They only shape what is shown: the rules decide what is read,
   // and every write is a callable's, which checks the token afresh.
+  // `strong` is whether the session may use the app admin's role (S-406): in
+  // another its holder has what a player, or a league's admin, has.
   var CLAIMS_KEY = 'palaestra.claims.';
   function claimsOf(user) {
     return user.getIdTokenResult().then(
       function (token) {
-        var claims = token.claims || {};
+        var claims = {
+          apps: token.claims.apps || [],
+          roles: token.claims.roles || {},
+          strong: window.OlympusStrong.isStrong(token.claims),
+        };
         try {
-          window.localStorage.setItem(
-            CLAIMS_KEY + user.uid,
-            JSON.stringify({ apps: claims.apps || [], roles: claims.roles || {} })
-          );
+          window.localStorage.setItem(CLAIMS_KEY + user.uid, JSON.stringify(claims));
         } catch {
           // Storage blocked: nothing kept.
         }
@@ -68,7 +71,9 @@
           return;
         }
         var roles = claims.roles && typeof claims.roles === 'object' ? claims.roles : {};
-        state.roles.appAdmin = roles.palaestra === 'admin';
+        var holdsRole = roles.palaestra === 'admin';
+        state.roles.appAdmin = holdsRole && claims.strong === true;
+        Palaestra.show(Palaestra.$('pal-weak-admin'), holdsRole && !state.roles.appAdmin);
 
         // The scorer's calls left on the phone, from before a reload, go now.
         Palaestra.outbox.start(user.uid);

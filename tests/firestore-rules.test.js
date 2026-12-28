@@ -1445,7 +1445,9 @@ describe('apps — Firestore Security Rules', function () {
     });
 
     // User with admin: true custom claim
-    adminDb = testEnv.authenticatedContext('admin-user', { admin: true }).firestore();
+    adminDb = testEnv
+      .authenticatedContext('admin-user', { admin: true, passkey: true })
+      .firestore();
 
     // User with the apps: ['symposium'] claim but not admin
     appUserDb = testEnv.authenticatedContext('app-user', { apps: ['symposium'] }).firestore();
@@ -1468,6 +1470,11 @@ describe('apps — Firestore Security Rules', function () {
 
     it('allows read for an admin user without the app claim', async function () {
       await assertSucceeds(getDoc(doc(adminDb, 'apps', 'symposium')));
+    });
+
+    it('denies read for an admin signed in with only a password (S-406)', async function () {
+      var weak = testEnv.authenticatedContext('admin-user', { admin: true }).firestore();
+      await assertFails(getDoc(doc(weak, 'apps', 'symposium')));
     });
 
     it('denies read for an authenticated user with no claims', async function () {
@@ -1967,11 +1974,33 @@ describe('admin_audit — Firestore Security Rules', function () {
       });
     });
     clients = {
-      admin: testEnv.authenticatedContext('admin-001', { admin: true }).firestore(),
+      admin: testEnv
+        .authenticatedContext('admin-001', { admin: true, passkey: true })
+        .firestore(),
+      // The same admin, with a code from an authenticator app as a second step.
+      adminByCode: testEnv
+        .authenticatedContext('admin-001', {
+          admin: true,
+          firebase: { sign_in_provider: 'password', sign_in_second_factor: 'totp' },
+        })
+        .firestore(),
+      // With only a password.
+      weakAdmin: testEnv
+        .authenticatedContext('admin-001', {
+          admin: true,
+          passkey: false,
+          firebase: { sign_in_provider: 'password' },
+        })
+        .firestore(),
+      strongUser: testEnv.authenticatedContext('user-002', { passkey: true }).firestore(),
       // The one an entry is about, and an app's admin, are not Olympus admins.
       target: testEnv.authenticatedContext('user-001', { apps: ['admin'] }).firestore(),
       appAdmin: testEnv
-        .authenticatedContext('chief-001', { apps: ['palaestra'], roles: { palaestra: 'admin' } })
+        .authenticatedContext('chief-001', {
+          apps: ['palaestra'],
+          roles: { palaestra: 'admin' },
+          passkey: true,
+        })
         .firestore(),
       nobody: testEnv.unauthenticatedContext().firestore(),
     };
@@ -1981,12 +2010,14 @@ describe('admin_audit — Firestore Security Rules', function () {
     await testEnv.cleanup();
   });
 
-  it('lets an admin read and list it', async function () {
-    await assertSucceeds(getDoc(doc(clients.admin, 'admin_audit', 'one')));
-    await assertSucceeds(getDocs(collection(clients.admin, 'admin_audit')));
-  });
+  for (const who of ['admin', 'adminByCode']) {
+    it('lets an ' + who + ' read and list it', async function () {
+      await assertSucceeds(getDoc(doc(clients[who], 'admin_audit', 'one')));
+      await assertSucceeds(getDocs(collection(clients[who], 'admin_audit')));
+    });
+  }
 
-  for (const who of ['target', 'appAdmin', 'nobody']) {
+  for (const who of ['weakAdmin', 'strongUser', 'target', 'appAdmin', 'nobody']) {
     it('denies ' + who + ' reading it', async function () {
       await assertFails(getDoc(doc(clients[who], 'admin_audit', 'one')));
       await assertFails(getDocs(collection(clients[who], 'admin_audit')));

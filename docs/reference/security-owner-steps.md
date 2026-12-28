@@ -125,8 +125,26 @@ Any other way in still works: they sign in and remove that passkey on the Accoun
 
 Nothing to turn on. Once it is deployed, open a user in the Pantheon to see how they sign in, and the **Audit** tab for the log, which starts empty. Changes made by command or in the Firebase console are not in it.
 
+## S-406: strong sign-in for admins
+
+Do step 1 **before** S-406 is merged. Nothing here can stop you signing in: without it, only the admin tools stay shut until you add one.
+
+### 1. Have your own way in
+
+- On https://bcoletech.com/account/ add a passkey, an authenticator app, or best both, leave Olympus, and sign in with it. The authenticator is asked for at every password or Google sign-in, so it also stops anyone who has your password.
+- Ask anyone else with an admin role to do the same.
+
+### 2. After it is deployed
+
+- Sign in with the passkey, or with the code, and open the Pantheon. Signed in with only a password or Google, you are sent to the Account page, which opens the tools once you use one.
+- On https://olympus-dfa00.web.app and preview channels, passkeys don't work: the admin tools there need the authenticator app.
+- Assistants already connected to the Palaestra stay connected.
+
+### If you lose them all
+
+You can still sign in with your password (after taking a lost authenticator off by the command under S-403) and add new ones on the Account page.
+
 ## For the stories that follow
 
 - **S-203/S-204 (CSP):** the vendored Auth SDK loads Google's script `https://apis.google.com/js/api.js` for the Google pop-up, the sign-in frame from the project's `firebaseapp.com` domain, and, with App Check (S-301), reCAPTCHA from `https://www.google.com/recaptcha/`; the password pages (S-402) call `https://api.pwnedpasswords.com/` (`connect-src`). The policy has to allow them.
-- **S-406 (strong sign-in):** a passkey session's token has `passkey: true`. It is not `amr`, which Firebase reserves. `resetUserFactors` is among the admin callables to cover.
 - **S-301 (App Check):** the passkey callables are called while signed out, so they need it most.

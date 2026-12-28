@@ -285,6 +285,7 @@ exports.passkeyRemove = onCall(async (request) => passkeyService().remove(reques
 const { sendPasswordSetupEmail } = require('./password-setup');
 const { createAdminAudit } = require('./admin/audit');
 const { factorsOf, clearFactors } = require('./admin/factors');
+const { isStrongSession, strongSessionRequired } = require('./admin/strong');
 const { registry: mcpRegistry } = require('./mcp/registry');
 
 // Every change below is recorded in `admin_audit`, by who made it (S-407).
@@ -318,7 +319,7 @@ async function endUserSessions(uid, appIds = null) {
   }
 }
 
-/** Validates that the caller has the admin custom claim. */
+/** Validates that the caller has the admin custom claim, in a strong session (S-406). */
 function requireAdmin(request) {
   if (!request.auth) {
     throw new HttpsError('unauthenticated', 'You must be signed in to call this function.');
@@ -326,6 +327,7 @@ function requireAdmin(request) {
   if (!request.auth.token.admin) {
     throw new HttpsError('permission-denied', 'Only admins can perform this action.');
   }
+  if (!isStrongSession(request.auth.token)) throw strongSessionRequired();
 }
 
 /**
@@ -450,12 +452,7 @@ exports.removeAdminRole = onCall(async (request) => {
  * emailPrefix filtering is applied after fetching each page.
  */
 exports.listUsers = onCall(async (request) => {
-  if (!request.auth) {
-    throw new HttpsError('unauthenticated', 'You must be signed in to call this function.');
-  }
-  if (!request.auth.token.admin) {
-    throw new HttpsError('permission-denied', 'Only admins can list users.');
-  }
+  requireAdmin(request);
 
   const { pageToken, emailPrefix } = request.data || {};
   const prefix =
@@ -830,27 +827,27 @@ function palaestraPlayers() {
 
 // Add a player, or an array of them (`{ players: [...] }`), with a seed rating.
 exports.palaestraCreatePlayer = onCall(async (request) =>
-  palaestraPlayers().create(palaestraAccess.callerOf(request), request.data || {})
+  palaestraAccess.serve(request, (caller, data) => palaestraPlayers().create(caller, data))
 );
 
 // Change a player's name, nickname, or (while provisional) seed.
 exports.palaestraUpdatePlayer = onCall(async (request) =>
-  palaestraPlayers().update(palaestraAccess.callerOf(request), request.data || {})
+  palaestraAccess.serve(request, (caller, data) => palaestraPlayers().update(caller, data))
 );
 
 // Fold a duplicate player into a keeper.
 exports.palaestraMergePlayers = onCall({ timeoutSeconds: 120 }, async (request) =>
-  palaestraPlayers().merge(palaestraAccess.callerOf(request), request.data || {})
+  palaestraAccess.serve(request, (caller, data) => palaestraPlayers().merge(caller, data))
 );
 
 // Link a player to an Olympus account, or unlink it.
 exports.palaestraLinkPlayerAccount = onCall(async (request) =>
-  palaestraPlayers().link(palaestraAccess.callerOf(request), request.data || {})
+  palaestraAccess.serve(request, (caller, data) => palaestraPlayers().link(caller, data))
 );
 
 // Invite a person by email to claim a player's record (PL7).
 exports.palaestraInvitePlayer = onCall(async (request) =>
-  palaestraPlayers().invite(palaestraAccess.callerOf(request), request.data || {})
+  palaestraAccess.serve(request, (caller, data) => palaestraPlayers().invite(caller, data))
 );
 
 let _palaestraLeagues;
@@ -866,22 +863,22 @@ function palaestraLeagues() {
 
 // Make a league (app admins only): a name, settings over the defaults, admins.
 exports.palaestraCreateLeague = onCall(async (request) =>
-  palaestraLeagues().create(palaestraAccess.callerOf(request), request.data || {})
+  palaestraAccess.serve(request, (caller, data) => palaestraLeagues().create(caller, data))
 );
 
 // Change a league's name, status, settings or admins (P-202).
 exports.palaestraUpdateLeague = onCall(async (request) =>
-  palaestraLeagues().update(palaestraAccess.callerOf(request), request.data || {})
+  palaestraAccess.serve(request, (caller, data) => palaestraLeagues().update(caller, data))
 );
 
 // Add players to a league, or remove them (LG11); keeps its pairings in step.
 exports.palaestraSetLeaguePlayers = onCall({ timeoutSeconds: 120 }, async (request) =>
-  palaestraLeagues().setPlayers(palaestraAccess.callerOf(request), request.data || {})
+  palaestraAccess.serve(request, (caller, data) => palaestraLeagues().setPlayers(caller, data))
 );
 
 // Move a league on one cycle by hand (P-401; league admins and app admins).
 exports.palaestraAdvanceCycle = onCall(async (request) =>
-  palaestraLeagues().advance(palaestraAccess.callerOf(request), request.data || {})
+  palaestraAccess.serve(request, (caller, data) => palaestraLeagues().advance(caller, data))
 );
 
 let _palaestraRaces;
@@ -897,7 +894,7 @@ function palaestraRaces() {
 // The race two players would play, and its odds, without locking it (P-204):
 // any palaestra user, under a league's settings they may read, or the defaults.
 exports.palaestraPreviewRace = onCall(async (request) =>
-  palaestraRaces().preview(palaestraAccess.callerOf(request), request.data || {})
+  palaestraAccess.serve(request, (caller, data) => palaestraRaces().preview(caller, data))
 );
 
 let _palaestraMatches;
@@ -911,33 +908,33 @@ function palaestraMatches() {
 // Start a match from a pairing, its race locked (P-205): one of its players,
 // a league admin or an app admin.
 exports.palaestraStartMatch = onCall(async (request) =>
-  palaestraMatches().start(palaestraAccess.callerOf(request), request.data || {})
+  palaestraAccess.serve(request, (caller, data) => palaestraMatches().start(caller, data))
 );
 
 // Record a live match's final score, held to its race.
 exports.palaestraRecordResult = onCall(async (request) =>
-  palaestraMatches().record(palaestraAccess.callerOf(request), request.data || {})
+  palaestraAccess.serve(request, (caller, data) => palaestraMatches().record(caller, data))
 );
 
 // Score one rack of a live match, keyed by its number (P-302): one of its
 // players, a league admin or an app admin.
 exports.palaestraRecordGame = onCall(async (request) =>
-  palaestraMatches().recordGame(palaestraAccess.callerOf(request), request.data || {})
+  palaestraAccess.serve(request, (caller, data) => palaestraMatches().recordGame(caller, data))
 );
 
 // Take back a live match's last rack (P-302).
 exports.palaestraUndoGame = onCall(async (request) =>
-  palaestraMatches().undoGame(palaestraAccess.callerOf(request), request.data || {})
+  palaestraAccess.serve(request, (caller, data) => palaestraMatches().undoGame(caller, data))
 );
 
 // Replace a match's racks (P-303): its players while live, the admins once final.
 exports.palaestraEditGames = onCall(async (request) =>
-  palaestraMatches().editGames(palaestraAccess.callerOf(request), request.data || {})
+  palaestraAccess.serve(request, (caller, data) => palaestraMatches().editGames(caller, data))
 );
 
 // Correct a final score (admins); the ratings refit through the trigger.
 exports.palaestraEditMatch = onCall(async (request) =>
-  palaestraMatches().edit(palaestraAccess.callerOf(request), request.data || {})
+  palaestraAccess.serve(request, (caller, data) => palaestraMatches().edit(caller, data))
 );
 
 // Forfeit a pairing or its live match (P-402, CY4): a player for themselves, an
@@ -953,19 +950,19 @@ function palaestraForfeits() {
 }
 
 exports.palaestraForfeit = onCall(async (request) =>
-  palaestraForfeits().forfeit(palaestraAccess.callerOf(request), request.data || {})
+  palaestraAccess.serve(request, (caller, data) => palaestraForfeits().forfeit(caller, data))
 );
 
 // The pairings owing the league's overdue-after past cycles, each with LG10's
 // suggested choice (league admins and app admins).
 exports.palaestraOverdueReport = onCall(async (request) =>
-  palaestraForfeits().report(palaestraAccess.callerOf(request), request.data || {})
+  palaestraAccess.serve(request, (caller, data) => palaestraForfeits().report(caller, data))
 );
 
 // Apply the maintenance sweep's rows: every past cycle owed settled by a forfeit
 // per cycle or a waiver (CY2); a moved row is refused and the rest applied.
 exports.palaestraApplySweep = onCall({ timeoutSeconds: 240 }, async (request) =>
-  palaestraForfeits().sweep(palaestraAccess.callerOf(request), request.data || {})
+  palaestraAccess.serve(request, (caller, data) => palaestraForfeits().sweep(caller, data))
 );
 
 // Tournaments (P-502, §8): set up by a league's admins or app admins, every
@@ -983,31 +980,31 @@ function palaestraTournaments() {
 }
 
 exports.palaestraCreateTournament = onCall(async (request) =>
-  palaestraTournaments().create(palaestraAccess.callerOf(request), request.data || {})
+  palaestraAccess.serve(request, (caller, data) => palaestraTournaments().create(caller, data))
 );
 
 exports.palaestraSetEntrants = onCall(async (request) =>
-  palaestraTournaments().setEntrants(palaestraAccess.callerOf(request), request.data || {})
+  palaestraAccess.serve(request, (caller, data) => palaestraTournaments().setEntrants(caller, data))
 );
 
 exports.palaestraStartTournament = onCall(async (request) =>
-  palaestraTournaments().start(palaestraAccess.callerOf(request), request.data || {})
+  palaestraAccess.serve(request, (caller, data) => palaestraTournaments().start(caller, data))
 );
 
 // Forfeit one tournament match, or withdraw: players for themselves, admins
 // for anyone (TO7; P-503).
 exports.palaestraTournamentForfeit = onCall(async (request) =>
-  palaestraTournaments().forfeit(palaestraAccess.callerOf(request), request.data || {})
+  palaestraAccess.serve(request, (caller, data) => palaestraTournaments().forfeit(caller, data))
 );
 
 // Delete a tournament in setup, or cancel a live one (D19; P-503).
 exports.palaestraCancelTournament = onCall(async (request) =>
-  palaestraTournaments().cancel(palaestraAccess.callerOf(request), request.data || {})
+  palaestraAccess.serve(request, (caller, data) => palaestraTournaments().cancel(caller, data))
 );
 
 // Void a live or final match (admins); its pairing gives the count back.
 exports.palaestraVoidMatch = onCall(async (request) =>
-  palaestraMatches().void(palaestraAccess.callerOf(request), request.data || {})
+  palaestraAccess.serve(request, (caller, data) => palaestraMatches().void(caller, data))
 );
 
 let _palaestraRatings;
@@ -1034,7 +1031,7 @@ exports.palaestraOnMatchWrite = onDocumentWritten(
 
 // Refit every rating now (app admins), e.g. after a seed changes.
 exports.palaestraRecompute = onCall({ timeoutSeconds: 240 }, async (request) =>
-  palaestraRatings().recompute(palaestraAccess.callerOf(request))
+  palaestraAccess.serve(request, (caller) => palaestraRatings().recompute(caller))
 );
 
 /**

@@ -34,7 +34,7 @@ Categories/subcategories
 
 ## `apps/{appId}`
 
-**Access:** `hasApp(appId)` or admin
+**Access:** `hasApp(appId)`, or an admin in a [strong session](account.md#strong-sign-in-for-admins-s-406)
 
 App registry
 
@@ -109,7 +109,7 @@ A tournament (P-502, `functions/palaestra/tournaments.js`) is `{ leagueId, name,
 
 ## `palaestra_audit/{entryId}`
 
-**Access:** App admins, and a league's admins for the entries that name their league (`leagueId`, null for an entry outside any league); every client write denied (P-102)
+**Access:** App admins (in a [strong session](account.md#strong-sign-in-for-admins-s-406), here and in every Palaestra collection), and a league's admins for the entries that name their league (`leagueId`, null for an entry outside any league); every client write denied (P-102)
 
 The Palaestra's change log: `actor`, `action`, `leagueId`, `target`, `before`, `after` and `at`. A league admin lists theirs by `where('leagueId', '==', id)`. The Audit screen and tab (P-403) read it newest first, 50 at a time, filtered by league (`== id`, or `== null` for entries outside any league), `action`, `actor` (`in [uid, 'mcp:' + uid]`, so the connector's changes for an account come with its own) and a range of `at`, each combination served by a composite index ending in `at` descending (`leagueId`, `action`, `actor` and every pair of them, in `firestore.indexes.json`). The rules are unchanged: a league admin's query must name its league.
 
@@ -219,7 +219,7 @@ Scriptorium notes, via MCP (`list_notes` pages titles and dates without bodies b
 
 ## `admin_audit/{id}`
 
-**Access:** Olympus admins, read only
+**Access:** Olympus admins in a [strong session](account.md#strong-sign-in-for-admins-s-406), read only
 
 The Pantheon's change log (S-407, `functions/admin/audit.js`), one entry per change: `actor` and `target` (`{ uid, email }`), `action`, `before`, `after`, `failed` and `at`. Actions: `admin.grant`, `admin.remove`, `access.set` (`apps`), `role.set` (`appId`, `role`), `user.disable`, `user.enable`, `user.invite`, `factors.reset` (how many authenticators, the passkeys' names). The entry is written before the change, which isn't made if the entry can't be; `failed: true` marks a change that then didn't finish.
 

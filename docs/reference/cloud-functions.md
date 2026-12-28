@@ -4,49 +4,49 @@ Every function exported from `functions/index.js`, in full. [`CLAUDE.md`](../../
 
 ## `setAdminRole`
 
-**Who can call:** Admin only
+**Who can call:** Admin only, in a [strong session](account.md#strong-sign-in-for-admins-s-406)
 
 Grant admin custom claim
 
 ## `removeAdminRole`
 
-**Who can call:** Admin only
+**Who can call:** Admin only, in a [strong session](account.md#strong-sign-in-for-admins-s-406)
 
 Revoke admin custom claim
 
 ## `listUsers`
 
-**Who can call:** Admin only
+**Who can call:** Admin only, in a [strong session](account.md#strong-sign-in-for-admins-s-406)
 
 List all Auth users
 
 ## `inviteUser`
 
-**Who can call:** Admin only
+**Who can call:** Admin only, in a [strong session](account.md#strong-sign-in-for-admins-s-406)
 
 Create new user account
 
 ## `manageAccess`
 
-**Who can call:** Admin only
+**Who can call:** Admin only, in a [strong session](account.md#strong-sign-in-for-admins-s-406)
 
 Add/remove app from user's claims
 
 ## `setUserAppRole`
 
-**Who can call:** Admin only
+**Who can call:** Admin only, in a [strong session](account.md#strong-sign-in-for-admins-s-406)
 
 Set or remove a user's role in one app (P-101): `{ uid, appId, role }` sets `roles[appId] = role` in the user's custom claims, and `role: null` removes it (an empty `roles` map is dropped). The roles each app allows are listed in `functions/app-roles.js` (`palaestra: ['admin']`); any other app or role is refused. The user's other claims (`admin`, `apps`, other roles) are kept, and `manageAccess`, `setAdminRole` and `removeAdminRole` keep `roles` in turn. Returns `{ roles }`. The Pantheon's role controls call it; its copy of the list is `Pantheon.APP_ROLES` in `public/apps/admin/js/state.js`, and a test fails if the two differ
 
 ## `setUserDisabled`
 
-**Who can call:** Admin only
+**Who can call:** Admin only, in a [strong session](account.md#strong-sign-in-for-admins-s-406)
 
 Enable/disable a user. Disabling ends their sessions and every connected assistant (S-407)
 
 ## `resetUserFactors`
 
-**Who can call:** Admin only, for anyone but themselves
+**Who can call:** Admin only, in a [strong session](account.md#strong-sign-in-for-admins-s-406), for anyone but themselves
 
 For a user locked out of their account (S-407, LG6): `{ uid }` removes their authenticator app and every passkey, ends their sessions, and emails them a link to set a password. Returns `{ factors, emailSent }`; if the email can't be sent the reset stands. `listUsers` gives each user's `factors`: `{ password, google, authenticators: [{ name, addedAt }], passkeys: [{ name, addedAt, lastUsedAt }] }`.
 
@@ -221,7 +221,7 @@ The link carries a download token and lasts an hour: the export queues `museExpo
 
 ## `palaestraCreatePlayer` / `palaestraUpdatePlayer` / `palaestraMergePlayers` / `palaestraLinkPlayerAccount` / `palaestraInvitePlayer`
 
-**Who can call:** `palaestra` claim. App admins (`roles.palaestra` is `'admin'`) may do everything; a league admin (named in a league's `admins`) may update, link and invite the players in their leagues and merge two whose leagues they all run. Adding a player is for app admins (P-201). Each returns `{ success, message, data }` and leaves one entry in `palaestra_audit` (`functions/palaestra/audit.js`, written in the same batch or transaction as the change; `leagueId` null; no emails are stored, the log's included). The code is `functions/palaestra/players.js`; `access.js` says who is calling.
+**Who can call:** `palaestra` claim. App admins (`roles.palaestra` is `'admin'`, and counted only in a [strong session](account.md#strong-sign-in-for-admins-s-406), here and in every Palaestra callable) may do everything; a league admin (named in a league's `admins`) may update, link and invite the players in their leagues and merge two whose leagues they all run. Adding a player is for app admins (P-201). Each returns `{ success, message, data }` and leaves one entry in `palaestra_audit` (`functions/palaestra/audit.js`, written in the same batch or transaction as the change; `leagueId` null; no emails are stored, the log's included). The code is `functions/palaestra/players.js`; `access.js` says who is calling.
 
 - `palaestraCreatePlayer`: `{ name, nickname?, seedRating? }` or `{ players: [...] }` (1 to 100, all or none). Name 1 to 60 characters, nickname up to 40, seed a whole number from `SEED_MIN` 100 to `SEED_MAX` 900 (default `DEFAULT_SEED` 400). A new player has `uid` null, no league, no games, `fitRating` and `displayRating` equal to the seed, and the tier and `provisional` that follow. Returns `{ players }`
 - `palaestraUpdatePlayer`: `{ playerId, name?, nickname?, seedRating? }` (a nickname of null or empty clears it). The seed changes only while the player is provisional (under 30 games); the shown rating blends seed and fit as in §4.2 and the tier follows. The player's league standings rows take the new name, rating and tier. Changing nothing says so and logs nothing. Returns `{ player }`
@@ -330,7 +330,7 @@ The Account page's list (`id`, `name`, `createdAt`, `lastUsedAt`), a new name (1
 
 MCP connectors (Scriptorium, Cartographer, Muse, Palaestra) and the OAuth server
 
-**An app that asks more than its claim** (P-207): `registerApp(appId, { tools, requires })`, where `requires` is `{ allows(claims), refusal }` over the user's custom claims (`functions/mcp/registry.js`). The consent page refuses it with `refusal` (403 `access_denied`, audited `authorization_denied` with reason `no_role`), a refresh drops it from the user's entitlements (so the grant is revoked), and every request to it reads the user's claims as they are now (`getClaims`, one Auth read) and is refused with 403 `access_denied` if they fall short (audited `access_rejected`, `no_role`). `handleAppRequest` throws rather than serve such an app without `getClaims`.
+**An app that asks more than its claim** (P-207; its consent also needs a [strong session](account.md#strong-sign-in-for-admins-s-406), S-406): `registerApp(appId, { tools, requires })`, where `requires` is `{ allows(claims), refusal }` over the user's custom claims (`functions/mcp/registry.js`). The consent page refuses it with `refusal` (403 `access_denied`, audited `authorization_denied` with reason `no_role`), a refresh drops it from the user's entitlements (so the grant is revoked), and every request to it reads the user's claims as they are now (`getClaims`, one Auth read) and is refused with 403 `access_denied` if they fall short (audited `access_rejected`, `no_role`). `handleAppRequest` throws rather than serve such an app without `getClaims`.
 
 **NPC types (L-751; `functions/loom-canon/npc-types.js`, `functions/mcp/apps/cartographer/npc-type-tools.js`):** `set_npc_types` changes a world's types: `set` whole entries by id (a built-in renamed, hidden or given other rules, interactions (and `interactionRules`, L-754) or a guard's challenge, checked against the world's system as a wary figure's is; a world's own marked `custom: true` with a label), `remove` ids (a built-in put back; a world's own taken away, refused while anyone has it); hiding a type someone has warns. `add_character` and `update_character` take `types` and `rules` (null or [] clears), `place_figures` a group's, checked against the world's types (unknown or hidden refused); `update_world` and `update_faction` take `laws` ("" clears). `get_world` lists every type with how many people have it, and the laws that apply where no realm has its own; `get_faction` its laws; `get_character` and a map's figures their types with labels. Grading adds `character.types` and `settlement.types` (rubric 19; need `types` in `list_work`).
 

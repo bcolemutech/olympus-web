@@ -39,6 +39,15 @@ const accepts = (secret, code) =>
 const claims = (idToken) =>
   JSON.parse(Buffer.from(idToken.split('.')[1], 'base64url').toString('utf8'));
 
+// Google's token for a session that used its second step. The emulator's tokens
+// are unsigned, so this one is as good to it.
+function withSecondFactor(idToken) {
+  const [head, , signature] = idToken.split('.');
+  const body = claims(idToken);
+  body.firebase = { ...body.firebase, sign_in_second_factor: 'totp' };
+  return [head, Buffer.from(JSON.stringify(body)).toString('base64url'), signature].join('.');
+}
+
 function standInTotp() {
   const factors = new Map(); // localId → its authenticator
   const setups = new Map(); // sessionInfo → a secret not yet confirmed
@@ -108,7 +117,10 @@ function standInTotp() {
       if (!accepts(factor.secret, totpVerificationInfo.verificationCode))
         return refuse('INVALID_CODE');
       pending.delete(mfaPendingCredential);
-      return [200, { idToken: waiting.idToken, refreshToken: waiting.refreshToken }];
+      return [
+        200,
+        { idToken: withSecondFactor(waiting.idToken), refreshToken: waiting.refreshToken },
+      ];
     },
   };
 
