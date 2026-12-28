@@ -1,6 +1,6 @@
 // The Account page (S-402): who you are, how you sign in, and a new password.
 // The authenticator app (S-403) is in ./authenticator.js, passkeys (S-404) in
-// ./passkeys.js.
+// ./passkeys.js, and what an admin still needs (S-406) in ./strong.js.
 // It signs in through the shared module (/js/sign-in.js), on the vendored
 // modular SDK, and checks a new password with /js/password.js.
 
@@ -11,6 +11,7 @@ import {
 } from '/vendor/firebase/firebase-auth.js';
 import { attachAuthenticator, authenticatorOf } from './authenticator.js';
 import { attachPasskeys } from './passkeys.js';
+import { attachStrong } from './strong.js';
 import { confirmCode } from './confirm.js';
 
 const $ = (id) => document.getElementById(id);
@@ -88,8 +89,14 @@ async function main() {
   const me = () => auth.currentUser;
   let passkeys = [];
 
+  const strong = attachStrong(me, { show });
+  function changed() {
+    listHowYouSignIn(me(), passkeys);
+    strong.update(passkeys).catch((error) => console.error('Strong sign-in:', error));
+  }
+
   $('acct-email').textContent = user.email || user.uid;
-  listHowYouSignIn(user, passkeys);
+  changed();
   const hasPassword = user.providerData.some((p) => p.providerId === 'password');
   $('password-card').classList.toggle('hidden', !hasPassword);
   $('no-password-card').classList.toggle('hidden', hasPassword);
@@ -97,12 +104,12 @@ async function main() {
     show,
     changed(names) {
       passkeys = names;
-      listHowYouSignIn(me(), passkeys);
+      changed();
     },
   });
   attachAuthenticator(me, {
     show,
-    changed: () => listHowYouSignIn(me(), passkeys),
+    changed,
     signedOut(text) {
       show('notice', text);
       for (const card of document.querySelectorAll('.acct-card')) card.classList.add('hidden');

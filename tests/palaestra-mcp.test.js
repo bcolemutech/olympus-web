@@ -229,7 +229,12 @@ describe('app admins only', () => {
       audit,
       isKnownApp: (appId) => registry.has(appId),
       refusal: (appId, c) => registry.refusal(appId, c),
-      verifyIdToken: async (uid) => ({ uid, ...(claims.get(uid) || {}) }),
+      needsStrongSession: (appId) => registry.needsStrongSession(appId),
+      // "boss" signed in with a passkey, "boss/weak" with only a password.
+      verifyIdToken: async (idToken) => {
+        const [uid, weak] = idToken.split('/');
+        return { uid, ...(claims.get(uid) || {}), strong: !weak };
+      },
     });
     // As functions/mcp/index.js re-checks on refresh: apps whose ask is met.
     const token = createTokenHandler({
@@ -285,6 +290,21 @@ describe('app admins only', () => {
     expect(new URL(ok.body.redirect).searchParams.get('code')).toBeTruthy();
     // The role without the app is no way in.
     expect((await approve('muse-only')).statusCode).toBe(403);
+  });
+
+  test('the consent page refuses an app admin signed in with only a password (S-406)', async () => {
+    const { approve, audit } = consent();
+    const res = await approve('boss/weak');
+    expect(res.statusCode).toBe(403);
+    expect(res.body).toEqual({
+      error: 'insufficient_user_authentication',
+      error_description: expect.stringMatching(/passkey or your authenticator app/),
+    });
+    expect(audit.events('authorization_denied')).toEqual([
+      expect.objectContaining({ uid: 'boss', appId: 'palaestra', reason: 'weak_session' }),
+    ]);
+    // Without the role, that is what is said.
+    expect((await approve('lea/weak')).body.error).toBe('access_denied');
   });
 
   test('a refresh after the role is taken away is refused', async () => {

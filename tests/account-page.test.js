@@ -407,6 +407,35 @@ describe('links to the Account page', () => {
       await context.close();
     });
 
+    test('an admin is told what it opens, and opens it with a code (S-406)', async () => {
+      if (!browser) return;
+      const { context, page, errors, localId, totp } = await start();
+      expect(await page.isVisible('#strong-card')).toBe(false); // not an admin
+      await admin({ localId, customAttributes: JSON.stringify({ admin: true }) });
+      await page.evaluate(() => window.OlympusSignIn.getIdToken(true));
+      await page.reload();
+      await page.waitForSelector('#strong-card:not(.hidden)');
+      expect(await page.textContent('#strong-how')).toMatch(/Add a passkey or an authenticator/);
+      expect(await page.isVisible('#strong-btn')).toBe(false);
+
+      await page.click('#totp-start');
+      await signInAgain(page);
+      await page.waitForSelector('#totp-setup:not(.hidden)');
+      const key = (await page.textContent('#totp-key')).replace(/\s/g, '');
+      await page.fill('#totp-code', totpCode(key));
+      await page.click('#totp-form [type="submit"]');
+      // Set up, it still has to be used.
+      await page.waitForSelector('#strong-btn:not(.hidden)');
+      expect(await page.textContent('#strong-how')).toMatch(/Sign in again with its code/);
+      await page.click('#strong-btn');
+      await signInAgain(page);
+      await giveCode(page, totpCode(totp.factorOf(localId).secret));
+      await page.waitForSelector('#strong-card', { state: 'hidden' });
+      expect(await notice(page)).toMatch(/admin tools are open/);
+      expect(errors).toEqual([]);
+      await context.close();
+    });
+
     test('is not set up without signing in again', async () => {
       if (!browser) return;
       const { context, page, totp } = await start();

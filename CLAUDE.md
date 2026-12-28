@@ -180,6 +180,7 @@ Access is controlled via Firebase custom claims. Users have an `apps[]` array an
 - `hasAdmin()` — checks `request.auth.token.admin == true`
 - `hasApp('symposium')` — checks if `'symposium'` is in the user's apps claim
 - `hasRole('palaestra', 'admin')` — checks the `roles` claim, a map of app to role (P-101); pair it with `hasApp`
+- `strongSession()` — signed in with a passkey or a second step (S-406). **Anything an admin role allows needs it too**: in rules, in callables (`requireAdmin`, or `isStrongSession` in `functions/admin/strong.js`) and on pages (`public/js/strong-session.js`)
 
 The Cloud Functions in `functions/index.js` manage these claims via `setAdminRole`, `removeAdminRole`, `manageAccess` and `setUserAppRole` (roles, from The Pantheon; the roles each app allows are in `functions/app-roles.js`).
 

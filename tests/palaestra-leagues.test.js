@@ -48,7 +48,7 @@ const { getFirestore } = require(
 const db = getFirestore();
 const call = (fn, data, auth) => functionsTest.wrap(fn)({ data, auth });
 
-const APP_ADMIN = { uid: 'boss', token: { apps: ['palaestra'], roles: { palaestra: 'admin' } } };
+const APP_ADMIN = { uid: 'boss', token: { apps: ['palaestra'], roles: { palaestra: 'admin' }, passkey: true } };
 const LEAGUE_ADMIN = { uid: 'lea', token: { apps: ['palaestra'] } }; // runs league 'tue'
 const PLAIN = { uid: 'pat', token: { apps: ['palaestra'] } };
 const NO_APP = { uid: 'nia', token: { apps: ['muse'], roles: { palaestra: 'admin' } } };

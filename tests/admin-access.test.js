@@ -30,6 +30,7 @@ jest.mock('../functions/password-setup', () => ({
 }));
 
 const functionsTest = require('firebase-functions-test')({ projectId: PROJECT }, null);
+const express = require('../functions/node_modules/express');
 const functions = require('../functions/index');
 const { getAuth } = require('../functions/node_modules/firebase-admin/lib/auth');
 const { getFirestore } = require('../functions/node_modules/firebase-admin/lib/firestore');
@@ -63,11 +64,30 @@ async function signIn({ email }) {
   );
   const body = await res.json();
   if (!res.ok) throw new Error(body.error.message);
-  const token = JSON.parse(Buffer.from(body.idToken.split('.')[1], 'base64url').toString());
+  return sessionOf(body.idToken);
+}
+
+// A callable's request, as the Functions SDK makes it from an ID token.
+function sessionOf(idToken) {
+  const token = JSON.parse(Buffer.from(idToken.split('.')[1], 'base64url').toString());
   return {
-    auth: { uid: body.localId, token },
-    rawRequest: { headers: { authorization: `Bearer ${body.idToken}` } },
+    auth: { uid: token.user_id, token },
+    rawRequest: { headers: { authorization: `Bearer ${idToken}` } },
   };
+}
+
+// The same user's session as a passkey begins it (functions/passkeys/service.js).
+async function signInStrong(user) {
+  const token = await getAuth().createCustomToken(user.uid, { passkey: true });
+  const res = await fetch(
+    `http://${AUTH_HOST}/identitytoolkit.googleapis.com/v1/accounts:signInWithCustomToken?key=fake`,
+    {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ token, returnSecureToken: true }),
+    }
+  );
+  return sessionOf((await res.json()).idToken);
 }
 
 const call = (name, data, session) =>
@@ -124,7 +144,7 @@ const SECOND_FACTOR = {
 
   beforeAll(async () => {
     adminUser = await makeUser({ admin: true, apps: ['admin'] });
-    admin = await signIn(adminUser);
+    admin = await signInStrong(adminUser);
   });
   beforeEach(() => {
     mockSent.length = 0;
@@ -132,49 +152,49 @@ const SECOND_FACTOR = {
   });
   afterAll(() => functionsTest.cleanup());
 
-  describe('the audit log', () => {
-    // Each: the call, and the entry it leaves.
-    const CHANGES = [
-      [
-        'setAdminRole',
-        (u) => ({ email: u.email }),
-        { action: 'admin.grant', before: { admin: false }, after: { admin: true } },
-      ],
-      [
-        'removeAdminRole',
-        (u) => ({ email: u.email }),
-        { action: 'admin.remove', before: { admin: false }, after: { admin: false } },
-      ],
-      [
-        'manageAccess',
-        (u) => ({ email: u.email, action: 'set', apps: ['muse'] }),
-        { action: 'access.set', before: { apps: ['symposium'] }, after: { apps: ['muse'] } },
-      ],
-      [
-        'setUserAppRole',
-        (u) => ({ uid: u.uid, appId: 'palaestra', role: 'admin' }),
-        {
-          action: 'role.set',
-          before: { appId: 'palaestra', role: null },
-          after: { appId: 'palaestra', role: 'admin' },
-        },
-      ],
-      [
-        'setUserDisabled',
-        (u) => ({ email: u.email, disabled: true }),
-        { action: 'user.disable', before: { disabled: false }, after: { disabled: true } },
-      ],
-      [
-        'resetUserFactors',
-        (u) => ({ uid: u.uid }),
-        {
-          action: 'factors.reset',
-          before: { authenticators: 0, passkeys: [] },
-          after: { authenticators: 0, passkeys: [] },
-        },
-      ],
-    ];
+  // Each: the call, and the entry it leaves.
+  const CHANGES = [
+    [
+      'setAdminRole',
+      (u) => ({ email: u.email }),
+      { action: 'admin.grant', before: { admin: false }, after: { admin: true } },
+    ],
+    [
+      'removeAdminRole',
+      (u) => ({ email: u.email }),
+      { action: 'admin.remove', before: { admin: false }, after: { admin: false } },
+    ],
+    [
+      'manageAccess',
+      (u) => ({ email: u.email, action: 'set', apps: ['muse'] }),
+      { action: 'access.set', before: { apps: ['symposium'] }, after: { apps: ['muse'] } },
+    ],
+    [
+      'setUserAppRole',
+      (u) => ({ uid: u.uid, appId: 'palaestra', role: 'admin' }),
+      {
+        action: 'role.set',
+        before: { appId: 'palaestra', role: null },
+        after: { appId: 'palaestra', role: 'admin' },
+      },
+    ],
+    [
+      'setUserDisabled',
+      (u) => ({ email: u.email, disabled: true }),
+      { action: 'user.disable', before: { disabled: false }, after: { disabled: true } },
+    ],
+    [
+      'resetUserFactors',
+      (u) => ({ uid: u.uid }),
+      {
+        action: 'factors.reset',
+        before: { authenticators: 0, passkeys: [] },
+        after: { authenticators: 0, passkeys: [] },
+      },
+    ],
+  ];
 
+  describe('the audit log', () => {
     test.each(CHANGES)('%s writes one entry', async (name, data, expected) => {
       const user = await makeUser({ apps: ['symposium'] });
       await call(name, data(user), admin);
@@ -224,6 +244,90 @@ const SECOND_FACTOR = {
       expect(entries.docs.map((d) => d.data().failed)).toEqual([true]);
       await expect(getAuth().getUserByEmail(email)).rejects.toMatchObject({
         code: 'auth/user-not-found',
+      });
+    });
+  });
+
+  describe('a strong session (S-406)', () => {
+    const WEAK = { code: 'failed-precondition', details: { reason: 'strong-session' } };
+    const EVERY = [
+      ...CHANGES.map(([name, data]) => [name, data]),
+      ['listUsers', () => ({})],
+      ['inviteUser', () => ({ email: `weak${Date.now()}@example.test` })],
+    ];
+
+    test.each(EVERY)('%s refuses an admin with only a password', async (name, data) => {
+      const user = await makeUser({ apps: ['symposium'] });
+      const err = await refusal(call(name, data(user), await signIn(adminUser)));
+      expect(err).toMatchObject(WEAK);
+      expect(err.message).toMatch(/Account page/);
+      expect(await entriesFor(user.uid)).toEqual([]);
+      expect(await claimsOf(user.uid)).toEqual({ apps: ['symposium'] });
+    });
+
+    test('a second step is as good as a passkey; either way it takes an admin', async () => {
+      const session = await signIn(adminUser);
+      session.auth.token.firebase.sign_in_second_factor = 'totp';
+      expect((await call('listUsers', {}, session)).users.length).toBeGreaterThan(0);
+      const other = await signInStrong(await makeUser({ apps: ['admin'] }));
+      expect(await refusal(call('listUsers', {}, other))).toMatchObject({
+        code: 'permission-denied',
+      });
+    });
+
+    test('an admin with only a password keeps everything that is not an admin’s', async () => {
+      const session = await signIn(adminUser);
+      expect(await refusal(call('mcpListConnections', {}, session))).toBeNull();
+      expect(await refusal(call('passkeyList', {}, session))).toBeNull();
+      // The way out is open: a passkey can be added.
+      session.rawRequest.headers.origin = 'http://localhost:5000';
+      expect(await refusal(call('passkeyRegisterBegin', {}, session))).toBeNull();
+    });
+
+    // Through the deployed function, since it is what reads the session.
+    describe('an assistant for the Palaestra’s admins', () => {
+      const REDIRECT = 'https://client.example.test/back';
+      let server;
+      let post;
+      beforeAll(async () => {
+        const app = express();
+        app.use(express.json(), functions.mcpServer);
+        server = app.listen(0, '127.0.0.1');
+        await new Promise((resolve) => server.once('listening', resolve));
+        post = async (path, body) => {
+          const res = await fetch(`http://127.0.0.1:${server.address().port}${path}`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(body),
+          });
+          return { status: res.status, body: await res.json() };
+        };
+      });
+      afterAll(() => new Promise((resolve) => server.close(resolve)));
+
+      test('is approved in a strong session, and in no other', async () => {
+        const client = await post('/register', { client_name: 'T', redirect_uris: [REDIRECT] });
+        const approve = (session, app) =>
+          post('/authorize', {
+            client_id: client.body.client_id,
+            redirect_uri: REDIRECT,
+            scope: `mcp:${app}`,
+            code_challenge: 'x'.repeat(43),
+            code_challenge_method: 'S256',
+            idToken: session.rawRequest.headers.authorization.slice('Bearer '.length),
+          });
+        const chief = await makeUser({
+          apps: ['palaestra', 'muse'],
+          roles: { palaestra: 'admin' },
+        });
+        const weak = await signIn(chief);
+        expect(await approve(weak, 'palaestra')).toMatchObject({
+          status: 403,
+          body: { error: 'insufficient_user_authentication' },
+        });
+        // Their other apps' assistants ask for nothing more than before.
+        expect((await approve(weak, 'muse')).status).toBe(200);
+        expect((await approve(await signInStrong(chief), 'palaestra')).status).toBe(200);
       });
     });
   });

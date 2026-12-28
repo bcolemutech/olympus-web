@@ -103,6 +103,9 @@ function createAuthorizeHandler(deps) {
     // refusal(appId, claims) -> why these claims (the decoded ID token) may
     // not connect an app that asks more than its claim, or null (P-207).
     refusal = () => null,
+    // needsStrongSession(appId) -> whether approving it takes a session begun
+    // with a passkey or a second step: `strong` on the decoded token (S-406).
+    needsStrongSession = () => false,
     audit = noopAuditLog,
     rateLimiter = unlimited,
     now = () => Date.now(),
@@ -260,6 +263,21 @@ function createAuthorizeHandler(deps) {
         reason: 'no_role',
       });
       return oauthError(res, 'access_denied', refused, 403);
+    }
+    if (needsStrongSession(appId) && decoded.strong !== true) {
+      await audit.record('authorization_denied', {
+        uid,
+        clientId: params.clientId,
+        appId,
+        reason: 'weak_session',
+      });
+      // RFC 9470's name for it; the consent page offers to sign in again.
+      return oauthError(
+        res,
+        'insufficient_user_authentication',
+        'This connector acts as an admin, so it needs a stronger sign-in: a passkey or your authenticator app.',
+        403
+      );
     }
 
     const code = generateAuthCode();

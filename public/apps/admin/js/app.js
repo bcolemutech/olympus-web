@@ -116,6 +116,12 @@
             window.location.href = '/';
             return;
           }
+          // Everything here is refused in a weak session (S-406): the Account
+          // page says why, and how to open it.
+          if (window.OlympusStrong.needsStrong(tokenResult.claims)) {
+            window.location.href = window.OlympusStrong.ACCOUNT;
+            return;
+          }
           Pantheon.start(user);
         })
         .catch(function () {

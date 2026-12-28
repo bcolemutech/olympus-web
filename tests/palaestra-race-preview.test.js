@@ -30,7 +30,7 @@ const preview = (data, auth) => functionsTest.wrap(functions.palaestraPreviewRac
 const refused = (promise, code, message) =>
   expect(promise).rejects.toMatchObject({ code, ...(message ? { message } : {}) });
 
-const APP_ADMIN = { uid: 'boss', token: { apps: ['palaestra'], roles: { palaestra: 'admin' } } };
+const APP_ADMIN = { uid: 'boss', token: { apps: ['palaestra'], roles: { palaestra: 'admin' }, passkey: true } };
 const MEMBER = { uid: 'u-ann', token: { apps: ['palaestra'] } }; // Ann, in 'tue'
 const LEAGUE_ADMIN = { uid: 'lea', token: { apps: ['palaestra'] } }; // runs 'tue'
 const OUTSIDER = { uid: 'pat', token: { apps: ['palaestra'] } };
