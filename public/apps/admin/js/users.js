@@ -185,14 +185,15 @@
         '<pre class="claims-json">' +
         Pantheon.users.escapeHtml(JSON.stringify(user.customClaims, null, 2)) +
         '</pre></div>' +
+        '<div class="detail-factors"></div>' +
         '<div class="detail-access-section">' +
         '<p class="detail-label">App Access</p>' +
         (user.email
           ? '<div class="access-checkboxes"><span class="muted">Loading apps&hellip;</span></div>' +
             '<div class="access-actions">' +
             '<button class="btn-primary access-save-btn" type="button">Save</button>' +
-            '<p class="access-notice muted">Changes take effect immediately on the backend. ' +
-            'The user may need to sign out and back in to see updated access in their session.</p>' +
+            '<p class="access-notice muted">Taking an app away signs the user out everywhere. ' +
+            'A new app shows once they reload the page.</p>' +
             '</div>' +
             '<div class="access-diff hidden">' +
             '<div class="diff-lines"></div>' +
@@ -216,6 +217,7 @@
 
       tr.parentNode.insertBefore(detailRow, tr.nextSibling);
 
+      Pantheon.factors.render(detailRow.querySelector('.detail-factors'), user);
       Pantheon.users.renderRoles(detailRow, user);
 
       if (user.email) {
@@ -477,7 +479,9 @@
           }
           var claimsEl = detailRow.querySelector('.claims-json');
           if (claimsEl) claimsEl.textContent = JSON.stringify(user.customClaims, null, 2);
-          successEl.textContent = 'Role updated. The user may need to sign out and back in.';
+          successEl.textContent = previous
+            ? 'Role updated. The user has been signed out everywhere.'
+            : 'Role updated. It shows once the user reloads the page.';
           successEl.classList.remove('hidden');
         })
         .catch(function (err) {

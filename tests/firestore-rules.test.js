@@ -1944,6 +1944,64 @@ describe('auth_passkeys and auth_challenges — Firestore Security Rules', funct
   }
 });
 
+describe('admin_audit — Firestore Security Rules', function () {
+  const { deleteDoc, collection, getDocs } = require('firebase/firestore');
+  var testEnv;
+  var clients;
+
+  beforeAll(async function () {
+    var hostAndPort = (process.env.FIRESTORE_EMULATOR_HOST || '127.0.0.1:8080').split(':');
+    testEnv = await initializeTestEnvironment({
+      projectId: PROJECT_ID,
+      firestore: {
+        rules: readFileSync(RULES_PATH, 'utf8'),
+        host: hostAndPort[0],
+        port: parseInt(hostAndPort[1], 10),
+      },
+    });
+    await testEnv.clearFirestore();
+    await testEnv.withSecurityRulesDisabled(async function (ctx) {
+      await setDoc(doc(ctx.firestore(), 'admin_audit', 'one'), {
+        action: 'access.set',
+        target: { uid: 'user-001' },
+      });
+    });
+    clients = {
+      admin: testEnv.authenticatedContext('admin-001', { admin: true }).firestore(),
+      // The one an entry is about, and an app's admin, are not Olympus admins.
+      target: testEnv.authenticatedContext('user-001', { apps: ['admin'] }).firestore(),
+      appAdmin: testEnv
+        .authenticatedContext('chief-001', { apps: ['palaestra'], roles: { palaestra: 'admin' } })
+        .firestore(),
+      nobody: testEnv.unauthenticatedContext().firestore(),
+    };
+  });
+
+  afterAll(async function () {
+    await testEnv.cleanup();
+  });
+
+  it('lets an admin read and list it', async function () {
+    await assertSucceeds(getDoc(doc(clients.admin, 'admin_audit', 'one')));
+    await assertSucceeds(getDocs(collection(clients.admin, 'admin_audit')));
+  });
+
+  for (const who of ['target', 'appAdmin', 'nobody']) {
+    it('denies ' + who + ' reading it', async function () {
+      await assertFails(getDoc(doc(clients[who], 'admin_audit', 'one')));
+      await assertFails(getDocs(collection(clients[who], 'admin_audit')));
+    });
+  }
+
+  for (const who of ['admin', 'target', 'nobody']) {
+    it('denies ' + who + ' writing it', async function () {
+      await assertFails(setDoc(doc(clients[who], 'admin_audit', 'two'), { action: 'made-up' }));
+      await assertFails(updateDoc(doc(clients[who], 'admin_audit', 'one'), { action: 'other' }));
+      await assertFails(deleteDoc(doc(clients[who], 'admin_audit', 'one')));
+    });
+  }
+});
+
 describe('mcp_* — Firestore Security Rules', function () {
   var testEnv;
 

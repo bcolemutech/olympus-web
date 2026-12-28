@@ -75,7 +75,9 @@ Do these after S-403 is deployed. They need the Identity Platform upgrade (S-402
 
 ### If someone loses their phone
 
-Until the Pantheon can do it (S-407), take the authenticator off by command, in [Cloud Shell](https://shell.cloud.google.com). The user's UID is in Firebase console → Authentication → Users. Be sure it is them who asks: this takes away their second step.
+Reset them in the Pantheon: open their row, **Reset for a locked-out user** (S-407). It removes their passkeys too, and emails them a link to set a password.
+
+If you are the only admin and it is your own phone, take the authenticator off by command, in [Cloud Shell](https://shell.cloud.google.com). The user's UID is in Firebase console → Authentication → Users. Be sure it is them who asks: this takes away their second step.
 
 ```bash
 curl -X POST \
@@ -117,10 +119,14 @@ It can take a few minutes to take effect. The role is on that one account, not t
 
 ### If someone loses a device
 
-Any other way in still works: they sign in and remove that passkey on the Account page. If they can't, until the Pantheon can do it (S-407), delete their passkeys in Firebase console → Firestore → `auth_passkeys`, filtered by `uid`.
+Any other way in still works: they sign in and remove that passkey on the Account page. If they can't, reset them in the Pantheon (S-407), as above.
+
+## S-407: the Pantheon's reset and audit
+
+Nothing to turn on. Once it is deployed, open a user in the Pantheon to see how they sign in, and the **Audit** tab for the log, which starts empty. Changes made by command or in the Firebase console are not in it.
 
 ## For the stories that follow
 
 - **S-203/S-204 (CSP):** the vendored Auth SDK loads Google's script `https://apis.google.com/js/api.js` for the Google pop-up, the sign-in frame from the project's `firebaseapp.com` domain, and, with App Check (S-301), reCAPTCHA from `https://www.google.com/recaptcha/`; the password pages (S-402) call `https://api.pwnedpasswords.com/` (`connect-src`). The policy has to allow them.
-- **S-406 (strong sign-in):** a passkey session's token has `passkey: true`. It is not `amr`, which Firebase reserves.
+- **S-406 (strong sign-in):** a passkey session's token has `passkey: true`. It is not `amr`, which Firebase reserves. `resetUserFactors` is among the admin callables to cover.
 - **S-301 (App Check):** the passkey callables are called while signed out, so they need it most.

@@ -217,6 +217,12 @@ A copy of a thing as it was (VR1, VR2): `of` (its path: `muse_projects/{p}` for 
 
 Scriptorium notes, via MCP (`list_notes` pages titles and dates without bodies by a cursor; `get_note` reads one; L-397)
 
+## `admin_audit/{id}`
+
+**Access:** Olympus admins, read only
+
+The Pantheon's change log (S-407, `functions/admin/audit.js`), one entry per change: `actor` and `target` (`{ uid, email }`), `action`, `before`, `after`, `failed` and `at`. Actions: `admin.grant`, `admin.remove`, `access.set` (`apps`), `role.set` (`appId`, `role`), `user.disable`, `user.enable`, `user.invite`, `factors.reset` (how many authenticators, the passkeys' names). The entry is written before the change, which isn't made if the entry can't be; `failed: true` marks a change that then didn't finish.
+
 ## `auth_passkeys/{sha256 of the credential ID}`
 
 **Access:** Deny (server only)
