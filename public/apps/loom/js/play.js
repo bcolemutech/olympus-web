@@ -40,9 +40,13 @@
    * narration: only its plain lines ("You're out of movement…") join the
    * story, and the suggestions stay. `options.keep` keeps the suggestions
    * when none come back (ending the turn).
+   *
+   * Resolves once the map has reloaded, with what came of it for a panel that
+   * asked (L-775): { line, refused, confirm (a card asks first), plain (the
+   * rules' own words, not narrated) }, or null with a turn under way already.
    */
   function playTurn(turn, label, options) {
-    if (state.turnInProgress) return;
+    if (state.turnInProgress) return Promise.resolve(null);
     options = options || {};
     var kept = journal.suggestions();
 
@@ -58,7 +62,7 @@
 
     var loomPlayTurn = state.functions.httpsCallable('loomPlayTurn');
     var request = Object.assign({ worldId: state.worldId, saveId: state.saveId }, turn);
-    loomPlayTurn(request)
+    return loomPlayTurn(request)
       .then(function (result) {
         state.turnInProgress = false;
         setLoading(false);
@@ -111,8 +115,14 @@
         }
         journal.setSummary(data.stateSummary);
         var before = Loom.store.get().map;
-        Loom.map.load().then(function () {
+        return Loom.map.load().then(function () {
           journal.arrived(before, Loom.store.get().map); // the banner (A5)
+          return {
+            line: data.step ? data.step.lines.join(' ') : data.narration,
+            refused: Boolean(data.refused),
+            confirm: Boolean(data.confirm),
+            plain: Boolean(data.step || data.ruled),
+          };
         });
       })
       .catch(function (err) {
@@ -120,7 +130,9 @@
         setLoading(false);
         Loom.map.render();
         journal.setSuggestions(kept);
-        journal.setError('The Loom faltered: ' + (err.message || 'Unknown error'));
+        var line = 'The Loom faltered: ' + (err.message || 'Unknown error');
+        journal.setError(line);
+        return { line: line, refused: true, confirm: false, plain: true };
       });
   }
 
@@ -218,7 +230,7 @@
    * forGood? }. The player's own things move at once, unnarrated.
    */
   function itemAction(action, label) {
-    playTurn({ action: Object.assign({ verb: 'item' }, action) }, label, { keep: true });
+    return playTurn({ action: Object.assign({ verb: 'item' }, action) }, label, { keep: true });
   }
 
   /**

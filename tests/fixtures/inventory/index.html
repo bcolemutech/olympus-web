@@ -1,0 +1,96 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>The Loom's Inventory panel, for tests</title>
+    <!--
+      The Inventory panel (public/apps/loom/js/inventory.js; L-775 / #1109) on
+      the real store, click actions, reader, turn (play.js) and battle map
+      (battle.js, never drawn), with the menu bar, the journal and the engine
+      stubbed. The Cloud Functions are the test's: window.__call(name, data),
+      answered by the server's own rules (tests/loom-inventory-page.test.js).
+    -->
+    <link rel="stylesheet" href="/styles/app.css" />
+    <link rel="stylesheet" href="/apps/loom/loom.css" />
+    <style>
+      body {
+        margin: 0;
+        padding: 16px;
+        background: #0a0e1a;
+        color: #ece6d8;
+        font-family: system-ui, sans-serif;
+      }
+    </style>
+  </head>
+  <body>
+    <script src="/pixi.min.js"></script>
+    <script src="/preact.umd.js"></script>
+    <script src="/preact-hooks.umd.js"></script>
+    <script src="/htm.umd.js"></script>
+    <script>
+      window.Loom = {};
+    </script>
+    <script src="/apps/loom/js/state.js"></script>
+    <script src="/apps/loom/js/ui.js"></script>
+    <script src="/apps/loom/js/map-math.js"></script>
+    <script src="/apps/loom/js/materials.js"></script>
+    <script src="/apps/loom/js/map-geometry.js"></script>
+    <script src="/apps/loom/js/wild-paths.js"></script>
+    <script src="/apps/loom/js/map-paths.js"></script>
+    <script src="/apps/loom/js/town-layout.js"></script>
+    <script src="/apps/loom/js/town-paths.js"></script>
+    <script src="/apps/loom/js/progress.js"></script>
+    <script src="/apps/loom/js/iso.js"></script>
+    <script src="/apps/loom/js/paint.js"></script>
+    <script src="/apps/loom/js/engine.js"></script>
+    <script src="/apps/loom/js/actions.js"></script>
+    <script src="/apps/loom/js/reader.js"></script>
+    <script src="/apps/loom/js/badges.js"></script>
+    <script src="/apps/loom/js/draw.js"></script>
+    <script src="/apps/loom/js/battle.js"></script>
+    <script src="/apps/loom/js/town.js"></script>
+    <script>
+      window.__journal = [];
+      const quiet = () => {};
+      Loom.journal = {
+        suggestions: () => [],
+        setSuggestions: quiet,
+        setError: quiet,
+        setConfirm: (confirm) => confirm && window.__journal.push({ confirm }),
+        setSummary: quiet,
+        finishReveal: quiet,
+        arrived: quiet,
+        add: (label, text) => window.__journal.push({ label, text }),
+      };
+      Loom.engine.follow = quiet;
+      Loom.engine.closeMenu = quiet;
+      Loom.map = {
+        render: quiet,
+        // Where the player is, as map.js knows it.
+        actionCtx: () => Loom[Loom.store.get().map.town ? 'town' : 'battle'].actionCtx(),
+        load: async () => {
+          const map = await window.__call('loomGetMap', {});
+          Loom.store.set({ map });
+          Loom.battle.setData(map.battleMap, map.turn);
+          if (map.town) Loom.town.setData(null, map.turn);
+          Loom.play.showTurn(map.turn);
+        },
+      };
+      Loom.state.functions = {
+        httpsCallable: (name) => async (data) => ({ data: await window.__call(name, data) }),
+      };
+      Loom.shell = {
+        addMenuButton(b) {
+          const button = document.createElement('button');
+          button.id = 'loom-menu-' + b.id;
+          button.textContent = b.label;
+          button.addEventListener('click', b.onClick);
+          document.body.appendChild(button);
+        },
+      };
+    </script>
+    <script src="/apps/loom/js/play.js"></script>
+    <script src="/apps/loom/js/inventory.js"></script>
+  </body>
+</html>

@@ -2241,6 +2241,413 @@ body.loom-playing .app-divider {
   align-self: flex-end;
 }
 
+/* The Inventory panel (IV10; L-775), in the rules reference's frame: the slots
+   beside a figure, the pack and bags, and what is open beside the player; the
+   chosen thing's card along the foot, always in view. */
+.loom-rules.loom-inventory {
+  width: min(46rem, 100%);
+  height: min(44rem, 100%);
+}
+
+.loom-rules.loom-inventory.has-near {
+  width: min(62rem, 100%);
+}
+
+.loom-rules-body.loom-inv-body {
+  display: flex;
+  flex: 1;
+  gap: 1.25rem;
+  align-items: flex-start;
+  min-height: 0;
+  padding-top: 0.9rem;
+}
+
+.loom-inv-worn {
+  display: flex;
+  flex: none;
+  gap: 0.4rem;
+  align-items: center;
+}
+
+.loom-inv-slots {
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+}
+
+.loom-inv-slot {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  width: 4.6rem;
+  border-radius: 8px;
+}
+
+.loom-inv-slot-name {
+  max-width: 100%;
+  overflow: hidden;
+  color: var(--loom-muted);
+  font-size: 0.72rem;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.loom-inv-hollow {
+  display: grid;
+  place-items: center;
+  box-sizing: border-box;
+  width: 2.9rem;
+  height: 2.9rem;
+  border: 1px dashed var(--loom-edge);
+  border-radius: 8px;
+  opacity: 0.45;
+}
+
+.loom-inv-figure {
+  width: 4rem;
+  fill: color-mix(in srgb, var(--loom-edge-bright) 22%, transparent);
+  stroke: var(--loom-edge);
+}
+
+.loom-inv-pack {
+  flex: 1;
+  min-width: 0;
+}
+
+.loom-inv-near {
+  flex: 0 0 15rem;
+  min-width: 0;
+}
+
+.loom-inv-near .loom-rules-heading:first-child {
+  margin-top: 0;
+}
+
+.loom-inv-weight {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: 0.3rem 0.7rem;
+  align-items: center;
+  margin: 0 0 0.7rem;
+  color: var(--loom-text-soft);
+  font-size: 0.82rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.loom-inv-over {
+  grid-column: 1 / -1;
+  color: #f0c27a;
+}
+
+.loom-inv-weight.is-over .loom-track-fill {
+  background: #f0c27a;
+}
+
+.loom-inv-weight.is-full .loom-track-fill {
+  background: #e0604f;
+}
+
+.loom-inv-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.3rem;
+  margin-bottom: 0.5rem;
+}
+
+.loom-inv-tab {
+  padding: 0.35rem 0.75rem;
+  border: 1px solid var(--loom-edge);
+  border-radius: 6px;
+  background: transparent;
+  color: var(--loom-text-soft);
+  font: inherit;
+  font-size: 0.85rem;
+  cursor: pointer;
+}
+
+.loom-inv-tab.is-on {
+  border-color: var(--loom-accent);
+  color: var(--loom-accent);
+}
+
+.loom-inv-tab-note {
+  color: var(--loom-muted);
+  font-size: 0.75rem;
+}
+
+.loom-inv-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(5.2rem, 1fr));
+  gap: 0.45rem;
+  align-content: start;
+  box-sizing: border-box;
+  min-height: 6.5rem;
+  padding: 0.45rem;
+  border: 1px solid color-mix(in srgb, var(--loom-edge) 70%, transparent);
+  border-radius: 8px;
+  background: rgba(0, 0, 0, 0.18);
+}
+
+.loom-inv-empty {
+  grid-column: 1 / -1;
+  margin: 0.4rem;
+  color: var(--loom-muted);
+}
+
+.loom-inv-thing {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 0.2rem;
+  align-items: center;
+  box-sizing: border-box;
+  min-width: 0;
+  padding: 0.45rem 0.3rem 0.3rem;
+  border: 1px solid var(--loom-edge);
+  border-radius: 8px;
+  background: var(--loom-raised);
+  color: var(--loom-text);
+  cursor: pointer;
+  user-select: none;
+}
+
+.loom-inv-slot .loom-inv-thing {
+  width: 2.9rem;
+  height: 2.9rem;
+  padding: 0.25rem;
+  justify-content: center;
+}
+
+.loom-inv-thing:hover {
+  border-color: var(--loom-edge-bright);
+}
+
+.loom-inv-thing.is-chosen {
+  border-color: var(--loom-accent);
+  box-shadow: 0 0 0 1px var(--loom-accent);
+}
+
+.loom-inv-thing.is-dragged {
+  opacity: 0.4;
+}
+
+.loom-inv-thing:focus-visible,
+.loom-inv-tab:focus-visible,
+.loom-inv-action:focus-visible {
+  outline: 2px solid var(--loom-accent);
+  outline-offset: 2px;
+}
+
+.loom-inv-icon,
+.loom-inv-picture {
+  flex: none;
+  width: 2.2rem;
+  height: 2.2rem;
+}
+
+.loom-inv-icon {
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.4;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.loom-inv-picture {
+  border-radius: 6px;
+  object-fit: cover;
+}
+
+.loom-inv-name {
+  display: -webkit-box;
+  max-width: 100%;
+  overflow: hidden;
+  font-size: 0.75rem;
+  line-height: 1.2;
+  text-align: center;
+  overflow-wrap: anywhere;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+
+.loom-inv-count {
+  position: absolute;
+  top: 0.15rem;
+  right: 0.3rem;
+  color: var(--loom-accent);
+  font-size: 0.75rem;
+  font-variant-numeric: tabular-nums;
+}
+
+/* While something is dragged: where it can go, and where it can't. */
+.loom-inventory .is-taking {
+  outline: 2px dashed var(--loom-accent);
+  outline-offset: 1px;
+}
+
+.loom-inventory .is-refusing {
+  opacity: 0.5;
+}
+
+.loom-inv-unseen {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+}
+
+.loom-inv-foot {
+  flex: none;
+  box-sizing: border-box;
+  max-height: 50%;
+  overflow-y: auto;
+  padding: 0.6rem 1rem 0.9rem;
+  border-top: 1px solid var(--loom-edge);
+}
+
+.loom-inv-message {
+  margin: 0;
+  color: var(--loom-text-soft);
+  font-size: 0.88rem;
+}
+
+.loom-inv-message:not(:empty) {
+  margin-bottom: 0.5rem;
+}
+
+.loom-inv-message.is-refused {
+  color: #ff9c8c;
+}
+
+.loom-inv-card {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: 0.6rem 0.9rem;
+}
+
+.loom-inv-card-art .loom-inv-icon,
+.loom-inv-card-art .loom-inv-picture {
+  width: 4rem;
+  height: 4rem;
+}
+
+.loom-inv-card-text {
+  min-width: 0;
+  max-height: 7rem;
+  overflow-y: auto;
+}
+
+.loom-inv-card-name {
+  margin: 0;
+  font-family: var(--loom-serif);
+  font-size: 1.1rem;
+}
+
+.loom-inv-facts {
+  margin: 0.15rem 0 0;
+  color: var(--loom-muted);
+  font-size: 0.82rem;
+}
+
+.loom-inv-about {
+  margin: 0.35rem 0 0;
+  font-size: 0.88rem;
+}
+
+.loom-inv-actions {
+  display: flex;
+  flex-wrap: wrap;
+  grid-column: 1 / -1;
+  gap: 0.4rem;
+}
+
+.loom-inv-action {
+  display: inline-flex;
+  gap: 0.5rem;
+  align-items: center;
+  min-height: 2.2rem;
+  padding: 0.35rem 0.8rem;
+  border: 1px solid var(--loom-edge);
+  border-radius: 6px;
+  background: var(--loom-raised);
+  color: var(--loom-text);
+  font: inherit;
+  font-size: 0.88rem;
+  cursor: pointer;
+}
+
+.loom-inv-action.is-sure {
+  border-color: #e0604f;
+}
+
+.loom-inv-action[aria-disabled='true'] {
+  color: var(--loom-muted);
+  cursor: default;
+}
+
+.loom-inv-note {
+  color: var(--loom-muted);
+  font-size: 0.78rem;
+}
+
+@media (pointer: coarse) {
+  .loom-inv-action,
+  .loom-inv-tab {
+    min-height: 2.75rem;
+  }
+}
+
+@media (max-width: 899px) {
+  .loom-rules-body.loom-inv-body {
+    flex-wrap: wrap;
+  }
+
+  .loom-inv-near {
+    flex: 1 1 100%;
+  }
+}
+
+@media (max-width: 599px) {
+  .loom-rules.loom-inventory {
+    height: 100%;
+    max-height: 100%;
+  }
+
+  .loom-rules-body.loom-inv-body {
+    display: block;
+  }
+
+  /* The slots as a row of their own, without the figure. */
+  .loom-inv-worn {
+    flex-wrap: wrap;
+    gap: 0.35rem;
+    margin-bottom: 0.9rem;
+  }
+
+  .loom-inv-worn .loom-inv-figure {
+    display: none;
+  }
+
+  .loom-inv-slots {
+    display: contents;
+  }
+
+  .loom-inv-slot {
+    width: 3.7rem;
+  }
+
+  .loom-inv-near {
+    margin-top: 0.9rem;
+  }
+
+  .loom-inv-card-art .loom-inv-icon,
+  .loom-inv-card-art .loom-inv-picture {
+    width: 3rem;
+    height: 3rem;
+  }
+}
+
 /* The rules reference (SY7; L-805): a panel over the play view, from the
    menu bar's Rules button. */
 .loom-rules-backdrop {

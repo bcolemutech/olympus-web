@@ -99,5 +99,6 @@
   "muse-editor-marks.test.js": 1,
   "muse-manuscripts.test.js": 1,
   "muse-model.test.js": 1,
-  "muse-shared.test.js": 1
+  "muse-shared.test.js": 1,
+  "loom-inventory-page.test.js": 30
 }
