@@ -13,7 +13,8 @@
  *   - talking to a character shows their full portrait at the top of the
  *     turn, with their name; someone with no picture gets none;
  *   - while a turn is still being revealed, each face shows once, at its
- *     line's start.
+ *     line's start;
+ *   - what the story gave and took (L-776) stands under it, a line each.
  *
  * It needs Playwright and its Chromium; where the browser is missing the
  * suite is skipped, with a note.
@@ -244,3 +245,15 @@ each(
   },
   { motion: true }
 );
+
+each('what the story gave and took stands under it, a line each', async (page) => {
+  await page.evaluate(() =>
+    Loom.journal.add('thank Odo', 'Odo hands you a shield.', null, {
+      itemLines: ['You now have the Shield.', 'You no longer have the Signet Ring.'],
+    })
+  );
+  await page.waitForSelector('.loom-log-earned li');
+  expect(
+    await page.$$eval('.loom-log-earned li', (list) => list.map((li) => li.textContent))
+  ).toEqual(['You now have the Shield.', 'You no longer have the Signet Ring.']);
+});

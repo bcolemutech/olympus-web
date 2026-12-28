@@ -35,6 +35,7 @@
  *   lyingOn(map, save)                   what lies on a map in this save
  *   heldIn(map, object, save)            what a container holds in it
  *   carriedBy(world, save, person)       what someone carries in it
+ *   uniquesIn(world, save)               where each one-of-a-kind item is in it
  *   take(world, save, from, id, qty)     { entry, mutations }, or null
  *   leave(world, save, to, thing)        { mutations }
  *   nameOf / said / tells                in words
@@ -231,6 +232,42 @@ function carriedBy(world, save, person) {
   return geo.numbered(listOf(carriesOf(world, person))).map((e) => ({ ...e, qty: qtyOf(e) }));
 }
 
+/**
+ * Where each of the world's `unique` items is in a save, but for what the
+ * player carries: a Map of its id to `{ map, object? }` or `{ person }`, hidden
+ * things and maps never visited counted. One that isn't in it is nowhere: the
+ * world never placed it, or this save took it and has it no more (L-776).
+ */
+function uniquesIn(world, save) {
+  const out = new Map();
+  const note = (list, holder) => {
+    for (const entry of listOf(list)) {
+      const item = entry.itemId !== undefined && items.itemOf(world, entry.itemId);
+      if (item && item.unique && !out.has(item.id)) out.set(item.id, holder);
+    }
+  };
+  for (const map of Object.values((world && world.battleMaps) || {}).filter(live)) {
+    const { taken = {}, left } = mapStateOf(save, map.id);
+    note(
+      itemsOnMap(map).filter((e) => qtyOf(e) > ((taken || {})[e.id] || 0)),
+      { map }
+    );
+    note(left, { map });
+    for (const object of listOf(mapPaths.geometryOf(map).objects)) {
+      if (object.container) note(heldIn(map, object, save), { map, object });
+    }
+    // A group's figures: one-of-a-kind things are only ever on a group of one.
+    for (const g of listOf(map.figures)) {
+      const person = { ...g, id: `fig-${g.id}`, figure: g.id };
+      note(carriedBy(world, save, person), { person });
+    }
+  }
+  for (const person of Object.values((world && world.characters) || {})) {
+    if (live(person) || person.gone) note(carriedBy(world, save, person), { person });
+  }
+  return out;
+}
+
 const set = (path, value) => ({ target: 'save', op: 'set-flag', path, value });
 
 // The mutation that keeps a holder's list as this save has it now.
@@ -421,6 +458,7 @@ module.exports = {
   lyingOn,
   heldIn,
   carriedBy,
+  uniquesIn,
   take,
   leave,
   nameOf,

@@ -1,6 +1,6 @@
 # The Loom — Inventory — Design Document v0.1
 
-**Status:** Decided (2026-10-11); **refreshed 2026-12-27** (§3.1), since combat, sheets, effects, action points, usable objects and types have all shipped since. Sub-issues L-771 to L-779 filed (§6). **L-771 built 2026-12-27:** each world's catalog, over MCP. **L-772 built 2026-12-27:** a save's items, starting gear, and what they weigh; the page draws none of it until L-775, and nothing can be picked up until L-774. **L-773 built 2026-12-27:** items on maps, in containers and on people, what a save takes and leaves, and the grading criteria (rubric 20). **L-774 built 2026-12-28:** pick up, take, put in, search the fallen, wear, wield, stow, drop and read, from the map's menu. **L-775 built 2026-12-28:** the Inventory panel, with dragging, cards and the open chest or someone searched beside the pack.
+**Status:** Decided (2026-10-11); **refreshed 2026-12-27** (§3.1), since combat, sheets, effects, action points, usable objects and types have all shipped since. Sub-issues L-771 to L-779 filed (§6). **L-771 built 2026-12-27:** each world's catalog, over MCP. **L-772 built 2026-12-27:** a save's items, starting gear, and what they weigh; the page draws none of it until L-775, and nothing can be picked up until L-774. **L-773 built 2026-12-27:** items on maps, in containers and on people, what a save takes and leaves, and the grading criteria (rubric 20). **L-774 built 2026-12-28:** pick up, take, put in, search the fallen, wear, wield, stow, drop and read, from the map's menu. **L-775 built 2026-12-28:** the Inventory panel, with dragging, cards and the open chest or someone searched beside the pack. **L-776 built 2026-12-28:** the GM told of the player's things and what lies in sight, `itemChanges` checked by COMMIT, and soft items on the work list.
 **Project:** Olympus (`olympus-dfa00`)
 **Epic:** L-770 (#530)
 **Phase:** 8 — People and trade ([`roadmap.md`](./roadmap.md) §4). **First of the trade epics:** inventory, then currency (L-760, whose coins are items), then businesses (L-780).
@@ -153,7 +153,7 @@ Put to the user before L-771. Items marked † took the recommendation without a
 - **Moving your own things isn't narrated:** like a step, it is applied at once with no call to the GM.
 - **The GM:**
   - is told what you wear, wield and carry, and what lies in sight;
-  - can add or remove items in the story through recorded changes, `itemChanges: [{ add | remove, item, qty, reason }]`, which COMMIT checks and applies (RI14). Narration alone never changes what you carry;
+  - can add or remove items in the story through recorded changes, `itemChanges: [{ change: 'add' | 'remove', item, qty, reason }]`, which COMMIT checks and applies (RI14). Narration alone never changes what you carry. As built (L-776): what lies in sight is taken from where it lies, never doubled; a `unique` item that someone present carries is theirs to hand over, and then they have it no more; `dropped` leaves a thing where the player stands;
   - can invent soft items freely (IV8).
 
 ### 4.7 The panel

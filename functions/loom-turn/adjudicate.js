@@ -2847,6 +2847,9 @@ function evaluate(
       : {}),
     // A custom action used (L-743) and its rule, for the GM.
     ...(resolution.custom ? { custom: Object.freeze({ ...resolution.custom }) } : {}),
+    // What was done with an item (L-774), so that the GM telling it doesn't do
+    // it again (L-776).
+    ...(resolution.item ? { item: Object.freeze({ act: resolution.item.act }) } : {}),
     // A rest taken (L-827), for the GM.
     ...(resolution.rest ? { rest: Object.freeze({ ...resolution.rest }) } : {}),
     // The time it took and the dawns and dusks on the way (L-373), for the GM (L-375).

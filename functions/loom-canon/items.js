@@ -451,6 +451,8 @@ module.exports = {
   MAX_NAME,
   MAX_DESCRIPTION,
   MAX_TEXT,
+  MAX_VALUE,
+  MAX_WEIGHT,
   kindsOf,
   liveItems,
   itemOf,

@@ -67,7 +67,7 @@ Game saves and turn history (each turn in `loom_turns` with its action, resoluti
 - **On a battle map:** `geometry.items`, a list of `{ id, itemId | soft, qty?, at, owner? }`, `at` `[x, y]` in feet, `qty` 1 when left out, `owner` a character's, realm's or figure group's id. `hidden` may name one, like a door or an object (L-927).
 - **In a container:** an object's `container.items`, up to 30 of `{ id, itemId | soft, qty? }`, and `container.owner`; `contents` stays, for what isn't worth listing.
 - **On someone:** `carries`, the same list, on a character, a group of figures (each figure has them) or a named stat block, whose list stands in for one its users haven't; `[]` is nothing, whatever the stat block says.
-- **On the save:** `mapItems[mapId]`: `{ taken?: { [id]: how many }, left?: [{ id, itemId | soft, qty, at }], held?: { [objectId]: [entry] } }`, and `carried[personId]`: `[entry]`. A container's or person's list is the world's until the save first changes it, and the save's own after. `searched[personId]`: `true` for someone down it has searched, whose things it sees from then on. Written by the item actions (L-774; [`cloud-functions.md`](./cloud-functions.md)).
+- **On the save:** `mapItems[mapId]`: `{ taken?: { [id]: how many }, left?: [{ id, itemId | soft, qty, at }], held?: { [objectId]: [entry] } }`, and `carried[personId]`: `[entry]`. A container's or person's list is the world's until the save first changes it, and the save's own after. `searched[personId]`: `true` for someone down it has searched, whose things it sees from then on. Written by the item actions (L-774) and the GM's item changes (L-776; [`cloud-functions.md`](./cloud-functions.md)).
 
 ## `loom_world_state/{worldId}`
 
@@ -91,7 +91,7 @@ Game systems as data (L-801; `functions/loom-canon/systems.js`): the sheet (its 
 
 **Access:** `hasApp('loom')`, read only
 
-Play-invented entities
+Play-invented entities, and the soft items the GM has made up and handed out (L-776): `{worldId}__item__{name}`, `{ worldId, type: 'item', name, normalizedName, item: { kind, value, weight, description }, referenceCount, lastMentionedAt }`, `referenceCount` how often one was given, for the Cartographer's work list. Items are never promoted into world state.
 
 ## `palaestra_players/{playerId}`, `palaestra_players/{playerId}/history/{matchId}`
 

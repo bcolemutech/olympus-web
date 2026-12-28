@@ -463,3 +463,40 @@ describe('copied between worlds', () => {
     expect(added[0].id).toBe('sealed-letter-2');
   });
 });
+
+describe('soft items the GM has given out in play (L-776)', () => {
+  let WORLD;
+  const kept = (key, fields) =>
+    db
+      .collection('loom_softcanon')
+      .doc(`${WORLD}__item__${key}`)
+      .set({
+        worldId: WORLD,
+        type: 'item',
+        item: { kind: 'treasure', value: 5, weight: 1, description: '' },
+        ...fields,
+      });
+  const softItems = async () => (await ok('list_work', { worldId: WORLD })).softItems;
+  afterAll(() => db.recursiveDelete(db.collection('loom_softcanon')));
+
+  test('list_work offers them for the catalog, most given first, until it has them', async () => {
+    WORLD = await world0(D20, 'Soft things');
+    expect(await softItems()).toBeUndefined();
+    await kept('pearl-comb', { name: 'Pearl comb', referenceCount: 1 });
+    await kept('tin-whistle', { name: 'the Tin whistle', referenceCount: 3 });
+    // An invented person, and another world's thing, aren't among them.
+    await kept('doral', { name: 'Doral', referenceCount: 2, type: 'person' });
+    await kept('other', { name: 'Other', referenceCount: 2, worldId: 'elsewhere' });
+    const listed = await softItems();
+    expect(listed).toMatchObject({ total: 2, tool: 'add_items' });
+    expect(listed.items).toEqual([
+      { name: 'the Tin whistle', kind: 'treasure', value: 5, weight: 1, times: 3 },
+      { name: 'Pearl comb', kind: 'treasure', value: 5, weight: 1, times: 1 },
+    ]);
+    await ok('add_items', {
+      worldId: WORLD,
+      items: [{ name: 'Tin Whistle', kind: 'treasure', value: 5, weight: 1 }],
+    });
+    expect((await softItems()).items.map((i) => i.name)).toEqual(['Pearl comb']);
+  });
+});

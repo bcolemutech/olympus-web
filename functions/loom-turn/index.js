@@ -329,6 +329,8 @@ async function runTurnPipeline(params) {
       moment: told ? told.moment : null,
       // Types set aside or restored (L-752), for those present.
       typeChanges: told ? told.typeChanges : [],
+      // Things given and taken in the story (L-776).
+      itemChanges: told ? told.itemChanges : [],
       present: told ? told.present : [],
     });
   }
@@ -882,6 +884,8 @@ async function runTurnPipeline(params) {
     talkingTo: told.talkingTo || null,
     // Types set aside or restored (L-752), for those present.
     typeChanges: told.typeChanges || [],
+    // Things given and taken in the story (L-776).
+    itemChanges: told.itemChanges || [],
     present: told.present || [],
   });
   return withSuggestion(answer, { saveRef, canonWorld });
@@ -1370,6 +1374,7 @@ async function lookTurn(params, context, target, typed) {
     save,
     saveRef,
     known,
+    looking: true,
   });
   return plain(told.narration);
 }

@@ -501,7 +501,8 @@
   }
 
   // The lines a turn's experience adds (L-845; advancement UI1): each award,
-  // what it was for and how much, and each rank risen by use.
+  // what it was for and how much, and each rank risen by use; then what the
+  // story gave them and took, in the server's words (L-776).
   function earnedLines(extra) {
     var awards = (extra && extra.awards) || [];
     var rises = (extra && extra.rises) || [];
@@ -512,7 +513,8 @@
       .concat(
         rises.map(function (r) {
           return 'Your ' + r.name + ' rises to ' + r.rank + '.';
-        })
+        }),
+        (extra && extra.itemLines) || []
       );
   }
 

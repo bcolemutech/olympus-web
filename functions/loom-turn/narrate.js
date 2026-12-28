@@ -31,6 +31,7 @@ const speakers = require('./speakers');
 const people = require('./people');
 const law = require('./law');
 const interact = require('./interact');
+const itemChanges = require('./item-changes');
 
 /**
  * Stage 4 — NARRATE (design doc §5).
@@ -96,7 +97,7 @@ function buildSystemSection(canonWorld) {
   );
 }
 
-function buildSystemInstruction(knownEntities, canonWorld) {
+function buildSystemInstruction(knownEntities, canonWorld, looking = false) {
   const entityList = knownEntities
     .map((e) => '- ' + e.id + ' (' + e.kind + '): ' + e.name)
     .join('\n');
@@ -142,6 +143,11 @@ function buildSystemInstruction(knownEntities, canonWorld) {
     '"speech": [{ "characterId": string, "words": string }], ' +
     '"typeChanges"?: [{ "characterId": string, "typeId": string, "setAside": boolean, ' +
     '"reason": string }]' +
+    (looking
+      ? ''
+      : ', "itemChanges"?: [{ "change": "add" | "remove", "item": string, "qty"?: number, ' +
+        '"reason": string, "dropped"?: boolean, "kind"?: string, "value"?: number, ' +
+        '"weight"?: number, "description"?: string }]') +
     (earnsMoments(canonWorld)
       ? ', "moment"?: { "id": string, "size": string, "name": string }'
       : '') +
@@ -874,6 +880,7 @@ function buildUserMessage(params) {
     sheetSection,
     speakersSection,
     peopleSection,
+    itemsSection,
     lawSection,
   } = params;
   const rollSection = buildRollSection(resolution, canonWorld);
@@ -923,6 +930,8 @@ function buildUserMessage(params) {
     (exitsSection ? '\n\n' + exitsSection : '') +
     (turnSection ? '\n\n' + turnSection : '') +
     (sheetSection ? '\n\n' + sheetSection : '') +
+    // What they wear, wield and carry, and what lies in sight (L-776).
+    (itemsSection ? '\n\n' + itemsSection : '') +
     (speakersSection ? '\n\n' + speakersSection : '') +
     // What those here are and how to play them, and the laws (L-752).
     (peopleSection ? '\n\n' + peopleSection : '')
@@ -1131,6 +1140,7 @@ function resolveSceneEntityIds(canonWorld, save, proposedAction, hidden) {
  *   worldState: object,
  *   saveRef: FirebaseFirestore.DocumentReference,
  *   known?: object,          — the ground the save knows on its battle map (L-635)
+ *   looking?: boolean,       — a free look, not a turn: nothing changes hands (L-776)
  * }} params
  * @returns {Promise<{
  *   narration: string,
@@ -1142,10 +1152,13 @@ function resolveSceneEntityIds(canonWorld, save, proposedAction, hidden) {
  *   present: string[],       — who was present: WHO CAN SPEAK's ids (L-731, L-752)
  *   typeChanges?: [{ characterId, typeId, setAside, reason }], — types set
  *                            aside or restored (L-752), checked by COMMIT
+ *   itemChanges?: object[],  — things given and taken in the story (L-776;
+ *                            ./item-changes.js), checked by COMMIT
  * }>}
  */
 async function narrateResolution(params) {
   const { actionText, proposedAction, resolution, canonWorld, save, saveRef, known } = params;
+  const looking = Boolean(params.looking);
 
   // On a battle map, only what the player has seen there is named (L-636).
   const knownEntities = buildKnownEntities(canonWorld, save, known);
@@ -1166,7 +1179,7 @@ async function narrateResolution(params) {
   try {
     raw = await callGemini({
       modelName: MODEL_NAME,
-      systemInstruction: buildSystemInstruction(knownEntities, canonWorld),
+      systemInstruction: buildSystemInstruction(knownEntities, canonWorld, looking),
       userMessage: buildUserMessage({
         actionText,
         resolution,
@@ -1180,6 +1193,12 @@ async function narrateResolution(params) {
         sheetSection: buildSheetSection(save, canonWorld),
         speakersSection: buildSpeakersSection(canonWorld, present),
         peopleSection: people.peopleSection(canonWorld, save, position, present),
+        // Their things as this leaves them, and where they then stand.
+        itemsSection: itemChanges.narrateSection(
+          canonWorld,
+          Object.assign(itemChanges.after(save, resolution), position),
+          { inSight: view && view.inSight, present, ruled: Boolean(resolution.item), looking }
+        ),
         lawSection: law.lawSection(canonWorld, save, resolution.lawResponse, checkName(canonWorld)),
         save,
       }),
@@ -1218,6 +1237,8 @@ async function narrateResolution(params) {
     speakers: speakers.spansOf(raw.narration, raw.speech, present),
     // Types set aside or restored in this save (L-752; TY6), checked by COMMIT.
     typeChanges: people.sanitizeTypeChanges(raw.typeChanges),
+    // Things given and taken (L-776; RI14), checked and applied by COMMIT.
+    itemChanges: itemChanges.sanitize(raw.itemChanges),
   });
 }
 

@@ -100,5 +100,7 @@
   "muse-manuscripts.test.js": 1,
   "muse-model.test.js": 1,
   "muse-shared.test.js": 1,
-  "loom-inventory-page.test.js": 30
+  "loom-inventory-page.test.js": 30,
+  "loom-item-changes.test.js": 2,
+  "loom-item-changes-play.test.js": 9
 }
