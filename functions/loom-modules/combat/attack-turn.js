@@ -61,7 +61,7 @@ function defenceName(system) {
 
 /** The attack the player means: by id, or their first. */
 function chosen(system, sheet, id) {
-  const list = attacksOf(system, sheet, { player: true });
+  const list = attacksOf(system, sheet);
   if (!id) return { attack: list[0] };
   const wanted = String(id).toLowerCase();
   const attack = list.find((a) => a.id.toLowerCase() === wanted || a.name.toLowerCase() === wanted);

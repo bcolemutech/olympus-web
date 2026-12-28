@@ -12,6 +12,7 @@
 
 const { BUILT_IN, validateSystem } = require('../functions/loom-canon/systems');
 const sheets = require('../functions/loom-canon/sheets');
+const { armed } = require('./helpers/weapons');
 const attacks = require('../functions/loom-modules/combat/attacks');
 const advancement = require('../functions/loom-modules/advancement');
 const levelUp = require('../functions/loom-modules/advancement/level-up');
@@ -165,7 +166,7 @@ describe.each([
   })();
 
   test('picks come from the list, the right number, none held already', () => {
-    const sheet = ready(system, 1);
+    const sheet = armed(system, ready(system, 1));
     const offer = levelUp.offerOf(system, sheet);
     expect(offer.grants.traits).toEqual({
       choose: 1,
@@ -180,11 +181,11 @@ describe.each([
       'Choose 1 traits: 2 chosen.',
       '"axe" isn\'t one of the attacks to choose from.',
     ]);
-    // Taken: the trait held, the attack the player's own, the starting ones kept.
-    const starting = attacks.attacksOf(system, sheet, { player: true }).map((a) => a.id);
+    // Taken: the trait held, the attack beside the player's own.
+    const starting = attacks.attacksOf(system, sheet).map((a) => a.id);
     const after = levelUp.take(system, sheet, { traits: ['keen'], attacks: ['spear'] }).sheet;
     expect(after.traits).toContain('keen');
-    expect(attacks.attacksOf(system, after, { player: true }).map((a) => a.id)).toEqual(
+    expect(attacks.attacksOf(system, after).map((a) => a.id)).toEqual(
       expect.arrayContaining([...starting, 'spear'])
     );
     expect(sheets.validateSheet(system, after)).toEqual([]);

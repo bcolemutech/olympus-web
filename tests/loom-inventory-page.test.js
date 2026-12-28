@@ -37,6 +37,7 @@ const { battleView, turnView } = require('../functions/loom-turn/map-view');
 const itemActions = require('../functions/loom-turn/item-actions');
 const { carried } = require('../functions/loom-modules/items');
 const { STOCKED, ITEMS, GEAR, STAT_BLOCKS, ODO } = require('./helpers/stocked');
+const weapons = require('./helpers/weapons');
 const { serveFixtures } = require('./helpers/fixture-server');
 
 let chromium = null;
@@ -136,13 +137,16 @@ function gameOf(
         town: town ? { locationId: 'x' } : null,
         turn: turnView(save, world),
         carrying: carried.viewOf(world, save, { linkOf: (image) => ({ link: image.link }) }),
+        character: sheets.characterView(system, sheets.withAp(save, system, world).character, 0, {
+          world,
+        }),
       });
     }
     game.sent.push(data.action);
     if (game.hold) await game.hold;
     if (game.fails) throw new Error(game.fails);
     const action = itemActions.read(data.action);
-    const done = itemActions.resolve(world, save, action);
+    const done = itemActions.resolve(world, save, action, { dice: () => 1 });
     const narration = done.constraints.join(' ');
     if (done.outcome === 'blocked') return { narration, refused: true };
     apply(done.mutations);
@@ -166,6 +170,7 @@ async function opened(game, screen = 'desktop') {
   await page.goto(`${origin}/fixtures/inventory/index.html`);
   await page.evaluate(async () => {
     Loom.inventory.mount();
+    Loom.character.mount();
     await Loom.map.load();
   });
   await page.click('#loom-menu-inventory');
@@ -590,3 +595,58 @@ onPage(
     expect(await load(limit * 2)).toContain("can't carry any more");
   }
 );
+
+// Gear that counts (L-777): its numbers on the card, a consumable used from it,
+// and what is worn on the Character panel.
+describe.each(SYSTEMS)('gear on the page under %s', (id) => {
+  const system = BUILT_IN[id];
+  const G = weapons.GEAR[id];
+  const make = () =>
+    gameOf(system, {
+      items: weapons.carry(id, { melee: 'pack', armour: 'pack', potion: ['pack', 2] }),
+      more: weapons.catalogOf(id),
+    });
+
+  onPage(
+    'a potion says what it does, is used, and then would do nothing',
+    make,
+    async (page, game) => {
+      const { health } = game.save.character.sheet.resources;
+      const full = health.current;
+      await page.click(thing('i3'));
+      expect(await page.textContent('.loom-inv-numbers')).toMatch(/^Restores \d+–\d+ /);
+      expect(await page.isDisabled(doing('Use'))).toBe(true);
+      game.save.character.sheet.resources.health = { ...health, current: full - 1 };
+      await page.evaluate(() => Loom.map.load());
+      await page.click(doing('Use'));
+      await said(page, `You use the ${G.potion.name}.`);
+      expect(game.save.character.sheet.resources.health.current).toBe(full);
+      expect(game.save.character.items.find((i) => i.id === 'i3').qty).toBe(1);
+      expect(game.sent).toEqual([{ verb: 'item', act: 'use', item: 'i3' }]);
+    }
+  );
+
+  onPage('what is wielded and worn is on the Character panel', make, async (page) => {
+    const panel = async () => {
+      await page.click('#loom-inventory-close');
+      await page.click('#loom-menu-character');
+      const text = await page.textContent('#loom-character');
+      await page.keyboard.press('Escape');
+      await page.click('#loom-menu-inventory');
+      return text;
+    };
+    expect(await panel()).not.toContain('From what you wear');
+    await page.click(thing('i1'));
+    await page.click(doing('Wield'));
+    await said(page, `You take the ${G.melee.name} in hand.`);
+    await page.click(thing('i2'));
+    await page.click(doing('Wear'));
+    await said(page, `You put on the ${G.armour.name}.`);
+    const text = await panel();
+    expect(text).toContain('From what you wear');
+    expect(text).toContain(
+      `${G.armour.name} · ${id === 'd20-fantasy' ? 'Armour +4' : 'Defence +1'}`
+    );
+    expect(text).toContain(`${G.melee.name} · reach 1`);
+  });
+});

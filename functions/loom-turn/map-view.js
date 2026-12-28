@@ -546,8 +546,9 @@ function fogOf(canonWorld, save, settlement, record, walks) {
  */
 /**
  * The player's attacks as the Loom offers them (L-828; combat UI2): each
- * one's id, name, reach or range, its roll's formula and whether it is
- * lethal; and whether the system has a Subdue penalty (its toggle on the
+ * one's id, name, reach or range, its roll's formula, whether it is lethal
+ * and, for a weapon that uses something up, what and how many are left
+ * (`uses`; L-777); and whether the system has a Subdue penalty (its toggle on the
  * turn bar). Null off a battle map.
  */
 function combatView(canonWorld, save) {
@@ -557,7 +558,7 @@ function combatView(canonWorld, save) {
   const sheet = sheets.sheetOf(save) || sheets.defaultSheet(system);
   const prices = apRules.pricesOf(system, sheet);
   return {
-    attacks: combat.attacks.attacksOf(system, sheet, { player: true }).map((a) => ({
+    attacks: combat.attacks.attacksOf(system, sheet).map((a) => ({
       id: a.id,
       name: a.name,
       ...(a.range
@@ -567,6 +568,9 @@ function combatView(canonWorld, save) {
       // What it costs this character (L-837): for the menu's Attack and Ready.
       ...(apRules.isOff(system) ? {} : { ap: prices.of('attack', a.ap) }),
       lethal: a.lethal !== false,
+      ...(a.uses
+        ? { uses: { name: a.uses.name, left: ((sheet.gear || {}).ammo || {})[a.uses.id] || 0 } }
+        : {}),
       ...(a.area ? { area: true } : {}),
     })),
     subdue: combat.settings.settingsOf(system).subduePenalty !== null,
@@ -919,4 +923,4 @@ function pricesView(canonWorld, save) {
   return { move, difficult, climb: finite(climb), door, doors, features, actions };
 }
 
-module.exports = { mapView, townView, battleView, turnView };
+module.exports = { mapView, townView, battleView, turnView, combatView };

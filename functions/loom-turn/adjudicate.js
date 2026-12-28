@@ -1722,8 +1722,14 @@ const HANDLING =
 function spendOf(proposedAction, characterState, canonWorld, map) {
   const verb = String(proposedAction.verb || '').toLowerCase();
   const params = proposedAction.params || {};
-  // Picking up, putting in and searching the fallen (L-774; ./item-actions.js).
-  if (verb === 'item') return { spend: 'object', what: 'that' };
+  // Picking up, putting in, searching the fallen (L-774; ./item-actions.js)
+  // and using something up, at its own cost (L-777).
+  if (verb === 'item') {
+    const action = itemActions.read({ ...params, verb: 'item' });
+    const using = action && action.act === 'use';
+    const { priced } = using ? itemActions.plan(canonWorld, characterState, action) : {};
+    return priced || { spend: 'object', what: 'that' };
+  }
   const named = (prefix, list) => {
     const t = (proposedAction.targets || []).find(
       (x) => typeof x === 'string' && x.indexOf(prefix) === 0
@@ -1903,7 +1909,7 @@ function evaluateAction(proposedAction, characterState, dice, canonWorld) {
   // the model's: anything else called that is narrated as any other.
   const handled =
     proposedAction.verb === 'item' && itemActions.read({ ...proposedAction.params, verb: 'item' });
-  if (handled) return itemActions.resolve(canonWorld, characterState, handled);
+  if (handled) return itemActions.resolve(canonWorld, characterState, handled, { dice });
   // Dodge, Withdraw and Ready (L-823; TN5): the rules' own, unnarrated;
   // Use something beside you, narrated. Each its cost (L-832).
   const tactic = combatAction(proposedAction, characterState, canonWorld, inFight);
@@ -2175,6 +2181,9 @@ function combatAction(proposedAction, characterState, canonWorld, inFight) {
     params.attack
   );
   if (pick.refused) return blocked(pick.refused);
+  // Nothing to shoot (L-777): not readied.
+  const ammo = combat.strike.spendAmmo(system, sheets.sheetOf(characterState) || {}, pick.attack);
+  if (ammo.refused) return blocked(ammo.refused);
   const target = (proposedAction.targets || []).find((t) => f.combatants[t] && t !== 'player');
   me.readied = { attack: pick.attack.id, ...(target ? { target } : {}) };
   const who = target ? ' for ' + f.combatants[target].name : '';
@@ -2627,7 +2636,7 @@ function eventsOf(proposedAction, resolution, characterState, canonWorld) {
 // one, those turned hostile join it.
 function afterEvents(resolution, characterState, canonWorld, events, dice, choose = null) {
   if (!events.length) return resolution;
-  const after = stateAfter(resolution, characterState);
+  const after = stateAfter(resolution, characterState, canonWorld);
   return afterTurned(
     resolution,
     after,
@@ -2639,13 +2648,14 @@ function afterEvents(resolution, characterState, canonWorld, events, dice, choos
 }
 
 // The save as the resolution leaves it, for what follows in the same turn.
-function stateAfter(resolution, characterState) {
+function stateAfter(resolution, characterState, canonWorld) {
   const after = JSON.parse(JSON.stringify(characterState));
-  applyStateMutations(
-    after,
-    resolution.mutations.filter((m) => m.target === 'save')
-  );
-  return after;
+  const changes = resolution.mutations.filter((m) => m.target === 'save');
+  applyStateMutations(after, changes);
+  // What they wear and wield counts as it now is (L-777).
+  return changes.some((m) => m.path === 'character.items')
+    ? sheets.withAp(after, checks.systemOf(canonWorld), canonWorld)
+    : after;
 }
 
 // Those turned (wary.react's list) put on the resolution: their sides, a
@@ -2695,7 +2705,7 @@ function afterTurned(resolution, after, canonWorld, turned, dice, choose = null)
 function afterCrime(proposedAction, resolution, characterState, canonWorld, dice, choose = null) {
   const crime = law.crimeOf(proposedAction, resolution, canonWorld);
   if (!crime) return resolution;
-  const after = stateAfter(resolution, characterState);
+  const after = stateAfter(resolution, characterState, canonWorld);
   const seen = combat.figures.withFigures(canonWorld, after);
   const responded = law.respond(seen, after, crime);
   if (!responded) return resolution;

@@ -1,6 +1,6 @@
 # The Loom — Inventory — Design Document v0.1
 
-**Status:** Decided (2026-10-11); **refreshed 2026-12-27** (§3.1), since combat, sheets, effects, action points, usable objects and types have all shipped since. Sub-issues L-771 to L-779 filed (§6). **L-771 built 2026-12-27:** each world's catalog, over MCP. **L-772 built 2026-12-27:** a save's items, starting gear, and what they weigh; the page draws none of it until L-775, and nothing can be picked up until L-774. **L-773 built 2026-12-27:** items on maps, in containers and on people, what a save takes and leaves, and the grading criteria (rubric 20). **L-774 built 2026-12-28:** pick up, take, put in, search the fallen, wear, wield, stow, drop and read, from the map's menu. **L-775 built 2026-12-28:** the Inventory panel, with dragging, cards and the open chest or someone searched beside the pack. **L-776 built 2026-12-28:** the GM told of the player's things and what lies in sight, `itemChanges` checked by COMMIT, and soft items on the work list.
+**Status:** Decided (2026-10-11); **refreshed 2026-12-27** (§3.1), since combat, sheets, effects, action points, usable objects and types have all shipped since. Sub-issues L-771 to L-779 filed (§6). **L-771 built 2026-12-27:** each world's catalog, over MCP. **L-772 built 2026-12-27:** a save's items, starting gear, and what they weigh; the page draws none of it until L-775, and nothing can be picked up until L-774. **L-773 built 2026-12-27:** items on maps, in containers and on people, what a save takes and leaves, and the grading criteria (rubric 20). **L-774 built 2026-12-28:** pick up, take, put in, search the fallen, wear, wield, stow, drop and read, from the map's menu. **L-775 built 2026-12-28:** the Inventory panel, with dragging, cards and the open chest or someone searched beside the pack. **L-776 built 2026-12-28:** the GM told of the player's things and what lies in sight, `itemChanges` checked by COMMIT, and soft items on the work list. **L-777 built 2026-12-28:** wielded weapons' attacks, worn things' modifiers, ammunition and Use; the systems' starting attacks retired, and starting gear set in the three published worlds.
 **Project:** Olympus (`olympus-dfa00`)
 **Epic:** L-770 (#530)
 **Phase:** 8 — People and trade ([`roadmap.md`](./roadmap.md) §4). **First of the trade epics:** inventory, then currency (L-760, whose coins are items), then businesses (L-780).
@@ -108,6 +108,7 @@ Put to the user before L-771. Items marked † took the recommendation without a
 - **Attacks:** the sheet's own (a claw, a premade's), then each wielded weapon's, then unarmed. `modules.combat.attacks` is retired: still accepted, no longer read, with a warning when a system gives it, as `economy` was.
 - **Ammunition:** a shot uses one from the pack, and with none left the attack is refused. A stat block may still use a resource.
 - **Everyone else** keeps the attacks on their sheet or stat block. What they carry is what can be taken from them, and changes nothing in how they fight.
+- **As built (L-777):** `items/gear.js` works what is worn and wielded into the sheet each time a save is read, so putting a sword away is enough to lose its attack. An `attack` counts from any slot, not only a hand, so something worn can strike (Nisia's Starflare, at the neck). Two of the same weapon are one attack. Off their turn, a player strikes with a wielded weapon, else unarmed.
 
 ### 4.3 What a save holds
 
@@ -148,7 +149,7 @@ Put to the user before L-771. Items marked † took the recommendation without a
   - **Equip and unequip:** the `equip` cost in a fight, body armour refused there (RI6); free out of one.
   - **Put in / take out:** between your pack, your containers and an open container beside you. The `object` cost for one in the world, free for your own.
   - **Search** someone down.
-  - **Use** a consumable: its own `ap`, or the `object` cost. One is used up.
+  - **Use** a consumable: its own `ap`, or the `object` cost. One is used up; one that would do nothing now is refused and kept (L-777).
   - **Read** a document: free, its text on a card.
 - **Moving your own things isn't narrated:** like a step, it is applied at once with no call to the GM.
 - **The GM:**

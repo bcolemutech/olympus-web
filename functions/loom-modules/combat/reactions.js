@@ -46,8 +46,8 @@ function opposed(a, b) {
 }
 
 /** A fighter's best melee attack: the first that isn't unarmed, else unarmed. */
-function meleeOf(system, sheet, player) {
-  const melee = attacksOf(system, sheet, { player }).filter((a) => !a.range && !a.area);
+function meleeOf(system, sheet) {
+  const melee = attacksOf(system, sheet).filter((a) => !a.range && !a.area);
   return melee.find((a) => a.id !== 'unarmed') || melee[0] || null;
 }
 
@@ -219,7 +219,7 @@ function reactToWalk(
     if (!withdrawn) {
       for (const w of watchers) {
         if (down) continue;
-        const attack = meleeOf(system, w.sheet, w.id === PLAYER);
+        const attack = meleeOf(system, w.sheet);
         if (!attack) continue;
         const cost = reactionCost(system, w.sheet, 'attack', attack);
         if (!canReact(system, f, w, cost)) continue;
@@ -236,10 +236,7 @@ function reactToWalk(
       const c = f.combatants[w.id];
       if (down || !c || !c.readied || !canReact(system, f, w)) continue;
       if (c.readied.target && c.readied.target !== mover.id) continue;
-      const attack =
-        attacksOf(system, w.sheet, { player: w.id === PLAYER }).find(
-          (a) => a.id === c.readied.attack
-        ) || null;
+      const attack = attacksOf(system, w.sheet).find((a) => a.id === c.readied.attack) || null;
       if (!attack) continue;
       const was = position.bandOf(attack, w, prev);
       const now2 = position.bandOf(attack, w, cur);

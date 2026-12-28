@@ -14,6 +14,7 @@
 
 const ap = require('../functions/loom-canon/ap');
 const sheets = require('../functions/loom-canon/sheets');
+const { ATTACKS } = require('./helpers/weapons');
 const { BUILT_IN, validateSystem } = require('../functions/loom-canon/systems');
 
 const copyOf = (v) => JSON.parse(JSON.stringify(v));
@@ -170,6 +171,7 @@ describe.each([
 
   test('an attack’s own ap is checked on save', () => {
     const s = mine();
+    s.modules.combat.attacks = copyOf(ATTACKS[id]);
     s.modules.combat.attacks[0].ap = 7;
     expect(validateSystem(s).errors).toEqual([]);
     for (const bad of [0, 1.5, '7', ap.MAX_COST + 1]) {

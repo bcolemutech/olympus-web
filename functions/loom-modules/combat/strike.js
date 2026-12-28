@@ -23,6 +23,9 @@
  *   More (AT5)      onHit puts its effect on whoever is hit (L-815); an area
  *                   rolls once and is read against each target; ammunition
  *                   is spent by the caller (spendAmmo).
+ *   Gear (L-777)    what the target wears that changes `defence` is added to
+ *                   their defence or their roll, named; a derived value it
+ *                   raises (Armour) is read with it.
  *   At 0 (DF4)      a lethal attack kills, unless struck to subdue; a
  *                   non-lethal one knocks out.
  *   Position (L-823) terms from where they stand (./position.js): `bonus`
@@ -54,7 +57,7 @@ const rising = (system) => {
 // labels the roll card names them by.
 function valuesOf(system, sheet, dice) {
   const { values, mods } = checks.valuesFor(system, { sheet: sheet || null }, {}, dice);
-  const labels = checks.labelsFor(system, null, null);
+  const labels = checks.labelsFor(system, null, null, mods);
   return { values, mods, labels };
 }
 
@@ -113,6 +116,7 @@ function hitOf(system, roll, target, dice) {
   const { values, mods, labels } = valuesOf(system, target.sheet, dice);
   const up = rising(system);
   const guard = { values, labels, system, dice, prefix: 'guard' };
+  const terms = (mods.defence || []).concat(target.guard || []);
   // A defending reaction (L-823): its value, added only if it saves them.
   const reaction = target.reaction
     ? {
@@ -123,7 +127,7 @@ function hitOf(system, roll, target, dice) {
   if (s.hit === 'opposed' && s.defend) {
     const tree = withTerms(
       checks.withConditions(String(s.defend), mods, values, labels),
-      target.guard,
+      terms,
       guard
     );
     const theirs = formula.evaluate(tree, { values, system, dice, labels });
@@ -172,7 +176,7 @@ function hitOf(system, roll, target, dice) {
       },
     };
   }
-  const tree = withTerms(formula.parse(String(s.defence)), target.guard, guard);
+  const tree = withTerms(formula.parse(String(s.defence)), terms, guard);
   const read = formula.evaluate(tree, { values, system, dice, labels });
   const degreeAt = (difficulty) =>
     checks.degreeOf(system, {
@@ -387,9 +391,21 @@ function strike(system, { attacker, attack, targets, subdue = false, bonus = [],
 
 /**
  * Ammunition (AT5): `{ sheet }` with one spent, or `{ refused }` when there's
- * none left. An attack with no ammo passes through.
+ * none left. An attack with no ammo passes through. A wielded weapon's is an
+ * item's (L-777; `uses`), counted on the sheet's gear and taken from the
+ * character's things when the save is written (../items/gear.js settle).
  */
 function spendAmmo(system, sheet, attack) {
+  if (attack.uses) {
+    const { id, name } = attack.uses;
+    const gear = (sheet && sheet.gear) || {};
+    const left = (gear.ammo || {})[id] || 0;
+    if (left < 1) return { refused: `You're out of ${pluralOf(name)}.` };
+    const spent = { ...gear.spent, [id]: ((gear.spent || {})[id] || 0) + 1 };
+    return {
+      sheet: { ...sheet, gear: { ...gear, ammo: { ...gear.ammo, [id]: left - 1 }, spent } },
+    };
+  }
   if (!attack.ammo) return { sheet };
   const resource = ((system.sheet || {}).resources || []).find((r) => r.id === attack.ammo);
   const held = sheet && sheet.resources && sheet.resources[attack.ammo];
@@ -403,5 +419,11 @@ function spendAmmo(system, sheet, attack) {
   next.resources[attack.ammo] = { ...(held || {}), current: current - 1 };
   return { sheet: next };
 }
+
+// What a weapon uses up, in a sentence: "Arrow" as "arrows".
+const pluralOf = (name) => {
+  const said = String(name).toLowerCase();
+  return /s$/.test(said) ? said : said + 's';
+};
 
 module.exports = { rollAttack, hitOf, takesOf, rollDamage, against, strike, spendAmmo };

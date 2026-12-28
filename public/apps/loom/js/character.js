@@ -9,8 +9,9 @@
   //
   // - The panel, from the menu bar's Character button: the level, resources
   //   as tracks, attributes with their modifiers, skills with their ranks,
-  //   traits, conditions with what's left, attacks (L-822), derived values
-  //   and action points (L-832), experience toward the next level (L-845); a
+  //   traits, conditions with what's left, attacks (L-822), what the things
+  //   they wear change (`gear`, L-777), derived values and action points
+  //   (L-832), experience toward the next level (L-845); a
   //   sheet that no longer fits the world's rules says what
   //   (SY2). Escape or Close shuts it.
   // - The strip, always on the map (overlay.js hosts it): each resource as a
@@ -456,10 +457,27 @@
                   ? 'range ' + a.range.normal + '/' + a.range.long
                   : 'reach ' + a.reach;
                 var damage = a.damage + (a.type ? ' ' + a.type.toLowerCase() : '');
+                // What a wielded weapon uses up (L-777).
+                var uses = a.uses ? ' · ' + a.uses.name + ': ' + a.uses.left + ' left' : '';
                 return html`<li key=${a.id}>
                   ${a.name}<span>
-                    ${' · ' + reach + ' · ' + damage + (a.lethal ? '' : ' · knocks out')}</span
+                    ${' · ' +
+                    reach +
+                    ' · ' +
+                    damage +
+                    (a.lethal ? '' : ' · knocks out') +
+                    uses}</span
                   >
+                </li>`;
+              })}
+            </ul>
+          <//>`}
+          ${(c.gear || []).length > 0 &&
+          html`<${Section} id="loom-character-gear" title="From what you wear">
+            <ul class="loom-rules-list">
+              ${c.gear.map(function (g) {
+                return html`<li key=${g.id}>
+                  ${g.name}<span>${' · ' + g.changes.join(' · ')}</span>
                 </li>`;
               })}
             </ul>

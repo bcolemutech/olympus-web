@@ -2550,6 +2550,12 @@ body.loom-playing .app-divider {
   font-size: 0.82rem;
 }
 
+.loom-inv-numbers {
+  margin: 0.25rem 0 0;
+  font-size: 0.88rem;
+  font-weight: 600;
+}
+
 .loom-inv-about {
   margin: 0.35rem 0 0;
   font-size: 0.88rem;

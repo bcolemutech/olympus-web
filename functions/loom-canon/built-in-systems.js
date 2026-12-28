@@ -240,25 +240,6 @@ const FANTASY = {
       // 20d6.
       highGround: '2',
       falls: { per: 10, damage: '1d6', max: 20 },
-      // What a new character carries until L-770's weapons.
-      attacks: [
-        {
-          id: 'sword',
-          name: 'Sword',
-          reach: 1,
-          attack: '1d20 + mod(STR) + 2',
-          damage: '1d8 + mod(STR)',
-          type: 'slashing',
-        },
-        {
-          id: 'bow',
-          name: 'Bow',
-          range: { normal: 16, long: 64 },
-          attack: '1d20 + mod(DEX) + 2',
-          damage: '1d6 + mod(DEX)',
-          type: 'piercing',
-        },
-      ],
     },
     // Off-road travel (L-362; planning/off-road-travel.md MD1, MD2): 1.5 mph
     // on foot over open ground, the travel day's hours; Survival against
@@ -514,25 +495,6 @@ const SCIFI = {
       // ft, up to 5.
       highGround: '1',
       falls: { per: 10, damage: '1', max: 5 },
-      // What a new character carries until L-770's weapons.
-      attacks: [
-        {
-          id: 'knife',
-          name: 'Knife',
-          reach: 1,
-          attack: 'count((Body + Melee)d10, >= 7)',
-          damage: '1d2',
-          type: 'kinetic',
-        },
-        {
-          id: 'pistol',
-          name: 'Pistol',
-          range: { normal: 10, long: 30 },
-          attack: 'count((Reflex + Shooting)d10, >= 7)',
-          damage: '1d3',
-          type: 'energy',
-        },
-      ],
     },
     // Off-road travel (L-362; planning/off-road-travel.md MD1, MD2): on foot
     // at 1.5 an hour, the travel day's hours; a Survival pool (Mind) against

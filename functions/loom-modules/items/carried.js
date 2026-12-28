@@ -49,6 +49,9 @@ const settings = require('./settings');
 
 const PACK = 'pack';
 const DEFAULT_UNIT = 'lb';
+const NO_USE = 'It would do nothing for you now.';
+// Required where used: it reads this.
+const gear = () => require('./gear');
 
 const isObject = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
 const has = (object, key) => Object.prototype.hasOwnProperty.call(object, key);
@@ -244,17 +247,24 @@ function pickUpRefusal(world, save, thing) {
 
 /**
  * What the page is sent: each thing with what a player may know of it, the
- * load, and the slots. A document's text goes with it, since they have it;
- * nothing of the catalog they don't carry is sent, nor the numbers gear will
- * have once it counts (L-777).
+ * load, and the slots. A document's text goes with it, since they have it,
+ * and so do its numbers (L-777), in words worked out for them, never a
+ * formula; for a consumable `use` { cost?, no? }, what using one costs in AP
+ * and why it would do nothing now. Nothing of the catalog they don't carry is
+ * sent.
  */
 function viewOf(world, save, { linkOf = () => null } = {}) {
   const system = systemOf(world);
   const { weight, limit, unit, over, full } = loadOf(world, save);
+  const prices = apRules.isOff(system)
+    ? null
+    : apRules.pricesOf(system, sheets.sheetOf(save) || sheets.defaultSheet(system));
   return {
     items: itemsOf(save).map((e) => {
       const item = thingOf(world, e);
       const image = item.image ? linkOf(item.image) : null;
+      const numbers = e.itemId ? gear().linesOf(world, save, item) : [];
+      const use = gear().useOf(world, e);
       return {
         id: e.id,
         name: item.name,
@@ -270,6 +280,15 @@ function viewOf(world, save, { linkOf = () => null } = {}) {
         ...(item.capacity ? { capacity: item.capacity } : {}),
         ...(item.text ? { text: item.text } : {}),
         ...(image ? { image } : {}),
+        ...(numbers.length ? { numbers } : {}),
+        ...(use
+          ? {
+              use: {
+                ...(prices ? { cost: prices.of('object', use.ap) } : {}),
+                ...(gear().helps(world, save, use) ? {} : { no: NO_USE }),
+              },
+            }
+          : {}),
       };
     }),
     weight,

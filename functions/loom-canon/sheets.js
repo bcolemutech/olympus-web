@@ -16,9 +16,11 @@
  *                                            opening routes and places
  *     conditions: [{ id, ... }]              effects on them (L-815)
  *     attacks?:   [attack]                   what they strike with (L-822;
- *                                            ../loom-modules/combat/attacks.js);
- *                                            a player's without any has the
- *                                            system's starting attacks
+ *                                            ../loom-modules/combat/attacks.js),
+ *                                            before what they wield (L-777)
+ *     gear?       { attacks, modifiers, ammo }  what a player wears and wields
+ *                                            does (L-777; ../loom-modules/items/
+ *                                            gear.js), worked out as `ap` is
  *     xp?:        number                     experience earned (L-841;
  *                                            ../loom-modules/advancement/), its
  *                                            level's total on a sheet from before
@@ -58,6 +60,7 @@ const mapPaths = require('./map-paths');
 const attacks = require('../loom-modules/combat/attacks');
 // Required where used: it reads attacks, which read this.
 const advancement = () => require('../loom-modules/advancement');
+const gear = () => require('../loom-modules/items/gear');
 
 const DEFAULT_AP = 20; // as loom-models' (L-611; L-831)
 const MAX_AP = 1000;
@@ -72,7 +75,7 @@ const skillsOn = (system) => ((system.sheet || {}).optional || []).includes('ski
 const middle = (a) => Math.floor((a.min + a.max) / 2);
 
 // The values a sheet's formulas read: its scores, ranks and level, with
-// what its conditions add to them (L-815) unless `bare`.
+// what its conditions (L-815) and gear (L-777) add to them unless `bare`.
 function valuesOf(system, sheet, { bare = false } = {}) {
   const values = {};
   for (const a of system.sheet.attributes || []) {
@@ -102,7 +105,7 @@ function valuesOf(system, sheet, { bare = false } = {}) {
 
 /**
  * Each resource's maximum for this sheet, from the system's formulas:
- * `{ [id]: max }`, with what its conditions add (L-815) unless `bare`. A
+ * `{ [id]: max }`, with what its conditions and gear add unless `bare`. A
  * formula that can't be worked out (it reads something the sheet no longer
  * has) gives null.
  */
@@ -173,14 +176,14 @@ function withPool(system, sheet, world = null) {
 }
 
 /**
- * A save with its character's pool of action points worked out for its
- * world's system, and what advancement keeps (L-841; `world` for its switch):
- * what every reader of the save sees (apOf). A save without a sheet is as it
- * was.
+ * A save with what its character wears and wields (L-777) and their pool of
+ * action points worked out for its world's system, and what advancement keeps
+ * (L-841; `world` for its switch): what every reader of the save sees (apOf).
+ * A save without a sheet is as it was.
  */
 function withAp(save, system, world = null) {
-  const sheet = sheetOf(save);
-  if (!sheet || !save.character) return save;
+  if (!sheetOf(save) || !save.character) return save;
+  const sheet = world ? gear().sheetWith(world, save) : sheetOf(save);
   return { ...save, character: { ...save.character, sheet: withPool(system, sheet, world) } };
 }
 
@@ -264,8 +267,14 @@ function validateSheet(system, sheet) {
   const resources = isObject(sheet.resources) ? sheet.resources : {};
   if (!isObject(sheet.resources)) errors.push('resources must map each resource to its current.');
   // Against the maximum without conditions (L-815): one that lowers it for a
-  // while doesn't make the sheet a misfit.
+  // while doesn't make the sheet a misfit; nor does gear that raises it (L-777).
   const max = maxima(system, sheet, { bare: true });
+  if (sheet.gear) {
+    const geared = maxima(system, { ...sheet, conditions: [] });
+    for (const id of Object.keys(max)) {
+      if (max[id] !== null && geared[id] > max[id]) max[id] = geared[id];
+    }
+  }
   for (const r of system.sheet.resources) {
     const held = resources[r.id];
     const current = isObject(held) ? held.current : undefined;
@@ -416,17 +425,17 @@ const titled = (id) => String(id).charAt(0).toUpperCase() + String(id).slice(1);
  * formula: attributes with their modifiers, resources with their maximums,
  * the level, skills with their ranks and attributes, traits and conditions
  * by name (conditions with what's left), derived values, speed, attacks
- * (L-822; a player's starting ones when the sheet lists none, `player`), and
- * what no longer fits (SY2), and experience toward the next level (L-845;
- * with `world` for its advancement switch). `now` is the save's time. Null
- * without a sheet.
+ * (L-822) and what gear changes (L-777), what no longer fits (SY2), and
+ * experience toward the next level (L-845; with `world` for its advancement
+ * switch). `now` is the save's time. Null without a sheet.
  */
-function characterView(system, character, now = 0, { player = true, world = null } = {}) {
+function characterView(system, character, now = 0, { world = null } = {}) {
   const sheet = sheetOf(character);
   if (!sheet) return null;
   const s = system.sheet;
   const words = system.words || {};
   const values = valuesOf(system, sheet);
+  const mods = conditions.modifiersOf(system, sheet, valuesOf(system, sheet, { bare: true }));
   const at = (text) => {
     try {
       return formula.evaluate(text, { values, system, dice: () => 1 }).total;
@@ -494,10 +503,21 @@ function characterView(system, character, now = 0, { player = true, world = null
         };
       }),
     derived: on.has('derived')
-      ? (s.derived || []).map((d) => ({ id: d.id, name: d.name, value: at(d.formula) }))
+      ? (s.derived || []).map((d) => {
+          const value = at(d.formula);
+          return {
+            id: d.id,
+            name: d.name,
+            value: value === null ? null : value + conditions.sumOf(mods, d.id),
+          };
+        })
       : [],
     ap: apFor(system, sheet),
-    attacks: attacks.attacksOf(system, sheet, { player }).map((a) => attackView(system, a, values)),
+    attacks: attacks
+      .attacksOf(system, sheet)
+      .map((a) => attackView(system, a, values, (sheet.gear || {}).ammo)),
+    // What each thing worn changes (L-777).
+    gear: gear().changesOf(system, sheet),
     misfits,
     // Experience toward the next level (L-845): with the system's
     // experience and the world's advancement on, else left out.
@@ -525,8 +545,9 @@ function experienceView(system, sheet, world) {
 
 // An attack as the player reads it: its name, reach or range, the damage it
 // does on a plain hit by this sheet ("2–9", worked out, never its formula),
-// and its type.
-function attackView(system, a, values) {
+// its type, and for a weapon that uses something up, what and how many are
+// left (`uses`, given `ammo`: the sheet's gear's; L-777).
+function attackView(system, a, values, ammo = {}) {
   const type = attacks.damageTypesOf(system).find((t) => t.id === a.type);
   const at = (dice) => {
     try {
@@ -554,12 +575,14 @@ function attackView(system, a, values) {
     ...(a.type ? { type: type ? type.name : a.type } : {}),
     lethal: a.lethal !== false,
     ...(a.ammo ? { ammo: a.ammo } : {}),
+    ...(a.uses ? { uses: { name: a.uses.name, left: ammo[a.uses.id] || 0 } } : {}),
     ...(a.area ? { area: { ...a.area } } : {}),
   };
 }
 
 module.exports = {
   valuesOf,
+  attackView,
   DEFAULT_AP,
   MAX_AP,
   characterView,

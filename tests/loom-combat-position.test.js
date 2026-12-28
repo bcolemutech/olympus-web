@@ -12,6 +12,7 @@
 
 const { validateSystem, BUILT_IN } = require('../functions/loom-canon/systems');
 const sheets = require('../functions/loom-canon/sheets');
+const { armed } = require('./helpers/weapons');
 const sight = require('../functions/loom-canon/sight');
 const combat = require('../functions/loom-modules/combat');
 
@@ -88,7 +89,7 @@ describe.each(Object.keys(CASES))('position under %s', (id) => {
   const c = CASES[id];
   const system = c.system;
   const sheetWith = (patch = {}) => {
-    const sheet = sheets.defaultSheet(system);
+    const sheet = armed(system, sheets.defaultSheet(system));
     return {
       ...sheet,
       ...patch,
@@ -356,7 +357,7 @@ describe.each(Object.keys(CASES))('position under %s', (id) => {
     test('a burst thrown at a foe catches those within it by distance (L-922)', () => {
       const attacksModule = require('../functions/loom-modules/combat/attacks');
       const flask = {
-        ...attacksModule.attackOf(system, null, c.ranged, { player: true }),
+        ...attacksModule.attackOf(system, armed(system, {}), c.ranged),
         id: 'flask',
         name: 'Flask',
         area: { shape: 'burst', radius: 1 },

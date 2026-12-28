@@ -12,6 +12,7 @@
 
 const { validateSystem, BUILT_IN } = require('../functions/loom-canon/systems');
 const sheets = require('../functions/loom-canon/sheets');
+const { armed, ATTACKS } = require('./helpers/weapons');
 const attacks = require('../functions/loom-modules/combat/attacks');
 const strike = require('../functions/loom-modules/combat/strike');
 
@@ -135,29 +136,20 @@ describe('attacks on sheets', () => {
   });
 
   test.each([
-    ['d20-fantasy', FANTASY, ['sword', 'bow', 'unarmed']],
-    ['pool-scifi', SCIFI, ['knife', 'pistol', 'unarmed']],
-  ])(
-    'under %s: a player starts with the system’s attacks; others have unarmed',
-    (id, system, ids) => {
-      const sheet = sheets.defaultSheet(system);
-      expect(attacks.attacksOf(system, sheet, { player: true }).map((a) => a.id)).toEqual(ids);
-      expect(attacks.attacksOf(system, sheet).map((a) => a.id)).toEqual(['unarmed']);
-      // Their own list, with unarmed added; theirs if they list one.
-      const own = { ...sheet, attacks: [{ ...sword, type: undefined }] };
-      expect(attacks.attacksOf(system, own, { player: true }).map((a) => a.id)).toEqual([
-        'sword',
-        'unarmed',
-      ]);
-      expect(attacks.attacksOf(system, sheet).find((a) => a.id === 'unarmed').lethal).toBe(false);
-      expect(attacks.attacksOf(system, sheet, { player: true })[0].lethal).toBe(true);
-    }
-  );
+    ['d20-fantasy', FANTASY],
+    ['pool-scifi', SCIFI],
+  ])('under %s: anyone has unarmed, and the attacks their sheet lists before it', (id, system) => {
+    const sheet = sheets.defaultSheet(system);
+    expect(attacks.attacksOf(system, sheet).map((a) => a.id)).toEqual(['unarmed']);
+    const own = attacks.attacksOf(system, { ...sheet, attacks: [{ ...sword, type: undefined }] });
+    expect(own.map((a) => a.id)).toEqual(['sword', 'unarmed']);
+    expect(own.map((a) => a.lethal)).toEqual([true, false]);
+  });
 
   test('the Character panel lists them, in the system’s words', () => {
     const view = sheets.characterView(FANTASY, {
       name: 'Tam',
-      sheet: sheets.defaultSheet(FANTASY),
+      sheet: armed(FANTASY, sheets.defaultSheet(FANTASY)),
     });
     expect(view.attacks[0]).toEqual({
       id: 'sword',
@@ -174,7 +166,7 @@ describe('attacks on sheets', () => {
 
 describe('striking, d20 fantasy: against Armour', () => {
   const system = FANTASY;
-  const sword = attacks.attackOf(system, null, 'sword', { player: true });
+  const sword = attacks.attackOf(system, { attacks: ATTACKS[system.id] }, 'sword');
   const me = () => sheets.defaultSheet(system); // STR 10: +0
   const foe = (patch = {}) => ({
     id: 'grell',
@@ -318,7 +310,10 @@ describe('striking, d20 fantasy: against Armour', () => {
   test('ammunition: one spent each shot; none left, it can’t fire', () => {
     const s = copyOf(system);
     s.sheet.resources.push({ id: 'arrows', name: 'Arrows', max: '20' });
-    const bow = { ...attacks.attackOf(system, null, 'bow', { player: true }), ammo: 'arrows' };
+    const bow = {
+      ...attacks.attackOf(system, { attacks: ATTACKS[system.id] }, 'bow'),
+      ammo: 'arrows',
+    };
     const sheet = sheets.defaultSheet(s);
     const spent = strike.spendAmmo(s, sheet, bow);
     expect(spent.sheet.resources.arrows.current).toBe(19);
@@ -330,7 +325,7 @@ describe('striking, d20 fantasy: against Armour', () => {
 
 describe('striking, dice-pool sci-fi: opposed', () => {
   const system = SCIFI;
-  const knife = attacks.attackOf(system, null, 'knife', { player: true });
+  const knife = attacks.attackOf(system, { attacks: ATTACKS[system.id] }, 'knife');
   const me = () => sheets.defaultSheet(system); // Body 3: 3 dice
   const foe = () => ({ id: 'vex', name: 'Vex', sheet: sheets.defaultSheet(system) }); // Reflex 3
 

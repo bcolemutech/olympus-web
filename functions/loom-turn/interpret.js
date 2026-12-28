@@ -212,7 +212,7 @@ function askedSection(asked) {
 function attacksSection(canonWorld, save) {
   const system = checks.systemOf(canonWorld);
   const sheet = sheets.sheetOf(save) || sheets.defaultSheet(system);
-  const list = attacksOf(system, sheet, { player: true });
+  const list = attacksOf(system, sheet);
   return (
     'To attack someone, use the verb "attack", target their id, and add params.attack: ' +
     'the id of the attack they use (' +

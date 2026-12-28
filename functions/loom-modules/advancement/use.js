@@ -80,7 +80,7 @@ function rise(system, world, sheet) {
     uses.skills[id] = 0;
     rises.push({ kind: 'skill', id, name: skill.name, rank: rank + 1 });
   }
-  const known = attacks.attacksOf(system, sheet, { player: true });
+  const known = attacks.attacksOf(system, sheet);
   for (const [id, n] of Object.entries(uses.attacks || {})) {
     const rank = advancement.attackRankOf(out, id);
     if (rank >= s.use.maxRank || n < advancement.thresholdFor(system, rank)) continue;
