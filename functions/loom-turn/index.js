@@ -6,6 +6,7 @@ const { interpretAction } = require('./interpret');
 const {
   adjudicateAction,
   setOutWalk,
+  cantAct,
   needsNoRoll,
   ACTED,
   rollDie,
@@ -31,6 +32,7 @@ const maps = require('../loom-canon/maps');
 const mapDoors = require('../loom-canon/doors');
 const mapObjects = require('../loom-canon/objects');
 const customs = require('./custom');
+const itemActions = require('./item-actions');
 const mapPaths = require('../loom-canon/map-paths');
 const { systemOf } = require('../loom-canon/checks');
 const { withAp } = require('../loom-canon/sheets');
@@ -171,6 +173,11 @@ async function settleItems(saveRef, stored, world) {
  * An attack chosen on the map (`action: { verb: 'attack', target, attack?,
  * subdue? }`; L-822) needs no model to read it; an attack in a fight that
  * neither starts nor ends it is the rules' lines and roll card, unnarrated.
+ * What is done with items (`action: { verb: 'item', act, … }`; L-774) needs no
+ * model either: the player's own things are moved as a step is, and picking
+ * up, putting in a chest and searching the fallen are the rules' lines, told
+ * by the GM only when the law answers a theft (./item-actions.js); out of
+ * reach, the walk there is offered first, as for a typed action.
  * A step that ends in sight of a hostile, out of a fight, starts one, narrated
  * (`action: { verb: 'fight' }`; L-821), the step's lines first; an End turn
  * that ends a fight is narrated too. Opening or
@@ -253,6 +260,12 @@ async function runTurnPipeline(params) {
   // Taking a level offered at a long rest (L-843): no model, no time.
   if (action && action.verb === 'levelUp') {
     return takeLevel({ saveRef, canonWorld }, action.choices);
+  }
+
+  // Dropping, wearing, wielding and stowing the player's own things (L-774):
+  // the rules alone, at once.
+  if (action && action.verb === 'item' && itemActions.isOwn(action.act)) {
+    return moveOwnThings({ db, saveRef, canonWorld }, action);
   }
 
   // "What's here?" on a battle map (#672), and Look at anything on any map
@@ -651,6 +664,12 @@ async function runTurnPipeline(params) {
       targets: [String(action.target || '')],
       params: { actionId: String(action.actionId || '') },
     };
+  } else if (action && action.verb === 'item') {
+    // Picking up, putting in a chest, or searching the fallen (L-774), from
+    // the menu: no model reads it (./item-actions.js).
+    const { verb, ...params } = action;
+    actionText = itemActions.saysOf(canonWorld, save, params);
+    proposedAction = { verb, targets: itemActions.targetsOf(params), params };
   } else if (action && action.verb === 'object') {
     // An object's action chosen from its menu (L-926): no model reads it.
     const here = maps.positionOf(canonWorld, save).map;
@@ -742,9 +761,16 @@ async function runTurnPipeline(params) {
   // Out of reach, or one of the GM's suggestions (#673): what it would do
   // is shown first, for the player to confirm, and nothing is spent yet.
   const suggested = Boolean(action && action.verb === 'suggested');
-  if (!params.confirmed && (suggested || !action)) {
+  // An item chosen on the map that only wants walking to (L-774).
+  const farItem =
+    Boolean(action && action.verb === 'item') &&
+    !cantAct(canonWorld, save) &&
+    Boolean(itemActions.plan(canonWorld, save, proposedAction.params).outOfReach);
+  if (!params.confirmed && (suggested || farItem || !action)) {
     const plan = reachPlan(canonWorld, save, proposedAction, known);
-    if (plan && plan.refused && suggested) return { ...refusal(save, plan.refused), refused: true };
+    if (plan && plan.refused && (suggested || farItem)) {
+      return { ...refusal(save, plan.refused), refused: true };
+    }
     if (suggested || (plan && !plan.refused)) {
       return previewTurn(
         { save, saveRef, canonWorld },
@@ -955,6 +981,40 @@ function townTargetOf(action, canonWorld, save) {
   return null;
 }
 
+/**
+ * Moves the player's own things (L-774; ./item-actions.js): worn, wielded,
+ * stowed or dropped, by the rules alone. Like a step it is worked out from the
+ * save as it is now, in a transaction, so that two at once can't move the
+ * same thing twice, answers with plain lines and isn't a turn of the record.
+ */
+async function moveOwnThings({ db, saveRef, canonWorld }, action) {
+  return db.runTransaction(async (transaction) => {
+    const fresh = withAp((await transaction.get(saveRef)).data(), systemOf(canonWorld), canonWorld);
+    const stopped = cantAct(canonWorld, fresh);
+    if (stopped) return { ...stay(fresh, stopped), refused: true };
+    const done = itemActions.resolve(canonWorld, fresh, action);
+    if (done.outcome === 'blocked') return { ...stay(fresh, done.constraints[0]), refused: true };
+    transaction.update(saveRef, {
+      ...Object.fromEntries(done.mutations.map((m) => [m.path, m.value])),
+      updatedAt: FieldValue.serverTimestamp(),
+    });
+    const spent = done.mutations.find((m) => m.path === 'turn');
+    return stay(spent ? { ...fresh, turn: spent.value } : fresh, done.constraints.join(' '));
+  });
+}
+
+// A plain answer from where the save stands on its map, if on one.
+function stay(save, line) {
+  const { ap, plan } = turnStateOf(save);
+  return {
+    narration: line,
+    stateSummary: save.recentSummary || '',
+    suggestedActions: [],
+    time: clock.timeView(clock.timeOf(save)),
+    step: { cell: save.cell || null, point: save.gridPoint || null, ap, plan, lines: [line] },
+  };
+}
+
 // A plain answer that changes nothing.
 function refusal(save, line) {
   return {
@@ -1052,7 +1112,7 @@ const MOVING = /^(move|go|travel|walk)$/;
 // "A roll: Wisdom, Medium", "No roll", or null (a move).
 function rollWords(canonWorld, proposedAction) {
   const verb = proposedAction.verb;
-  if (MOVING.test(verb) || /^look/.test(verb)) return null;
+  if (MOVING.test(verb) || /^(look|item)/.test(verb)) return null;
   const check = (proposedAction.params || {}).check || null;
   if (needsNoRoll(verb) && (proposedAction.params || {}).plausibility !== 'improbable') {
     return 'No roll';

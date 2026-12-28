@@ -46,6 +46,7 @@ const COSTS = Object.freeze({
   standUp: 5, // standing up from prone
   lock: 5, // trying a lock
   object: 5, // picking up, handing over or using an object
+  equip: 3, // drawing, swapping or putting away what you wield or wear, in a fight (L-774)
   withdraw: 5,
   defend: 5, // a defending reaction
   dodge: 8,
@@ -76,6 +77,7 @@ const SPEND_NAMES = Object.freeze({
   standUp: 'Standing up',
   lock: 'Trying a lock',
   object: 'Handling or using an object',
+  equip: 'Changing what you wield or wear, in a fight',
   withdraw: 'Withdraw',
   defend: 'A defending reaction',
   dodge: 'Dodge',

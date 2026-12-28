@@ -49,7 +49,7 @@
     panel: null,
     host: null,
     menuHost: null,
-    menu: null, // the menu open: { point, menu, open } (open: the group shown, or null)
+    menu: null, // the menu open: { point, menu, path } (path: the groups opened, one in another)
     lastTap: null, // the last click with a mouse: { t, x, y }, for a double-click
     progress: null, // the map's progress effect while it draws (L-924)
     hooks: null, // from map.js: bounds, size, onTap, onHover, onCamera
@@ -522,7 +522,7 @@
       class="loom-map-menu"
       role="menu"
       aria-label=${props.title}
-      style=${{ left: props.x + 'px', top: props.y + 'px' }}
+      style=${{ left: props.x + 'px', top: props.y + 'px', maxHeight: props.max + 'px' }}
       onKeyDown=${onMenuKey}
     >
       <p class="loom-map-menu-title">${props.title}</p>
@@ -541,7 +541,7 @@
       ${props.items.map(function (item, i) {
         var kind = item.back ? ' is-back' : item.group ? ' is-group' : '';
         return html`<button
-          key=${(props.open == null ? 'top' : 'group' + props.open) + '-' + i}
+          key=${props.level + '-' + i}
           class=${'loom-map-menu-item' + kind}
           type="button"
           role="menuitem"
@@ -551,7 +551,7 @@
           disabled=${item.disabled}
           title=${item.note || undefined}
           onClick=${function () {
-            pick(item, i);
+            pick(item);
           }}
         >
           <span class="loom-map-menu-label">${item.label}</span>
@@ -562,24 +562,24 @@
   }
 
   // A choice: a group opens, Back goes up, an action closes the menu and runs.
-  function pick(item, index) {
-    if (item.group) {
-      showGroup(index);
-      return;
-    }
-    if (item.back) {
-      showGroup(null);
+  function pick(item) {
+    if (item.group || item.back) {
+      showGroup(item.group ? item : null);
       return;
     }
     closeMenu();
     item.onSelect();
   }
 
-  function showGroup(index) {
+  // Opens a group, in the one open or at the top; with none, goes back out of
+  // the last one opened.
+  function showGroup(item) {
     if (!engine.menu) return;
-    engine.menu.open = index;
+    var path = engine.menu.path;
+    if (item) path.push(item);
+    else path.pop();
     renderMenu();
-    focusItem(index == null ? 'first' : 'first-action');
+    focusItem(path.length ? 'first-action' : 'first');
   }
 
   // The top level's items, grouped when long (§4.1).
@@ -589,9 +589,8 @@
 
   function shownItems() {
     var m = engine.menu;
-    var top = topItems(m.menu);
-    var opened = m.open == null ? null : top[m.open];
-    if (!opened || !opened.group) return top;
+    var opened = m.path[m.path.length - 1];
+    if (!opened) return topItems(m.menu);
     return [{ label: '‹ ' + opened.label, back: true }].concat(opened.group);
   }
 
@@ -621,8 +620,13 @@
         title=${m.menu.title}
         subtitle=${m.menu.subtitle}
         card=${m.menu.card}
+        max=${size().height - at.y - 8}
         items=${items}
-        open=${m.open}
+        level=${m.path
+          .map(function (g) {
+            return g.label;
+          })
+          .join('/')}
       />`,
       engine.menuHost
     );
@@ -662,8 +666,8 @@
     else if (key === 'Home') focusItem('first');
     else if (key === 'End') focusItem('last');
     else if (key === 'ArrowRight' && target.dataset && target.dataset.group) {
-      showGroup(Number(target.dataset.group));
-    } else if (key === 'ArrowLeft' && engine.menu && engine.menu.open != null) showGroup(null);
+      showGroup(shownItems()[Number(target.dataset.group)]);
+    } else if (key === 'ArrowLeft' && engine.menu && engine.menu.path.length) showGroup(null);
     else return;
     event.preventDefault();
   }
@@ -673,11 +677,12 @@
    * [{ label, onSelect, disabled, note, category? }] }. `card` (L-926: an
    * object's) is { art?, text?, lines? }: its picture, what it looks like and
    * what is known of it, across the top. A long menu is grouped by its items'
-   * categories. It closes on a choice, a click elsewhere, Escape, or when the
+   * categories, and an item with a `group` of its own, `{ label, note, group:
+   * [items] }`, opens it (L-774), as deep as they go. It closes on a choice, a click elsewhere, Escape, or when the
    * camera moves.
    */
   function openMenu(point, menu) {
-    engine.menu = { point: point, menu: menu, open: null };
+    engine.menu = { point: point, menu: menu, path: [] };
     renderMenu();
     focusItem('first');
   }

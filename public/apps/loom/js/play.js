@@ -213,6 +213,15 @@
   }
 
   /**
+   * Something done with an item, chosen from a menu (L-774): `action` is what
+   * the server is told besides its verb: { act, item?, from?, to?, slot?,
+   * forGood? }. The player's own things move at once, unnarrated.
+   */
+  function itemAction(action, label) {
+    playTurn({ action: Object.assign({ verb: 'item' }, action) }, label, { keep: true });
+  }
+
+  /**
    * A custom action an author gave a character, a place or a feature
    * (L-743): `target` is "feature:<id>" for a feature of this map, else the
    * id of the character or place; the rules check reach and what it needs,
@@ -309,6 +318,7 @@
     walkThere: walkThere,
     doorAction: doorAction,
     objectAction: objectAction,
+    itemAction: itemAction,
     customAction: customAction,
     suggest: suggest,
     confirm: confirm,

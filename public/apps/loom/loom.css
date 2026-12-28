@@ -34,7 +34,8 @@
 }
 
 /* Buttons in the world's accent. */
-.loom-root .app-btn {
+.loom-root .app-btn,
+.loom-reader .app-btn {
   color: var(--loom-on-accent);
   background: linear-gradient(
     160deg,
@@ -43,7 +44,8 @@
   );
 }
 
-.loom-root .app-btn:hover {
+.loom-root .app-btn:hover,
+.loom-reader .app-btn:hover {
   box-shadow: 0 4px 16px color-mix(in srgb, var(--loom-accent) 30%, transparent);
 }
 
@@ -1578,6 +1580,9 @@ body.loom-playing .app-divider {
   min-width: 11rem;
   max-width: 14rem;
   padding: 0.45rem;
+  box-sizing: border-box;
+  overflow-y: auto; /* a pack full of things is longer than the map (L-774) */
+  overscroll-behavior: contain;
   pointer-events: auto;
   background: rgba(15, 21, 37, 0.97);
   border: 1px solid var(--loom-edge);
@@ -2180,6 +2185,60 @@ body.loom-playing .app-divider {
     border-radius: 999px;
     cursor: pointer;
   }
+}
+
+/* ── A document read (L-774) ── */
+
+.loom-reader-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 60;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 1rem;
+  background: rgba(5, 8, 15, 0.6);
+}
+
+.loom-reader {
+  display: flex;
+  flex-direction: column;
+  gap: 0.6rem;
+  box-sizing: border-box;
+  width: min(32rem, 100%);
+  max-height: min(40rem, 100%);
+  padding: 1.1rem 1.2rem;
+  border: 1px solid var(--loom-edge);
+  border-radius: 12px;
+  background: var(--loom-panel-bg);
+  color: var(--loom-text);
+  box-shadow: 0 16px 48px rgba(0, 0, 0, 0.5);
+}
+
+.loom-reader-title {
+  margin: 0;
+  font-family: var(--loom-serif);
+  font-size: 1.15rem;
+}
+
+.loom-reader-about {
+  margin: 0;
+  color: var(--loom-muted);
+  font-size: 0.85rem;
+}
+
+.loom-reader-text {
+  overflow-y: auto;
+  padding: 0.6rem 0;
+  border-top: 1px solid var(--loom-edge);
+  font-family: var(--loom-serif);
+  font-size: 1rem;
+  line-height: 1.55;
+  white-space: pre-wrap;
+}
+
+.loom-reader-close {
+  align-self: flex-end;
 }
 
 /* The rules reference (SY7; L-805): a panel over the play view, from the

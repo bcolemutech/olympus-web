@@ -674,6 +674,8 @@ function makeSave(fields) {
     // ./loom-modules/items/placed.js).
     ...(fields.mapItems !== undefined ? { mapItems: fields.mapItems } : {}),
     ...(fields.carried !== undefined ? { carried: fields.carried } : {}),
+    // The fallen it has searched (L-774; ../loom-turn/item-actions.js).
+    ...(fields.searched !== undefined ? { searched: fields.searched } : {}),
     // The people it has met (L-732; ../loom-turn/people.js).
     ...(fields.met !== undefined ? { met: fields.met } : {}),
     // Types the GM set aside in this save (L-752; ../loom-turn/people.js).

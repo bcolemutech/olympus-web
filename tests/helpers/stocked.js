@@ -2,7 +2,8 @@
 
 /**
  * The vault stocked with items (planning/inventory.md §4.4; L-773 / #1107;
- * loom-placed.test.js, loom-placed-play.test.js, loom-objects-menu.test.js):
+ * loom-placed.test.js, loom-placed-play.test.js, loom-objects-menu.test.js,
+ * loom-item-actions.test.js, loom-item-actions-play.test.js):
  * a key and arrows lying in the west room, a letter hidden there, a gem in the
  * east room behind the wall, a sword in the locked chest, whose it is Odo's;
  * Odo and two guards standing there, each with something on them.
@@ -49,6 +50,24 @@ const ITEMS = {
     weight: 3,
   },
   ring: { ...base, id: 'ring', name: 'Signet Ring', kind: 'treasure', weight: 0 },
+};
+
+// What a character wears, wields and carries things in (L-774).
+const GEAR = {
+  bow: {
+    ...base,
+    id: 'bow',
+    name: 'Long Bow',
+    kind: 'weapon',
+    slot: 'main-hand',
+    hands: 2,
+    weight: 2,
+  },
+  shield: { ...base, id: 'shield', name: 'Shield', kind: 'armour', slot: 'off-hand', weight: 6 },
+  mail: { ...base, id: 'mail', name: 'Mail Shirt', kind: 'armour', slot: 'body', weight: 20 },
+  hood: { ...base, id: 'hood', name: 'Hood', kind: 'armour', slot: 'head', weight: 1 },
+  pouch: { ...base, id: 'pouch', name: 'Pouch', kind: 'other', capacity: 1, weight: 0.5 },
+  sack: { ...base, id: 'sack', name: 'Sack', kind: 'other', capacity: 40, weight: 1 },
 };
 
 const STOCKED = () => {
@@ -101,4 +120,4 @@ const ODO = (where) => ({
   ...where,
 });
 
-module.exports = { STOCKED, ITEMS, STAT_BLOCKS, ODO };
+module.exports = { STOCKED, ITEMS, GEAR, STAT_BLOCKS, ODO };

@@ -2131,6 +2131,8 @@
       turn: battle.turn,
       combat: m.combat || null,
       fight: m.fight || null,
+      // What they carry (L-774), for what is done with it.
+      carrying: m.carrying || null,
       subdue: Boolean(current.ui && current.ui.subdue),
       // Prone or the like (L-834): standing up, for its cost.
       lying: ((character && character.conditions) || []).some(function (c) {
@@ -2147,7 +2149,11 @@
   function squareThing(cell) {
     var d = battle.data;
     var seen = known(cell);
-    if (same(cell, d.here)) return { kind: 'self', cell: cell, here: d.here, seen: seen };
+    // What lies there, to pick up (L-774).
+    var lying = itemsAt(cell);
+    if (same(cell, d.here)) {
+      return { kind: 'self', cell: cell, here: d.here, seen: seen, lying: lying };
+    }
     var base = {
       cell: cell,
       here: d.here,
@@ -2155,6 +2161,7 @@
       preview: battle.preview,
       seen: seen,
       mapId: d.id,
+      lying: lying,
     };
     var person = personAt(cell);
     if (person) {
