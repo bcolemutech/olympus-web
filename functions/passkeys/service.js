@@ -11,7 +11,12 @@ const { PRIMARY_ORIGIN, isEmulator } = require('../mcp/config');
 // `passkey: true` beside the user's claims, for as long as the session lasts.
 //
 //   auth_challenges/{sha256 of the challenge}   one use, 5 minutes, then a TTL
+//   auth_challenges/lock_{sha256 of the uid}    held while a way in is taken away
 //   auth_passkeys/{sha256 of the credential ID} one per passkey
+//
+// An account may go without a password (S-405, LG5), but never without a way in:
+// its password goes only while it has a passkey, and its last passkey only while
+// it has a password or Google.
 //
 // Both are for the server only. A refusal carries `details.reason`, which
 // public/js/passkeys.js turns into words.
@@ -23,6 +28,8 @@ const CHALLENGE_MS = 5 * 60 * 1000;
 // Adding or removing a passkey needs a sign-in this recent, as Firebase asks
 // for its own sensitive changes.
 const RECENT_SIGN_IN_MS = 5 * 60 * 1000;
+// Longer than a call can run (60 seconds), so a lock outlives its holder.
+const LOCK_MS = 2 * 60 * 1000;
 const MAX_PASSKEYS = 20;
 const MAX_NAME = 40;
 // A response is a few KB; anything far bigger isn't one.
@@ -58,6 +65,21 @@ const REFUSALS = {
   disabled: () => refuse('permission-denied', 'disabled', 'This account has been disabled.'),
   tooMany: () => refuse('resource-exhausted', 'tooMany', 'Too many attempts. Wait a little.'),
   recent: () => refuse('failed-precondition', 'recent', 'Sign in again first.'),
+  busy: () =>
+    refuse(
+      'aborted',
+      'busy',
+      'Another change to this account is under way. Try again in a moment.'
+    ),
+  last: () =>
+    refuse(
+      'failed-precondition',
+      'last',
+      'This is your only way to sign in. Add a password or another passkey first.'
+    ),
+  noPasskey: () => refuse('failed-precondition', 'noPasskey', 'Add a passkey first.'),
+  withPasskey: () =>
+    refuse('failed-precondition', 'withPasskey', 'Sign in again with your passkey first.'),
   unavailable: () => refuse('unavailable', 'unavailable', 'Passkeys are not ready to use yet.'),
 };
 
@@ -122,6 +144,7 @@ function readResponse(data) {
 function createPasskeyService({
   db,
   auth,
+  accounts,
   rateLimiter,
   site = relyingParty,
   now = () => Date.now(),
@@ -173,6 +196,36 @@ function createPasskeyService({
     return snap.docs
       .map((d) => ({ id: d.id, ...d.data() }))
       .sort((a, b) => a.createdAtMs - b.createdAtMs);
+  }
+
+  // One change at a time to the ways into an account: taking the password and
+  // the last passkey away at once would each see the other still there.
+  async function holding(uid, work) {
+    const ref = challenges.doc(`lock_${docId(uid)}`);
+    const holder = crypto.randomUUID();
+    await db.runTransaction(async (tx) => {
+      const held = (await tx.get(ref)).data();
+      if (held && held.expiresAtMs > now()) throw REFUSALS.busy();
+      const expiresAtMs = now() + LOCK_MS;
+      tx.set(ref, {
+        kind: 'lock',
+        uid,
+        holder,
+        expiresAtMs,
+        expireAt: Timestamp.fromMillis(expiresAtMs),
+      });
+    });
+    try {
+      return await work();
+    } finally {
+      await db
+        .runTransaction(async (tx) => {
+          const held = (await tx.get(ref)).data();
+          if (held && held.holder === holder) tx.delete(ref);
+        })
+        // It runs out by itself; how the work went is what matters.
+        .catch((err) => logger.warn('passkeys: a lock was not let go', { error: err.message }));
+    }
   }
 
   async function ownPasskey(uid, id) {
@@ -363,8 +416,17 @@ function createPasskeyService({
 
     async list(request) {
       const uid = requireSignedIn(request);
+      const [mine, ways] = await Promise.all([
+        ofUser(uid),
+        // The passkeys are still worth showing without this.
+        accounts.waysIn(uid).catch((err) => {
+          logger.error('passkeys: could not read how an account signs in', { error: err.message });
+          return { password: null };
+        }),
+      ]);
       return {
-        passkeys: (await ofUser(uid)).map((p) => ({
+        hasPassword: ways.password,
+        passkeys: mine.map((p) => ({
           id: p.id,
           name: p.name,
           createdAt: iso(p.createdAtMs),
@@ -384,9 +446,29 @@ function createPasskeyService({
     async remove(request) {
       const uid = requireRecentSignIn(request);
       const ref = await ownPasskey(uid, request.data && request.data.id);
-      await ref.delete();
+      await holding(uid, async () => {
+        const others = (await ofUser(uid)).filter((p) => p.id !== ref.id);
+        if (!others.length) {
+          const ways = await accounts.waysIn(uid);
+          if (!ways.password && !ways.google) throw REFUSALS.last();
+        }
+        await ref.delete();
+      });
       logger.info('passkey removed', { uid, passkey: ref.id });
       return { removed: true, id: ref.id };
+    },
+
+    // Only from a session a passkey began: that shows one works, on a device
+    // they have, before the password goes.
+    async removePassword(request) {
+      const uid = requireRecentSignIn(request);
+      if (request.auth.token.passkey !== true) throw REFUSALS.withPasskey();
+      await holding(uid, async () => {
+        if (!(await ofUser(uid)).length) throw REFUSALS.noPasskey();
+        await accounts.removePassword(uid);
+      });
+      logger.info('password removed', { uid });
+      return { removed: true };
     },
   };
 }

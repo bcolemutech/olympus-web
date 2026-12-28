@@ -89,17 +89,39 @@ function inDialog(why, steps) {
   });
 }
 
+// Whether the account has a password. Firebase's own list can't say: an account
+// that has used a sign-in link is on it as `password` without one. The Account
+// page tells what the server says, when it knows (S-405).
+let known = null;
+export const setHasPassword = (value) => {
+  known = value;
+};
+export const hasProvider = (user, id) => user.providerData.some((p) => p.providerId === id);
+export const hasPassword = (user) => known ?? hasProvider(user, 'password');
+
+const NO_WAY =
+  'This needs your password or Google, and your account has neither. Add a password first.';
+
 // Sign in again. Resolves true once it is them, false if they give up.
 //
 // `passkey` offers a passkey too. It is not for the authenticator app: Firebase
 // adds a second step only to a session that began with a password or Google.
-export function confirmIdentity(user, why, { passkey = false } = {}) {
-  const has = (id) => user.providerData.some((p) => p.providerId === id);
+// `passkeyOnly` offers nothing else: for taking the password away, which first
+// has to show that a passkey works. `noWay` is said to someone who has none of
+// the ways this asks for.
+export function confirmIdentity(
+  user,
+  why,
+  { passkeyOnly = false, passkey = passkeyOnly, noWay = NO_WAY } = {}
+) {
+  const password = !passkeyOnly && hasPassword(user);
+  const google = !passkeyOnly && hasProvider(user, 'google.com');
   return inDialog(why, (finish, signal) => {
     const { OlympusSignIn } = window;
-    $('confirm-form').classList.toggle('hidden', !has('password'));
-    $('confirm-google').classList.toggle('hidden', !has('google.com'));
+    $('confirm-form').classList.toggle('hidden', !password);
+    $('confirm-google').classList.toggle('hidden', !google);
     $('confirm-passkey').classList.toggle('hidden', !passkey);
+    if (!password && !google && !passkey) say(noWay);
 
     async function attempt(signInAgain) {
       const buttons = [$('confirm-btn'), $('confirm-google'), $('confirm-passkey')];

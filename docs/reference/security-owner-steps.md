@@ -119,6 +119,23 @@ It can take a few minutes to take effect. The role is on that one account, not t
 
 Any other way in still works: they sign in and remove that passkey on the Account page. If they can't, until the Pantheon can do it (S-407), delete their passkeys in Firebase console → Firestore → `auth_passkeys`, filtered by `uid`.
 
+## S-405: invitations and accounts without a password
+
+Do these after S-405 is deployed. Until step 1 is done, an invitation is the password email it was before; removing a password works without it.
+
+### 1. Allow sign-in links
+
+An invitation's link then opens our page, which offers a passkey or a password.
+
+- GitHub → Actions → **Set Email Sign-in Links** → Run workflow with **show**, to see what the project has now, then again with **set**. It is the same setting as Firebase console → Authentication → Sign-in method → Email/Password → **Email link (passwordless sign-in)**, and is turned off there.
+- `bcoletech.com` has to stay among the authorized domains (S-401, step 3).
+- What it allows: like a password reset, anyone may ask Firebase to email a sign-in link to an address, and only who reads that mailbox can use it. An account with an authenticator app is still asked for its code. An account made that way has no apps.
+
+### 2. Try it
+
+- In the Pantheon, invite an address of yours that has no account. The email is Firebase's "Sign in to Olympus"; its link should open `bcoletech.com/account/action/`. Set up a passkey, and see that the Account page says there is no password.
+- On that account, choose **Add a password**, then **Remove password**. Check in Firebase console → Authentication → Users that its email address is still there. Do this before removing the password of your own account.
+
 ## For the stories that follow
 
 - **S-203/S-204 (CSP):** the vendored Auth SDK loads Google's script `https://apis.google.com/js/api.js` for the Google pop-up, the sign-in frame from the project's `firebaseapp.com` domain, and, with App Check (S-301), reCAPTCHA from `https://www.google.com/recaptcha/`; the password pages (S-402) call `https://api.pwnedpasswords.com/` (`connect-src`). The policy has to allow them.

@@ -26,7 +26,7 @@
   "muse-image-import.test.js": 15,
   "muse-timeline-page.test.js": 15,
   "muse-words-page.test.js": 15,
-  "passkeys-page.test.js": 15,
+  "passkeys-page.test.js": 20,
   "cartographer-mcp-systems.test.js": 14,
   "loom-town-walking.test.js": 14,
   "muse-edit.test.js": 14,

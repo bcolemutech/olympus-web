@@ -15,7 +15,7 @@ const { shown } = require('./rating');
  *
  *   const players = createPlayerService({ db, auth, sendSetupEmail });
  *     auth: firebase-admin's Auth; sendSetupEmail(email): Firebase's
- *     password-setup email, as `inviteUser` sends it (throws if it can't)
+ *     invitation email, as `inviteUser` sends it (throws if it can't)
  *
  * Each method takes the caller (`{ uid, appAdmin }`, ./access.js) and the
  * callable's data, and returns `{ success, message, data }`. An app admin may
@@ -536,7 +536,7 @@ function createPlayerService({ db, auth, sendSetupEmail }) {
       await undo();
       throw err;
     }
-    result.message = `Invited ${email}: ${player.name} is linked to their new account, and they have an email to set a password.`;
+    result.message = `Invited ${email}: ${player.name} is linked to their new account, and they have an email to set up how they sign in.`;
     result.data.created = true;
     result.data.uid = created.uid;
     return result;

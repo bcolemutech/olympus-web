@@ -262,7 +262,7 @@
           'pal-f-email',
           'Email address',
           fields.email,
-          'A new person gets an email to set a password, with The Palaestra and nothing else. Someone with an Olympus account is given The Palaestra and linked.'
+          'A new person gets an email to set up how they sign in, with The Palaestra and nothing else. Someone with an Olympus account is given The Palaestra and linked.'
         )
       );
       submitText = 'Send invitation';

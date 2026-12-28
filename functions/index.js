@@ -263,6 +263,7 @@ function passkeyService() {
     _passkeyService = createPasskeyService({
       db: getFirestore(),
       auth: getAuth(),
+      accounts: require('./identity'),
       rateLimiter: createFirestoreRateLimiter(getFirestore, { limits: LIMITS }),
     });
   }
@@ -276,8 +277,9 @@ exports.passkeySignInFinish = onCall(async (request) => passkeyService().signInF
 exports.passkeyList = onCall(async (request) => passkeyService().list(request));
 exports.passkeyRename = onCall(async (request) => passkeyService().rename(request));
 exports.passkeyRemove = onCall(async (request) => passkeyService().remove(request));
+exports.passkeyRemovePassword = onCall(async (request) => passkeyService().removePassword(request));
 
-const { sendPasswordSetupEmail } = require('./password-setup');
+const { sendInviteEmail } = require('./identity');
 
 /**
  * Validates that the caller has the admin custom claim and that the provided
@@ -596,8 +598,8 @@ exports.setUserDisabled = onCall(async (request) => {
 });
 
 /**
- * inviteUser — creates a new Firebase Auth user and sends a password-setup
- * email as the invitation.
+ * inviteUser — creates a new Firebase Auth user and emails them a link to set
+ * up a passkey or a password (functions/identity.js).
  *
  * Caller must have admin: true in their custom claims.
  * Data: { email: string, initialApps?: string[] }
@@ -621,7 +623,7 @@ exports.inviteUser = onCall(async (request) => {
     ? [...new Set(initialApps.map((a) => a.trim()).filter((a) => a.length > 0))]
     : [];
 
-  // Step 1: Create the user (no password — they set it via the email link)
+  // Step 1: Create the user (no password: the email's link sets up how they sign in)
   let userRecord;
   try {
     userRecord = await getAuth().createUser({
@@ -656,9 +658,9 @@ exports.inviteUser = onCall(async (request) => {
     }
   }
 
-  // Step 3: Send password-reset email via Identity Toolkit REST API
+  // Step 3: Send the invitation email
   try {
-    await sendPasswordSetupEmail(email.trim());
+    await sendInviteEmail(email.trim());
   } catch (err) {
     console.error('sendOobCode error:', err);
     // Clean up orphaned user
@@ -684,7 +686,7 @@ function palaestraPlayers() {
     _palaestraPlayers = require('./palaestra/players').createPlayerService({
       db: getFirestore(),
       auth: getAuth(),
-      sendSetupEmail: sendPasswordSetupEmail,
+      sendSetupEmail: sendInviteEmail,
     });
   }
   return _palaestraPlayers;

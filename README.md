@@ -123,7 +123,7 @@ User management (inviting users, managing app access, disabling accounts) is han
 | `setAdminRole` | Grants `admin: true` to a user by email. Caller must be an admin. |
 | `removeAdminRole` | Revokes the `admin` claim from a user by email. Caller must be an admin. |
 | `listUsers` | Returns a paginated list of all Firebase Auth users. Caller must be an admin. |
-| `inviteUser` | Creates a Firebase Auth user and sends a password-reset email as an invitation. Caller must be an admin. |
+| `inviteUser` | Creates a Firebase Auth user and emails a link to set up a passkey or a password. Caller must be an admin. |
 | `manageAccess` | Grants, revokes, or sets the list of app IDs in a user's custom claims. Caller must be an admin. |
 | `setUserDisabled` | Enables or disables a Firebase Auth user account. Caller must be an admin. |
 

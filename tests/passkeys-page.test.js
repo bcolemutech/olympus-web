@@ -12,7 +12,12 @@
  *   - closing the window is not an error, and the button works again after;
  *   - renamed and removed (confirmed with the passkey itself); a removed one is
  *     refused at the gate in plain words;
- *   - on another site (127.0.0.1) no passkey button shows.
+ *   - on another site (127.0.0.1) no passkey button shows;
+ *   - without a password (S-405 / #1058): once removed, it no longer signs in
+ *     and the passkey does; the last passkey can't be removed; a password is
+ *     added again; the address stays, so "Forgot your password?" still works;
+ *   - an invitation (the real inviteUser, its email's link followed) sets up a
+ *     passkey only, or a password only, once, for its own address.
  *
  * Run: firebase emulators:exec --only auth,firestore --project demo-olympus-rules-test "cd tests && npx jest passkeys-page"
  */
@@ -328,6 +333,232 @@ function site() {
     await page.click('#passkey-btn');
     await page.waitForSelector('#approve:not(.hidden)');
     await context.close();
+  });
+
+  // ── Without a password (S-405) ─────────────────────────
+
+  const canSignIn = async (email, password) => {
+    const res = await fetch(
+      `http://${AUTH_HOST}/identitytoolkit.googleapis.com/v1/accounts:signInWithPassword?key=fake`,
+      {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ email, password, returnSecureToken: true }),
+      }
+    );
+    return res.ok;
+  };
+  const noBreaches = (page) =>
+    page.route('https://api.pwnedpasswords.com/**', (route) =>
+      route.fulfill({ headers: { 'access-control-allow-origin': '*' }, body: '' })
+    );
+  const says = (page, box, words) =>
+    page.waitForFunction(
+      ([id, text]) => {
+        const el = document.getElementById(id);
+        return !el.classList.contains('hidden') && el.textContent.includes(text);
+      },
+      [box, words]
+    );
+  async function withPasskey(page) {
+    await page.waitForSelector('#confirm-dialog[open]');
+    await page.click('#confirm-passkey:enabled');
+    await page.waitForSelector('#confirm-dialog:not([open])', { state: 'attached' });
+  }
+
+  test('the password is removed; the passkey signs in, stays while it is the only way, and a password is added again', async () => {
+    if (!browser) return;
+    const { uid, email } = await makeUser();
+    const { context, page, errors, answers } = await openBrowser();
+    await noBreaches(page);
+    await openAccount(page, email);
+    expect(await page.isVisible('#password-remove')).toBe(false);
+    await addPasskey(page);
+    await page.waitForSelector('#password-remove');
+
+    // Given up: nothing changes. Only a passkey is offered.
+    await answers(false);
+    await page.click('#password-remove');
+    await page.waitForSelector('#confirm-dialog[open]');
+    expect(await page.isVisible('#confirm-form')).toBe(false);
+    expect(await page.isVisible('#confirm-google')).toBe(false);
+    await page.click('#confirm-cancel');
+    expect(await canSignIn(email, PASSWORD)).toBe(true);
+
+    await answers(true);
+    await page.click('#password-remove:enabled');
+    await withPasskey(page);
+    await says(page, 'notice', 'Your password is removed');
+    expect(await canSignIn(email, PASSWORD)).toBe(false);
+    expect((await getAuth().getUser(uid)).email).toBe(email);
+    expect(await page.isVisible('#password-card')).toBe(false);
+    expect(await page.textContent('#no-password-why')).toMatch(/sign in with your passkey/);
+    expect(await page.textContent('#how-list')).not.toMatch(/password/);
+    // Drawing the list again must not bring the password back.
+    await page.click('[aria-label="Rename Linux PC"]');
+    expect(await page.isVisible('#password-card')).toBe(false);
+    await page.click('#passkeys-list .btn-small:has-text("Cancel")');
+
+    // The authenticator app's changes can't be confirmed: it says why.
+    await page.click('#totp-start');
+    await says(page, 'confirm-error', 'Add a password first');
+    await page.click('#confirm-cancel');
+
+    await page.click('[aria-label="Remove Linux PC"]');
+    await withPasskey(page);
+    await says(page, 'error', 'your only way to sign in');
+    expect(await names(page)).toEqual(['Linux PC']);
+
+    await signOut(page);
+    await page.click('#open-login');
+    await page.fill('#email', email);
+    await page.fill('#password', PASSWORD);
+    await page.press('#password', 'Enter');
+    await says(page, 'error-message', 'credentials displease');
+    const reloaded = page.waitForEvent('load');
+    await page.click('#passkey-btn');
+    await reloaded;
+    await page.waitForFunction(() => window.OlympusSignIn);
+    expect(await tokenOf(page)).toMatchObject({ user_id: uid, email, passkey: true });
+
+    await page.goto(`${origin}/account/index.html`);
+    await page.waitForSelector('#passkeys-list li');
+    expect(await page.isVisible('#password-card')).toBe(false);
+    await page.click('#password-add');
+    await page.fill('#add-password', 'too short');
+    await page.fill('#add-password-again', 'too short');
+    await page.click('#add-btn');
+    await page.waitForSelector('#error:not(.hidden)');
+    const next = 'another good pass phrase';
+    await page.fill('#add-password', next);
+    await page.fill('#add-password-again', next);
+    await page.click('#add-btn');
+    await withPasskey(page);
+    await says(page, 'notice', 'Your password is added');
+    expect(await canSignIn(email, next)).toBe(true);
+    expect(await page.isVisible('#password-card')).toBe(true);
+    expect(await page.isVisible('#no-password-card')).toBe(false);
+
+    // With a password again, the last passkey can go.
+    await page.click('[aria-label="Remove Linux PC"]');
+    await page.fill('#confirm-password-again', next);
+    await page.click('#confirm-btn');
+    await page.waitForFunction(() => !document.querySelector('#passkeys-list li'));
+    expect(await page.isVisible('#password-remove')).toBe(false);
+    expect(errors).toEqual([]);
+    await context.close();
+  });
+
+  test('without a password, a forgotten-password email still gives one back', async () => {
+    if (!browser) return;
+    const { uid, email } = await makeUser();
+    const { context, page } = await openBrowser();
+    await noBreaches(page);
+    await openAccount(page, email);
+    await addPasskey(page);
+    await page.click('#password-remove');
+    await withPasskey(page);
+    await says(page, 'notice', 'Your password is removed');
+    await signOut(page);
+    const link = await getAuth().generatePasswordResetLink(email);
+    await page.goto(`${origin}/account/action/${new URL(link).search}`);
+    await page.fill('#new-password', 'a phrase set by email');
+    await page.fill('#confirm-password', 'a phrase set by email');
+    await page.click('#reset-btn');
+    await says(page, 'notice', 'You can sign in with it now');
+    expect(await canSignIn(email, 'a phrase set by email')).toBe(true);
+    expect((await getAuth().getUser(uid)).email).toBe(email);
+    await context.close();
+  });
+
+  // Invited by an admin; returns the link in the email, which goes through
+  // Firebase's own page to ours, here on this test's address.
+  async function invite() {
+    n += 1;
+    const email = `invited${Date.now()}x${n}@example.test`;
+    const { uid } = await functions.inviteUser.run({
+      auth: { uid: 'admin', token: { admin: true } },
+      data: { email, initialApps: ['muse'] },
+    });
+    const res = await fetch(`http://${AUTH_HOST}/emulator/v1/projects/${PROJECT}/oobCodes`);
+    const sent = (await res.json()).oobCodes.filter((c) => c.email === email);
+    expect(sent.map((c) => c.requestType)).toEqual(['EMAIL_SIGNIN']);
+    const link = new URL(sent[0].oobLink);
+    expect(link.searchParams.get('continueUrl')).toBe('https://bcoletech.com/account/action/');
+    link.searchParams.set('continueUrl', `${origin}/account/action/`);
+    return { uid, email, link: link.href };
+  }
+
+  async function follow(page, link, email) {
+    await page.goto(link);
+    await page.waitForSelector('#invited-card:not(.hidden)');
+    await page.fill('#invited-email', email);
+    await page.click('#invited-btn');
+  }
+
+  test('an invited person sets up a passkey, and nothing else', async () => {
+    if (!browser) return;
+    const { uid, email, link } = await invite();
+    const { context, page, errors, knows } = await openBrowser();
+    await follow(page, link, 'someone.else@example.test');
+    await says(page, 'error', 'a different address');
+    await page.fill('#invited-email', email);
+    await page.click('#invited-btn');
+    await page.waitForSelector('#choose-card:not(.hidden)');
+    expect(page.url()).toBe(`${origin}/account/action/`);
+
+    // Closing the browser's window leaves the choice open.
+    await knows(false);
+    await page.click('#choose-passkey');
+    await page.waitForSelector('#choose-passkey:enabled');
+    expect(await page.isVisible('#error')).toBe(false);
+    await knows(true);
+    await page.click('#choose-passkey');
+    await says(page, 'notice', 'You are signed in');
+    expect(await tokenOf(page)).toMatchObject({ user_id: uid, email, apps: ['muse'] });
+
+    // The account has no password, though Firebase lists a sign-in by email.
+    await page.goto(`${origin}/account/index.html`);
+    await page.waitForSelector('#passkeys-list li');
+    await page.waitForSelector('#no-password-card:not(.hidden)');
+    expect(await page.isVisible('#password-card')).toBe(false);
+    await page.click('[aria-label="Remove Linux PC"]');
+    await withPasskey(page);
+    await says(page, 'error', 'your only way to sign in');
+
+    await signOut(page);
+    await page.click('#open-login');
+    const reloaded = page.waitForEvent('load');
+    await page.click('#passkey-btn');
+    await reloaded;
+    await page.waitForFunction(() => window.OlympusSignIn);
+    expect(await tokenOf(page)).toMatchObject({ user_id: uid, passkey: true, apps: ['muse'] });
+
+    // The link worked once.
+    await follow(page, link, email);
+    await page.waitForFunction(() => /run out/.test(document.querySelector('#title').textContent));
+    expect(errors).toEqual([]);
+    await context.close();
+  });
+
+  test('an invited person may set a password instead, and has to where passkeys don’t work', async () => {
+    if (!browser) return;
+    for (const elsewhere of [false, true]) {
+      const { email, link } = await invite();
+      const { context, page } = await openBrowser();
+      await noBreaches(page);
+      // The link sits inside the address, encoded.
+      await follow(page, elsewhere ? link.replace('localhost', '127.0.0.1') : link, email);
+      if (!elsewhere) await page.click('#choose-password');
+      await page.waitForSelector('#reset-card:not(.hidden)');
+      expect(await page.isVisible('#choose-card')).toBe(false);
+      await page.fill('#new-password', PASSWORD);
+      await page.fill('#confirm-password', PASSWORD);
+      await page.click('#reset-btn');
+      await says(page, 'notice', 'You are signed in');
+      expect(await canSignIn(email, PASSWORD)).toBe(true);
+      await context.close();
+    }
   });
 
   test('off its own site there is no passkey button, and the Account page says where', async () => {

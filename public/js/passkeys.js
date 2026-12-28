@@ -12,7 +12,7 @@ import {
 } from '/vendor/firebase/firebase-functions.js';
 import { signInWithCustomToken } from '/vendor/firebase/firebase-auth.js';
 import '/vendor/simplewebauthn-browser/index.umd.min.js';
-import { emulatorHost } from './emulator.js';
+import { emulatorHost, isLocal } from './emulator.js';
 
 const webauthn = window.SimpleWebAuthnBrowser;
 
@@ -28,6 +28,10 @@ export function passkeysHere() {
   const site = hostname === SITE || (hostname === 'localhost' && !!emulatorHost('functions'));
   return site && webauthn.browserSupportsWebAuthn();
 }
+
+// Whether the passkey functions can be called from this page: anywhere, but on
+// this machine only with their emulator.
+export const passkeyCallsHere = () => !isLocal || !!emulatorHost('functions');
 
 export const autofillHere = async () =>
   passkeysHere() && (await webauthn.browserSupportsWebAuthnAutofill());
@@ -121,6 +125,8 @@ export async function addPasskey(auth, taken) {
   return call(auth, 'passkeyRegisterFinish', { response, name });
 }
 
-export const listPasskeys = async (auth) => (await call(auth, 'passkeyList')).passkeys;
+// { passkeys, hasPassword }; hasPassword is null when the server can't tell.
+export const listPasskeys = (auth) => call(auth, 'passkeyList');
 export const renamePasskey = (auth, id, name) => call(auth, 'passkeyRename', { id, name });
 export const removePasskey = (auth, id) => call(auth, 'passkeyRemove', { id });
+export const removePassword = (auth) => call(auth, 'passkeyRemovePassword');

@@ -877,7 +877,7 @@ function palaestraApp({ db, services }) {
     name: 'invite_player',
     description:
       'Invite a person by email to claim a player: makes their Olympus account if they have ' +
-      'none (and emails them to set a password), gives them The Palaestra, and links them.',
+      'none (and emails them a link to set up how they sign in), gives them The Palaestra, and links them.',
     inputSchema: { player: PLAYER, email: z.string().min(3).max(320) },
     annotations: writes,
     handler: async (ctx, args) => {
@@ -1586,14 +1586,14 @@ function register(registry) {
     if (!built) {
       const { getFirestore } = require('firebase-admin/firestore');
       const { getAuth } = require('firebase-admin/auth');
-      const { sendPasswordSetupEmail } = require('../../../password-setup');
+      const { sendInviteEmail } = require('../../../identity');
       const db = getFirestore();
       const auth = getAuth();
       built = {
         players: require('../../../palaestra/players').createPlayerService({
           db,
           auth,
-          sendSetupEmail: sendPasswordSetupEmail,
+          sendSetupEmail: sendInviteEmail,
         }),
         leagues: require('../../../palaestra/leagues').createLeagueService({ db, auth }),
         matches: require('../../../palaestra/matches').createMatchService({ db }),

@@ -1,6 +1,6 @@
 # The Account page, passwords, the authenticator app and the email action page
 
-Added by S-402 (#1055); the authenticator app by S-403 (#1056); passkeys by S-404 (#1057). Design: [`planning/security.md`](../../planning/security.md) §0 (LG2), §2 S-400.
+Added by S-402 (#1055); the authenticator app by S-403 (#1056); passkeys by S-404 (#1057); accounts without a password by S-405 (#1058). Design: [`planning/security.md`](../../planning/security.md) §0 (LG2), §2 S-400.
 
 ## The password policy (LG2)
 
@@ -15,7 +15,7 @@ Added by S-402 (#1055); the authenticator app by S-403 (#1056); passkeys by S-40
 
 - Signed-out visitors go to `/`.
 - Shows the email and how the person signs in: password, Google, the authenticator app and passkeys.
-- Change password (for accounts with a password): the current password is entered and checked again (`reauthenticateWithCredential`), then the new one twice, against the policy and the breach list, then `updatePassword`. A wrong current password, a mismatch, the same password, 11 characters or a leaked password changes nothing. An account that signs in only with Google has no password to change. An account with an authenticator is asked for its code too.
+- Change password (for accounts with a password): the current password is entered and checked again (`reauthenticateWithCredential`), then the new one twice, against the policy and the breach list, then `updatePassword`. A wrong current password, a mismatch, the same password, 11 characters or a leaked password changes nothing. An account without a password is offered to add one (below). An account with an authenticator is asked for its code too.
 
 ## The authenticator app (S-403)
 
@@ -40,20 +40,38 @@ A whole sign-in on its own: the device unlocks the passkey with a face, a finger
 - **Confirming it's you** with a passkey (`confirmIdentity(user, why, { passkey: true })`) is offered for passkey changes. The authenticator app's changes still ask for the password or Google: Firebase adds a second step only to a session that began that way. The server takes only a passkey of the account signed in. It starts a new session, so the page reads `auth.currentUser` each time rather than keep a user object.
 - The browser side is `public/vendor/simplewebauthn-browser/`, and the callables go through `public/vendor/firebase/firebase-functions.js`.
 
+## Without a password (S-405, LG5)
+
+`public/account/password-card.js` on the page; `functions/passkeys/service.js` and `functions/identity.js` on the server.
+
+- **Remove password** shows under "Change your password" once there is a passkey, where passkeys work. It is confirmed with a passkey and nothing else, which shows that one works before the password goes; the server asks for a passkey session (`passkey: true`) from the last 5 minutes (`passkeyRemovePassword`). It does not end sessions already open.
+- **The email address stays.** The server deletes the `PASSWORD` attribute. Unlinking Firebase's `password` provider would take the address off the account too, and "Forgot your password?" with it.
+- **Add a password** is there for any account that has none, after signing in again, under the same length and breach checks.
+- **Never the last way in.** The last passkey of an account with no password and no Google can't be removed: add a password or another passkey first. Removing a password and removing a passkey take turns by a lock on the account (`auth_challenges/lock_…`), so two at once can't each count on the other.
+- **Getting back in** without the passkey: "Forgot your password?" emails a link that sets a password; an account with an authenticator app is still asked for its code when it signs in with it.
+- **The authenticator app** still needs a password or Google to be added or removed; the page says to add a password first.
+- **Whether there is a password** comes from the server (`hasPassword` in `passkeyList`). Firebase's list of providers can't say: an account that has used a sign-in link is on it as `password` without one.
+
+## Invitations (S-405)
+
+`sendInviteEmail` in `functions/identity.js`, used by `inviteUser` and the Palaestra's invite. The email is Firebase's sign-in link, not its password reset: Firebase's own page hands a sign-in link on to the address it was sent with, `https://bcoletech.com/account/action/`, so it reaches our page although the email templates are locked. Sign-in links have to be allowed in the project (`scripts/email-link.cjs`, run by `scripts/set-email-link.js` or the Set Email Sign-in Links workflow, "show", then "set"); until then an invitation is the password-reset email, as before.
+
 ## The email action page: `/account/action`
 
 `public/account/action/index.html`, `action.js`. Handles the links in Firebase's emails:
 
-- `mode=resetPassword`: shows the address, takes a new password under the same checks, sets it (`confirmPasswordReset`). Used by "Forgot your password?" and by the password-setup email an invitation sends (`functions/password-setup.js`).
+- `mode=resetPassword`: shows the address, takes a new password under the same checks, sets it (`confirmPasswordReset`).
+- `mode=signIn` (an invitation, S-405): asks for the address the invitation came to, signs in with the link (`signInWithEmailLink`), then offers "Set up a passkey" or "Set a password"; only a password where passkeys don't work. The address is never read from the link, as Firebase advises: a link passed on by someone else must not sign you in as them without a word. An account that already has a second step is sent to the gate.
 - `mode=verifyEmail`: confirms the address.
 - A link that has been used or has expired says so and points back to the gate.
 
-Firebase does not send people here yet: Google has locked this project's email templates, so the links open Firebase's own page ([`security-owner-steps.md`](security-owner-steps.md)). That page holds a new password to the policy's length, but has no list of leaked passwords. If the lock is lifted, this page has to handle `revertSecondFactorAddition` and the email-change links before the action address is changed: one address serves every template.
+Only invitations come here so far: Google has locked this project's email templates, so the other links open Firebase's own page ([`security-owner-steps.md`](security-owner-steps.md)). That page holds a new password to the policy's length, but has no list of leaked passwords. If the lock is lifted, this page has to handle `revertSecondFactorAddition` and the email-change links before the action address is changed: one address serves every template.
 
 ## Tests
 
 - `tests/password-policy.test.js`: the page's checks and the script against a stand-in Identity Toolkit.
 - `tests/totp-config.test.js`: turning on authenticator apps, against a stand-in Identity Toolkit.
+- `tests/email-link-config.test.js`: allowing sign-in links, against a stand-in Identity Toolkit.
 - `tests/account-page.test.js`: the page and the action page in headless Chrome against the Auth emulator; `tests/sign-in-page.test.js`: the sign-in pages.
-- `tests/passkeys.test.js`: the passkey functions with a software passkey (`tests/helpers/passkey.js`) and every refusal; `tests/passkeys-page.test.js`: adding one, and signing in with it on both pages, in headless Chrome with its virtual authenticator, through the real callables.
+- `tests/passkeys.test.js`: the passkey functions with a software passkey (`tests/helpers/passkey.js`) and every refusal; `tests/passkeys-page.test.js`: adding one, and signing in with it on both pages, in headless Chrome with its virtual authenticator, through the real callables; removing the password, adding one again, and an invitation from `inviteUser` to a passkey or a password (S-405).
 - The emulator has no TOTP. `tests/helpers/totp-identity.js` answers for Google's side of it in front of the emulator, with an RFC 6238 generator, so the pages still run the real SDK.

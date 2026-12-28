@@ -10,6 +10,8 @@
  *     counter that goes back, an unknown passkey, another user's handle, a
  *     disabled or deleted account;
  *   - adding and removing need a recent sign-in; a list shows only your own;
+ *   - without a password (S-405 / #1058): it goes only after a passkey sign-in,
+ *     and never the last way in, even when two go at once;
  *   - signed-out calls have a budget by address;
  *   - `passkey` is a claim Firebase signs (it refuses `amr`).
  *
@@ -54,21 +56,38 @@ const auth = {
   },
 };
 
+// How an account signs in besides passkeys (functions/identity.js).
+const accounts = {
+  async waysIn(uid) {
+    if (users[uid].lookupFails) throw new Error('down');
+    return { password: !!users[uid].password, google: !!users[uid].google };
+  },
+  async removePassword(uid) {
+    await users[uid].slowly;
+    if (users[uid].removalFails) throw new Error('down');
+    users[uid].password = false;
+  },
+};
+
 beforeEach(async () => {
   for (const name of [CHALLENGES, PASSKEYS]) await db.recursiveDelete(db.collection(name));
   clock = Date.UTC(2027, 0, 1);
   signFails = false;
-  users = { ada: { email: 'ada@example.test' }, ben: { email: 'ben@example.test' } };
+  users = {
+    ada: { email: 'ada@example.test', password: true },
+    ben: { email: 'ben@example.test', password: true },
+  };
   service = createPasskeyService({
     db,
     auth,
+    accounts,
     now: () => clock,
     rateLimiter: createInMemoryRateLimiter({ limits: LIMITS, now: () => clock }),
   });
 });
 
-const request = (uid, data, { signedInAgo = 0, address = '203.0.113.5' } = {}) => ({
-  auth: uid && { uid, token: { auth_time: Math.floor((clock - signedInAgo) / 1000) } },
+const request = (uid, data, { signedInAgo = 0, address = '203.0.113.5', passkey } = {}) => ({
+  auth: uid && { uid, token: { auth_time: Math.floor((clock - signedInAgo) / 1000), passkey } },
   data,
   rawRequest: { headers: { 'x-forwarded-for': address } },
 });
@@ -334,6 +353,104 @@ describe('adding, renaming and removing', () => {
     expect((await service.list(request('ada'))).passkeys[0].name).toBe('Work Mac');
     await service.remove(request('ada', { id }));
     expect(await stored(PASSKEYS)).toEqual([]);
+  });
+});
+
+describe('without a password (S-405)', () => {
+  const removePassword = (uid, options = {}) =>
+    service.removePassword(request(uid, null, { passkey: true, ...options }));
+  const remove = (uid, id) => service.remove(request(uid, { id }));
+  const hasPassword = async (uid) => (await service.list(request(uid))).hasPassword;
+
+  test('it goes after a passkey sign-in, and only then', async () => {
+    expect(await refusal(removePassword('ada'))).toBe('noPasskey');
+    await add('ada', softwarePasskey());
+    expect(await refusal(removePassword('ada', { passkey: undefined }))).toBe('withPasskey');
+    expect(await refusal(removePassword('ada', { signedInAgo: 6 * MINUTE }))).toBe('recent');
+    expect(await refusal(service.removePassword(request(null)))).toBe('unauthenticated');
+    expect(await hasPassword('ada')).toBe(true);
+    expect(await removePassword('ada')).toEqual({ removed: true });
+    expect(await hasPassword('ada')).toBe(false);
+    expect(await hasPassword('ben')).toBe(true);
+    expect(await stored(CHALLENGES)).toEqual([]);
+  });
+
+  test('someone else’s passkey is not enough', async () => {
+    await add('ben', softwarePasskey());
+    expect(await refusal(removePassword('ada'))).toBe('noPasskey');
+    expect(users.ada.password).toBe(true);
+  });
+
+  test('the last passkey stays, until there is another way in', async () => {
+    const first = await add('ada', softwarePasskey());
+    const second = await add('ada', softwarePasskey(), { name: 'Phone' });
+    await removePassword('ada');
+    await remove('ada', first.id);
+    expect(await refusal(remove('ada', second.id))).toBe('last');
+    expect(await stored(PASSKEYS)).toHaveLength(1);
+
+    const third = await add('ada', softwarePasskey());
+    await remove('ada', second.id);
+    expect(await refusal(remove('ada', third.id))).toBe('last');
+    users.ada.password = true;
+    await remove('ada', third.id);
+    expect(await stored(PASSKEYS)).toEqual([]);
+  });
+
+  test('Google is another way in', async () => {
+    const { id } = await add('ada', softwarePasskey());
+    await removePassword('ada');
+    users.ada.google = true;
+    expect(await remove('ada', id)).toEqual({ removed: true, id });
+  });
+
+  test('two passkeys taken away at once: one stays', async () => {
+    const a = await add('ada', softwarePasskey());
+    const b = await add('ada', softwarePasskey());
+    await removePassword('ada');
+    const results = await Promise.allSettled([remove('ada', a.id), remove('ada', b.id)]);
+    expect(results.filter((r) => r.status === 'fulfilled')).toHaveLength(1);
+    expect(await stored(PASSKEYS)).toHaveLength(1);
+  });
+
+  test('while the password is going, the last passkey can’t; another account’s can', async () => {
+    const { id } = await add('ada', softwarePasskey());
+    const other = await add('ben', softwarePasskey());
+    let go;
+    users.ada.slowly = new Promise((resolve) => (go = resolve));
+    const going = removePassword('ada');
+    while (!(await stored(CHALLENGES)).length) await new Promise((r) => setTimeout(r, 5));
+    expect(await refusal(remove('ada', id))).toBe('busy');
+    await remove('ben', other.id);
+    go();
+    await going;
+    expect(await refusal(remove('ada', id))).toBe('last');
+  });
+
+  test('a failure lets go; a lock left by a crash runs out', async () => {
+    const { id } = await add('ada', softwarePasskey());
+    users.ada.removalFails = true;
+    expect(await refusal(removePassword('ada'))).toBe('down');
+    expect(await stored(CHALLENGES)).toEqual([]);
+
+    users.ada.removalFails = false;
+    users.ada.slowly = new Promise(() => {});
+    removePassword('ada');
+    while (!(await stored(CHALLENGES)).length) await new Promise((r) => setTimeout(r, 5));
+    expect(await refusal(remove('ada', id))).toBe('busy');
+    clock += 2 * MINUTE;
+    await remove('ada', id);
+  });
+
+  test('when the other ways can’t be read, the list still shows and the last passkey stays', async () => {
+    const { id } = await add('ada', softwarePasskey());
+    users.ada.lookupFails = true;
+    expect(await service.list(request('ada'))).toMatchObject({
+      hasPassword: null,
+      passkeys: [{ id }],
+    });
+    expect(await refusal(remove('ada', id))).toBe('down');
+    expect(await stored(PASSKEYS)).toHaveLength(1);
   });
 });
 

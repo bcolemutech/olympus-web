@@ -220,7 +220,7 @@ Passkeys (S-404, `functions/passkeys/service.js`), one document each: `uid`, `cr
 
 **Access:** Deny (server only)
 
-The challenges passkeys answer (S-404): `kind` (`register` or `sign-in`), `uid` (null when signed out), `expiresAtMs`, and `expireAt` for the TTL policy that clears the unanswered ones. Read and deleted in one transaction, so each works once, for 5 minutes.
+The challenges passkeys answer (S-404): `kind` (`register` or `sign-in`), `uid` (null when signed out), `expiresAtMs`, and `expireAt` for the TTL policy that clears the unanswered ones. Read and deleted in one transaction, so each works once, for 5 minutes. `lock_{sha256 of the uid}` (`kind` `lock`, `holder`; S-405) is held, for 2 minutes at most, while a password or a passkey is taken off an account.
 
 ## `mcp_*` (`oauth_clients`, `oauth_codes`, `oauth_tokens`, `oauth_grants`, `audit`, `rate_limits`)
 

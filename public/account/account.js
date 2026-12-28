@@ -1,6 +1,6 @@
 // The Account page (S-402): who you are, how you sign in, and a new password.
 // The authenticator app (S-403) is in ./authenticator.js, passkeys (S-404) in
-// ./passkeys.js.
+// ./passkeys.js, doing without a password (S-405) in ./password-card.js.
 // It signs in through the shared module (/js/sign-in.js), on the vendored
 // modular SDK, and checks a new password with /js/password.js.
 
@@ -11,12 +11,13 @@ import {
 } from '/vendor/firebase/firebase-auth.js';
 import { attachAuthenticator, authenticatorOf } from './authenticator.js';
 import { attachPasskeys } from './passkeys.js';
-import { confirmCode } from './confirm.js';
+import { attachPasswordCards } from './password-card.js';
+import { confirmCode, hasPassword, setHasPassword } from './confirm.js';
 
 const $ = (id) => document.getElementById(id);
 
+const PASSWORD = ['Email and password', 'Your email address and a password'];
 const PROVIDERS = {
-  password: ['Email and password', 'Your email address and a password'],
   'google.com': ['Google', 'Your Google account'],
 };
 
@@ -52,7 +53,9 @@ function failure(error) {
 
 function listHowYouSignIn(user, passkeys) {
   const items = [];
+  if (hasPassword(user)) items.push(PASSWORD);
   for (const info of user.providerData) {
+    if (info.providerId === 'password') continue;
     const [name, about] = PROVIDERS[info.providerId] || [info.providerId, ''];
     items.push([name, about]);
   }
@@ -89,26 +92,34 @@ async function main() {
   let passkeys = [];
 
   $('acct-email').textContent = user.email || user.uid;
-  listHowYouSignIn(user, passkeys);
-  const hasPassword = user.providerData.some((p) => p.providerId === 'password');
-  $('password-card').classList.toggle('hidden', !hasPassword);
-  $('no-password-card').classList.toggle('hidden', hasPassword);
+
+  function signedOut(text) {
+    show('notice', text);
+    for (const card of document.querySelectorAll('.acct-card')) card.classList.add('hidden');
+    $('signout-btn').textContent = 'Sign in';
+  }
+  const renderPasswordCards = attachPasswordCards(me, {
+    show,
+    changed(has) {
+      setHasPassword(has);
+      render();
+    },
+    signedOut,
+  });
+  function render() {
+    listHowYouSignIn(me(), passkeys);
+    renderPasswordCards(passkeys.length);
+  }
+  render();
   attachPasskeys(me, {
     show,
-    changed(names) {
+    changed(names, has) {
       passkeys = names;
-      listHowYouSignIn(me(), passkeys);
+      setHasPassword(has);
+      render();
     },
   });
-  attachAuthenticator(me, {
-    show,
-    changed: () => listHowYouSignIn(me(), passkeys),
-    signedOut(text) {
-      show('notice', text);
-      for (const card of document.querySelectorAll('.acct-card')) card.classList.add('hidden');
-      $('signout-btn').textContent = 'Sign in';
-    },
-  });
+  attachAuthenticator(me, { show, changed: render, signedOut });
   $('account').classList.remove('hidden');
 
   OlympusPassword.attachMeter($('new-password'), $('new-meter'), $('new-meter-label'));

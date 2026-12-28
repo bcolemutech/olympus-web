@@ -1,0 +1,35 @@
+name: Set Email Sign-in Links
+
+# Show or allow sign-in links by email in Identity Platform (S-405), which the
+# invitations use (docs/reference/security-owner-steps.md).
+
+on:
+  workflow_dispatch:
+    inputs:
+      action:
+        description: "What to do"
+        required: true
+        type: choice
+        options:
+          - show
+          - set
+
+permissions:
+  contents: read
+
+jobs:
+  set_email_link:
+    runs-on: ubuntu-latest
+    environment: production
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install script dependencies
+        run: npm install --prefix scripts
+
+      - name: Show or allow sign-in links
+        env:
+          FIREBASE_SERVICE_ACCOUNT: ${{ secrets.FIREBASE_SERVICE_ACCOUNT_OLYMPUS_DFA00 }}
+          APPLY: ${{ inputs.action == 'set' && 'yes' || 'no' }}
+        run: node scripts/set-email-link.js | tee -a "$GITHUB_STEP_SUMMARY"

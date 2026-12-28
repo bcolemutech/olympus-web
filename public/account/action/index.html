@@ -3,7 +3,7 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <title>Your password — Olympus</title>
+    <title>Your sign-in — Olympus</title>
     <link rel="stylesheet" href="/account/account.css" />
     <script defer src="/__/firebase/init.js?useEmulator=true"></script>
     <script type="module" src="/js/sign-in.js"></script>
@@ -18,6 +18,26 @@
     <main class="acct-main">
       <h1 id="title">One moment</h1>
       <p class="acct-lead" id="lead"></p>
+
+      <!-- An invitation (S-405): whose it is, then how they will sign in -->
+      <section class="acct-card hidden" id="invited-card">
+        <form id="invited-form" novalidate>
+          <div class="form-group">
+            <label for="invited-email">Your email address</label>
+            <input id="invited-email" type="email" autocomplete="email" required />
+          </div>
+          <button class="btn" id="invited-btn" type="submit">Continue</button>
+        </form>
+      </section>
+
+      <section class="acct-card hidden" id="choose-card">
+        <p>
+          <b>A passkey</b> signs you in with your face, fingerprint or device PIN. There is nothing
+          to remember, and nothing that can leak.
+        </p>
+        <button class="btn" id="choose-passkey" type="button">Set up a passkey</button>
+        <button class="btn-link" id="choose-password" type="button">Set a password</button>
+      </section>
 
       <section class="acct-card hidden" id="reset-card">
         <form id="reset-form" novalidate>

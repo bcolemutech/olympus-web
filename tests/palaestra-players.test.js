@@ -62,8 +62,16 @@ jest.mock('../functions/node_modules/google-auth-library', () => {
 });
 const mockEmails = [];
 let mockEmailFails = false;
+let mockNoLinks = false;
 global.fetch = async (url, init) => {
-  mockEmails.push({ url, body: JSON.parse(init.body) });
+  const body = JSON.parse(init.body);
+  mockEmails.push({ url, body });
+  if (mockNoLinks && body.requestType === 'EMAIL_SIGNIN')
+    return {
+      ok: false,
+      status: 400,
+      json: async () => ({ error: { message: 'OPERATION_NOT_ALLOWED' } }),
+    };
   return mockEmailFails
     ? { ok: false, status: 400, json: async () => ({ error: { message: 'EMAIL_EXISTS' } }) }
     : { ok: true, status: 200, json: async () => ({}) };
@@ -121,6 +129,7 @@ beforeEach(async () => {
   for (const name of COLLECTIONS) await db.recursiveDelete(db.collection(name));
   mockUsers.clear();
   mockEmails.length = 0;
+  mockNoLinks = false;
   mockEmailFails = false;
 });
 
@@ -598,11 +607,26 @@ describe('palaestraInvitePlayer', () => {
     expect(mockEmails).toHaveLength(1);
     expect(mockEmails[0].url).toMatch(/accounts:sendOobCode$/);
     expect(mockEmails[0].body).toMatchObject({
-      requestType: 'PASSWORD_RESET',
+      requestType: 'EMAIL_SIGNIN',
       email: 'new@example.com',
+      continueUrl: 'https://bcoletech.com/account/action/',
+      canHandleCodeInApp: true,
+      returnOobLink: false,
     });
     expect((await get('palaestra_players', 'p1')).uid).toBe(uid);
     expect((await get('palaestra_leagues', 'tue')).memberUids).toEqual([uid]);
+  });
+
+  test('until sign-in links are allowed, the invitation is a password link', async () => {
+    mockNoLinks = true;
+    const result = await call(
+      functions.palaestraInvitePlayer,
+      { playerId: 'p1', email: 'new@example.com' },
+      APP_ADMIN
+    );
+    expect(result.data).toMatchObject({ created: true });
+    expect(mockEmails.map((m) => m.body.requestType)).toEqual(['EMAIL_SIGNIN', 'PASSWORD_RESET']);
+    expect(mockEmails[1].body).toMatchObject({ email: 'new@example.com', returnOobLink: false });
   });
 
   test('gives an existing user the palaestra app, keeps their other claims, links them and sends no email', async () => {

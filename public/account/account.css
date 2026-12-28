@@ -348,3 +348,13 @@ dialog.confirm::backdrop {
 .hidden {
   display: none !important;
 }
+
+/* Doing without a password (S-405) */
+#password-remove-part {
+  margin-top: 1.25rem;
+}
+#add-form:not(.hidden),
+#password-add,
+#choose-passkey {
+  margin-top: 1rem;
+}

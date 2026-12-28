@@ -24,7 +24,7 @@ List all Auth users
 
 **Who can call:** Admin only
 
-Create new user account
+Create new user account, with no password, and email its owner a link to set up a passkey or a password (S-405, `sendInviteEmail` in `functions/identity.js`). The account is deleted again if the email can't be sent
 
 ## `manageAccess`
 
@@ -202,7 +202,7 @@ The link carries a download token and lasts an hour: the export queues `museExpo
 - `palaestraUpdatePlayer`: `{ playerId, name?, nickname?, seedRating? }` (a nickname of null or empty clears it). The seed changes only while the player is provisional (under 30 games); the shown rating blends seed and fit as in §4.2 and the tier follows. The player's league standings rows take the new name, rating and tier. Changing nothing says so and logs nothing. Returns `{ player }`
 - `palaestraMergePlayers`: `{ keeperId, duplicateId }`. The duplicate's matches (every place it is named: `playerIds`, maps keyed by player, `winnerId`, game lists), tournament places, league places (`playerIds`, `memberUids`), pairings (added up where the keeper has one with the same opponent, `{aId}_{bId}` with the ids in order) and standings (counters added up) and rating history move to the keeper, who takes the duplicate's games and stats, an account the keeper lacks and the leagues; then the duplicate is deleted, with the audit entry, in the last batch. The moves come first and each is safe to repeat, so a merge that stops partway is finished by asking again. Refused when both are linked to accounts, when they have played each other (void those matches first) or are in one tournament. The ratings are left as they are; the next recompute (P-203) fits them anew. Returns `{ player, moved }`
 - `palaestraLinkPlayerAccount`: `{ playerId, uid }` or `{ playerId, email }` links; `{ playerId, uid: null }` unlinks. A user links to at most one player, a player to one account (unlink first to change it). Leagues' `memberUids` follow. Linking never grants the app: `hasApp` in the result says whether the account can open The Palaestra. Returns `{ player, hasApp }`
-- `palaestraInvitePlayer`: `{ playerId, email }` (PL7). A new person gets a login as `inviteUser` makes one (Firebase's password-setup email, through the shared `sendPasswordSetupEmail`) with `apps: ['palaestra']` and nothing else, and the record is linked; an existing Olympus user is given `palaestra` in `apps` (their other claims kept) and linked, with no email. The new login is deleted again if the email can't be sent. Refused for a record that has an account already, or an account linked to another player. Returns `{ player, uid, created }`
+- `palaestraInvitePlayer`: `{ playerId, email }` (PL7). A new person gets a login as `inviteUser` makes one (an email to set up a passkey or a password, through the shared `sendInviteEmail`, S-405) with `apps: ['palaestra']` and nothing else, and the record is linked; an existing Olympus user is given `palaestra` in `apps` (their other claims kept) and linked, with no email. The new login is deleted again if the email can't be sent. Refused for a record that has an account already, or an account linked to another player. Returns `{ player, uid, created }`
 
 ## `palaestraCreateLeague` / `palaestraUpdateLeague` / `palaestraSetLeaguePlayers` / `palaestraAdvanceCycle`
 
@@ -291,13 +291,19 @@ Add a passkey (S-404, `functions/passkeys/service.js`). Begin returns `options` 
 
 **Who can call:** Anyone, signed out; a signed-in user, for their own passkeys only
 
-Sign in with a passkey. Begin returns `options`, the same for everyone; finish takes `{ response }` and returns `{ token }`, a Firebase custom token with `passkey: true`. Limited by caller's address (120 begins and 30 finishes in 10 minutes, counted in `mcp_rate_limits`). Signing the token needs the functions' service account to hold Service Account Token Creator on itself ([owner step](security-owner-steps.md)). A refusal has `details.reason`: `expired`, `unknown`, `refused`, `otherAccount`, `disabled`, `tooMany`, `recent`, `unavailable`, `exists`, `full` or `notKept`; `public/js/sign-in.js` and `public/account/passkeys.js` turn it into words.
+Sign in with a passkey. Begin returns `options`, the same for everyone; finish takes `{ response }` and returns `{ token }`, a Firebase custom token with `passkey: true`. Limited by caller's address (120 begins and 30 finishes in 10 minutes, counted in `mcp_rate_limits`). Signing the token needs the functions' service account to hold Service Account Token Creator on itself ([owner step](security-owner-steps.md)). A refusal has `details.reason`: `expired`, `unknown`, `refused`, `otherAccount`, `disabled`, `tooMany`, `recent`, `unavailable`, `exists`, `full`, `notKept`, `last`, `noPasskey`, `withPasskey` or `busy`; `public/js/sign-in.js` and `public/account/passkeys.js` turn it into words.
 
 ## `passkeyList` / `passkeyRename` / `passkeyRemove`
 
 **Who can call:** Signed-in user (own passkeys); removing needs a sign-in within the last 5 minutes
 
-The Account page's list (`id`, `name`, `createdAt`, `lastUsedAt`), a new name (1 to 40 characters), and taking one away. Someone else's passkey reads as not found.
+The Account page's list (`id`, `name`, `createdAt`, `lastUsedAt`), a new name (1 to 40 characters), and taking one away. The list also has `hasPassword`: whether the account has a password (`null` when that can't be read). The last passkey of an account with no password and no Google is refused (`last`; S-405). Someone else's passkey reads as not found.
+
+## `passkeyRemovePassword`
+
+**Who can call:** Signed-in user, for their own account, in a session a passkey began within the last 5 minutes
+
+Takes the account's password away (S-405, `functions/identity.js`), keeping its email address, so it signs in with a passkey (or Google). Refused without a passkey (`noPasskey`) or from another kind of session (`withPasskey`), and while another change to the account's ways in is under way (`busy`).
 
 ## `mcpServer`
 

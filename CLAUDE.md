@@ -38,7 +38,7 @@ npm run format
 
 ### Applications
 
-- **The Grand Hall** — `public/index.html`: Central launcher and auth portal; its gate and the MCP consent page share one sign-in, `public/js/sign-in.js`, on the modular Firebase SDK vendored in `public/vendor/firebase/` (S-401; the apps keep the compat SDK; owner steps in [`docs/reference/security-owner-steps.md`](docs/reference/security-owner-steps.md)); the Account page at `/account/` and the email action page at `/account/action` (S-402, `public/account/`, `public/js/password.js`: 12-character policy, breach check; authenticator app as a second step from S-403, `authenticator.js`; passkeys from S-404, `public/js/passkeys.js`, on bcoletech.com only; [`docs/reference/account.md`](docs/reference/account.md))
+- **The Grand Hall** — `public/index.html`: Central launcher and auth portal; its gate and the MCP consent page share one sign-in, `public/js/sign-in.js`, on the modular Firebase SDK vendored in `public/vendor/firebase/` (S-401; the apps keep the compat SDK; owner steps in [`docs/reference/security-owner-steps.md`](docs/reference/security-owner-steps.md)); the Account page at `/account/` and the email action page at `/account/action` (S-402, `public/account/`, `public/js/password.js`: 12-character policy, breach check; authenticator app as a second step from S-403, `authenticator.js`; passkeys from S-404, `public/js/passkeys.js`, on bcoletech.com only; without a password from S-405, `password-card.js`; [`docs/reference/account.md`](docs/reference/account.md))
 - **The Symposium** — `public/apps/symposium/`: Cocktail inventory management
 - **The Pantheon** — `public/apps/admin/`: Admin panel for user management
 - **JSX Runner** — `public/apps/jsx-runner/`: Dynamic React applet executor
@@ -78,7 +78,7 @@ npm run format
 - **ESLint 9** — `eslint.config.js` with separate configs per zone
 - **Prettier 3** — `.prettierrc`, semi:true, singleQuote:true, printWidth:100
 - **Jest 29** — Rules, Cloud Functions, Loom, Cartographer and MCP tests against the Firestore and Storage emulators; headless Chrome through Playwright for the painter, the object menu and the art swatches (`UPDATE_PAINT=1` remakes the painter's screenshot)
-- **GitHub Actions** — 13 workflows for CI, preview deploys, production deploys and admin tasks
+- **GitHub Actions** — 14 workflows for CI, preview deploys, production deploys and admin tasks
 
 ---
 
@@ -256,7 +256,7 @@ Functions v2, all exported from `functions/index.js`. Everything is a Callable e
 - `setAdminRole` — Admin only. Grant admin custom claim
 - `removeAdminRole` — Admin only. Revoke admin custom claim
 - `listUsers` — Admin only. List all Auth users
-- `inviteUser` — Admin only. Create new user account
+- `inviteUser` — Admin only. Create new user account; its email's link sets up a passkey or a password (S-405)
 - `manageAccess` — Admin only. Add/remove app from user's claims
 - `setUserAppRole` — Admin only. Set or remove a user's role in one app (the `roles` claim; P-101)
 - `setUserDisabled` — Admin only. Enable/disable a user
@@ -290,7 +290,7 @@ Functions v2, all exported from `functions/index.js`. Everything is a Callable e
 - `museSearch` — `muse` claim (own projects). Full-text search of a project, for the page's "Search all text"; the connector's `search` code (M-106)
 - `museImportImage` — `muse` claim. An image by its https link into the studio's library, for the chapter editor; the connectors' `studio_import` code (M-502, `functions/studio/import.js`)
 - `museExport` / `museExportExpire` — `muse` claim (own projects); the queue. A project as a zip of linked Markdown pages and its photos in Storage, with a link that lasts an hour, then deleted (M-403; `functions/muse/exporter.js`, `export.js`, `zip.js`)
-- `passkeyRegisterBegin` / `passkeyRegisterFinish` / `passkeySignInBegin` / `passkeySignInFinish` / `passkeyList` / `passkeyRename` / `passkeyRemove` — Signed-in user (own passkeys; adding and removing after a recent sign-in); signing in is open to anyone, limited by address. Passkeys checked with WebAuthn; a sign-in returns a custom token with `passkey: true` (S-404; `functions/passkeys/service.js`)
+- `passkeyRegisterBegin` / `passkeyRegisterFinish` / `passkeySignInBegin` / `passkeySignInFinish` / `passkeyList` / `passkeyRename` / `passkeyRemove` / `passkeyRemovePassword` — Signed-in user (own passkeys; adding and removing after a recent sign-in); signing in is open to anyone, limited by address. Passkeys checked with WebAuthn; a sign-in returns a custom token with `passkey: true` (S-404; `functions/passkeys/service.js`). A password goes only while there is a passkey, and never the last way in (S-405; `functions/identity.js`)
 - `mcpServer` — OAuth bearer token per connector. MCP connectors (Scriptorium, Cartographer, Muse, Palaestra) and the OAuth server; a connector may ask more than its claim (`requires`, checked at consent, refresh and every request: the Palaestra's admin role, P-207)
 
 Full descriptions: [`docs/reference/cloud-functions.md`](docs/reference/cloud-functions.md).
@@ -313,6 +313,7 @@ Functions preserve existing custom claims when modifying them (merge pattern, no
 - `convert-map-layers.yml` — Manual dispatch. Store battle maps' walls, doors and obstacles as geometry and delete the layers (L-928): dry run, then apply
 - `set-password-policy.yml` — Manual dispatch. Show or set Identity Platform's password policy (S-402; `scripts/set-password-policy.js`)
 - `set-totp.yml` — Manual dispatch. Show or turn on authenticator apps in Identity Platform (S-403; `scripts/set-totp.js`)
+- `set-email-link.yml` — Manual dispatch. Show or allow sign-in links by email, which invitations use (S-405; `scripts/set-email-link.js`)
 - `studio-generate.yml` — Manual dispatch. Make images with the real model by hand: one image, or the big-map trial; spends money, so it asks for confirm "spend"
 
 **Required secret:** `FIREBASE_SERVICE_ACCOUNT_OLYMPUS_DFA00`

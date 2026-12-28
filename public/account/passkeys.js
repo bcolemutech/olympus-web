@@ -4,6 +4,7 @@
 
 import {
   passkeysHere,
+  passkeyCallsHere,
   addPasskey,
   listPasskeys,
   renamePasskey,
@@ -20,9 +21,11 @@ function failure(error) {
       return 'This device already has a passkey for your account.';
     case 'passkey/recent':
       return 'That took too long. Try again, and sign in when asked.';
-    // Both say what to do, in the server's words.
+    // These say what to do, in the server's words.
     case 'passkey/notKept':
     case 'passkey/full':
+    case 'passkey/last':
+    case 'passkey/busy':
       return error.message;
     case 'passkey/expired':
     case 'passkey/tooMany':
@@ -42,10 +45,22 @@ function make(tag, attributes, ...children) {
 }
 
 // `me()` is who is signed in now; `show(box, text)` is the page's message;
-// `changed(names)` is told what there is, once read and after every change.
+// `changed(names, hasPassword)` is told what there is, each time it is read from
+// the server; `hasPassword` is null when that can't tell.
 export function attachPasskeys(me, { show, changed }) {
   if (!passkeysHere()) {
     $('passkeys-elsewhere').classList.remove('hidden');
+    // They still belong among the ways you sign in.
+    if (passkeyCallsHere())
+      window.OlympusSignIn.ready
+        .then(listPasskeys)
+        .then((there) => {
+          changed(
+            there.passkeys.map((p) => p.name),
+            there.hasPassword
+          );
+        })
+        .catch((error) => console.error('Passkeys:', error));
     return;
   }
   const list = $('passkeys-list');
@@ -70,13 +85,17 @@ export function attachPasskeys(me, { show, changed }) {
 
   // Read again from the server; how it went is the caller's to tell.
   async function refresh() {
-    passkeys = await listPasskeys(await ready());
+    const there = await listPasskeys(await ready());
+    passkeys = there.passkeys;
     render();
+    changed(
+      passkeys.map((p) => p.name),
+      there.hasPassword
+    );
   }
 
   function render(renaming) {
     list.replaceChildren(...passkeys.map((p) => (p.id === renaming ? renameForm(p) : row(p))));
-    changed(passkeys.map((p) => p.name));
     if (renaming) list.querySelector('input').select();
   }
 

@@ -45,11 +45,34 @@
           </div>
           <button class="btn" id="password-btn" type="submit">Change password</button>
         </form>
+        <div id="password-remove-part" class="hidden">
+          <p class="hint">
+            You have a passkey, so you can do without a password: nothing to guess, leak or type on
+            a fake site.
+          </p>
+          <button class="btn-link" id="password-remove" type="button">Remove password</button>
+        </div>
       </section>
 
       <section class="acct-card hidden" id="no-password-card">
         <h2>Your password</h2>
-        <p>You sign in with Google, so there is no password here to change.</p>
+        <p id="no-password-why"></p>
+        <button class="btn" id="password-add" type="button">Add a password</button>
+        <form id="add-form" class="hidden" novalidate>
+          <div class="form-group">
+            <label for="add-password">New password</label>
+            <input id="add-password" type="password" autocomplete="new-password" required />
+            <div class="meter" id="add-meter" data-score="0" aria-hidden="true"></div>
+            <div class="meter-label" id="add-meter-label" aria-live="polite"></div>
+            <p class="hint">At least 12 characters. A few words in a row make a good one.</p>
+          </div>
+          <div class="form-group">
+            <label for="add-password-again">New password again</label>
+            <input id="add-password-again" type="password" autocomplete="new-password" required />
+          </div>
+          <button class="btn" id="add-btn" type="submit">Add password</button>
+          <button class="btn-link" id="add-cancel" type="button">Not now</button>
+        </form>
       </section>
 
       <section class="acct-card" aria-labelledby="passkeys-title">
