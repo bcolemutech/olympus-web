@@ -200,6 +200,19 @@ beforeEach(() => {
   prompts.length = 0;
 });
 
+// Every blow that brought the player down comes back to the page (L-778):
+// what each did, the one that felled them last, and where a foe stood who
+// wasn't on the page's map yet.
+function expectBlowsTold(answers, before) {
+  const turns = answers.flatMap((a) => a.turns || []);
+  const hits = turns.filter((t) => t.attack && t.attack.target === 'player' && t.attack.hit);
+  expect(hits.reduce((n, t) => n + t.attack.damage, 0)).toBeGreaterThanOrEqual(before);
+  expect(hits.map((t) => Boolean(t.attack.felled))).toEqual(
+    hits.map((t, i) => i === hits.length - 1)
+  );
+  expect(turns[0].from).toEqual({ x: expect.any(Number), y: expect.any(Number) });
+}
+
 describe('d20 fantasy: dying with saves, death on', () => {
   beforeAll(() => {
     mockState.id = 'd20-fantasy';
@@ -249,10 +262,12 @@ describe('d20 fantasy: dying with saves, death on', () => {
     mockState.groups = [brutes()];
     const ref = await onTheMap('fantasy-left', FANTASY);
     face = 18;
-    await play(ref.id, { action: { verb: 'move', cell: { x: 2, y: 2 } } });
+    const full = (await saved(ref)).character.sheet.resources.health.current;
+    const answers = [await play(ref.id, { action: { verb: 'move', cell: { x: 2, y: 2 } } })];
     for (let i = 0; i < 4 && (await saved(ref)).fight; i++) {
-      await play(ref.id, { action: { verb: 'end-turn' } });
+      answers.push(await play(ref.id, { action: { verb: 'end-turn' } }));
     }
+    expectBlowsTold(answers, full);
     const save = await saved(ref);
     expect(save.ended).toBeUndefined();
     expect(save.down).toBeNull();
@@ -317,10 +332,12 @@ describe('dice-pool sci-fi: out at once, death off', () => {
     mockState.fate = 'captured';
     const ref = await onTheMap('scifi-captured', SCIFI);
     face = 9;
-    await play(ref.id, { action: { verb: 'move', cell: { x: 2, y: 2 } } });
+    const full = (await saved(ref)).character.sheet.resources.health.current;
+    const answers = [await play(ref.id, { action: { verb: 'move', cell: { x: 2, y: 2 } } })];
     for (let i = 0; i < 4 && (await saved(ref)).fight; i++) {
-      await play(ref.id, { action: { verb: 'end-turn' } });
+      answers.push(await play(ref.id, { action: { verb: 'end-turn' } }));
     }
+    expectBlowsTold(answers, full);
     const save = await saved(ref);
     expect(save.fight).toBeNull();
     expect(save.down).toBeNull();

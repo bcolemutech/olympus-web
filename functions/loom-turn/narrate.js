@@ -747,7 +747,7 @@ function buildFightSection(save, resolution) {
       '.' +
       (f.surprised.length ? ' Caught off guard: ' + f.surprised.join(', ') + '.' : '') +
       ' Narrate the moment it breaks out. The rules decide every attack and wound: describe ' +
-      'none that the hard facts do not state.'
+      'none that the hard facts do not state, and leave out none that hurt the player.'
     );
   }
   if (f && f.ended) {

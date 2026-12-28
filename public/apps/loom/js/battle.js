@@ -2470,7 +2470,8 @@
   /**
    * Plays out everyone else's turns on the map: one after another, each
    * fighter's token walks its path, then its card shows over it. Starts from
-   * where the tokens stand now (before the map reloads). Faster, or reduced
+   * where the tokens stand now (before the map reloads), or for someone not
+   * drawn yet, as in an ambush, where they stood (L-778). Faster, or reduced
    * motion, skips it.
    */
   function playOut(turns, faster) {
@@ -2487,6 +2488,7 @@
       var from = where[turn.id];
       // The walk's points in feet; from before, its squares' centres.
       var path = turn.points || (turn.path || []).map(MP.centreOf);
+      if (!from && turn.from) from = MP.centreOf(turn.from);
       if (!from && path.length) from = path[0];
       if (!from) return;
       var pts = [from].concat(path);

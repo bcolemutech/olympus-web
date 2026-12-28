@@ -417,7 +417,9 @@
     var landed = pair[0];
     var setLanded = pair[1];
     return html`<div class="loom-log-foe">
-      <span class="loom-log-foe-name">${card.name}</span>
+      <span class="loom-log-foe-name"
+        >${card.name}${landed && card.damage ? ' · ' + card.damage + ' damage' : ''}</span
+      >
       <${RollCard}
         roll=${card.roll}
         landed=${landed}
@@ -500,22 +502,56 @@
     </div>`;
   }
 
+  // Every blow that hurt the player in everyone else's turns, added up
+  // (L-778): "You take 28 damage from 4 hits: Wynn (Longsword) 9, …", with the
+  // one that brought them down. '' when nothing did.
+  function harmLine(turns) {
+    var hits = turns.filter(function (t) {
+      return t.attack && t.attack.target === 'player' && t.attack.hit && t.attack.damage;
+    });
+    if (!hits.length) return '';
+    var total = hits.reduce(function (n, t) {
+      return n + t.attack.damage;
+    }, 0);
+    return (
+      'You take ' +
+      total +
+      ' damage from ' +
+      hits.length +
+      (hits.length > 1 ? ' hits: ' : ' hit: ') +
+      hits
+        .map(function (t) {
+          var what = t.attack.card ? ' (' + t.attack.card.name + ')' : '';
+          return (
+            t.name +
+            what +
+            ' ' +
+            t.attack.damage +
+            (t.attack.felled ? ', which brings you down' : '')
+          );
+        })
+        .join('; ') +
+      '.'
+    );
+  }
+
   // The lines a turn's experience adds (L-845; advancement UI1): each award,
   // what it was for and how much, and each rank risen by use; then what the
-  // story gave them and took, in the server's words (L-776).
+  // story gave them and took, in the server's words (L-776). Before them, what
+  // hurt the player this round (L-778).
   function earnedLines(extra) {
     var awards = (extra && extra.awards) || [];
     var rises = (extra && extra.rises) || [];
-    return awards
-      .map(function (a) {
+    var harm = harmLine((extra && extra.turns) || []);
+    return (harm ? [harm] : []).concat(
+      awards.map(function (a) {
         return '+' + a.xp + ' experience: ' + a.name + '.';
-      })
-      .concat(
-        rises.map(function (r) {
-          return 'Your ' + r.name + ' rises to ' + r.rank + '.';
-        }),
-        (extra && extra.itemLines) || []
-      );
+      }),
+      rises.map(function (r) {
+        return 'Your ' + r.name + ' rises to ' + r.rank + '.';
+      }),
+      (extra && extra.itemLines) || []
+    );
   }
 
   // ── The arrival banner (A5) ───────────────────────
@@ -892,6 +928,7 @@
    * A turn's line: what the player did, its roll (if it was rolled), and the
    * narration, revealed as it is read. A new turn shows the last one whole.
    * `extra.cards`: everyone else's attack cards this round (L-828);
+   * `extra.turns`, those turns, for what hurt the player (L-778);
    * `extra.speakers`, who speaks which lines, and `extra.talking`, the one
    * talked to (L-731).
    */

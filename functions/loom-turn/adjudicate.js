@@ -1402,8 +1402,10 @@ function hurtBy(characterState, mutations) {
 
 // The turns everyone else played, for the Loom to play out on the map
 // (L-828; combat UI3): each fighter's walk, only the squares the player can
-// see once it's done, and their attack's roll as a card; and their token
-// picture (L-931), link and crop only.
+// see once it's done, and their attack's roll as a card, `felled` the blow
+// that brought the player down; where they stood (`from`), if that is in
+// sight, for one the page hadn't drawn yet, as in an ambush (L-778); and their
+// token picture (L-931), link and crop only.
 function playbackOf(turns, characterState, canonWorld, after) {
   if (!turns || !turns.length) return null;
   const system = checks.systemOf(canonWorld);
@@ -1419,6 +1421,7 @@ function playbackOf(turns, characterState, canonWorld, after) {
     id: t.id,
     name: t.name,
     ...(tokenFor(t.id) ? { token: tokenFor(t.id) } : {}),
+    ...(t.from && seen[t.from.x + ',' + t.from.y] ? { from: { x: t.from.x, y: t.from.y } } : {}),
     path: (t.path || [])
       .filter((step) => seen[step.x + ',' + step.y])
       .map((step) => ({ x: step.x, y: step.y })),
@@ -1428,6 +1431,7 @@ function playbackOf(turns, characterState, canonWorld, after) {
             target: t.attack.target,
             hit: t.attack.hit,
             ...(t.attack.damage ? { damage: t.attack.damage } : {}),
+            ...(t.attack.felled ? { felled: true } : {}),
             ...(t.attack.card
               ? {
                   card: {
