@@ -505,7 +505,7 @@ test('people, lore and a long description make it Rich; ground raises it', async
   expect(overview).toMatchObject({ score: overview.completion.score, band: 'playable' });
   expect(overview.completion).toMatchObject({
     graded: true,
-    rubricVersion: 19,
+    rubricVersion: 20,
     band: 'playable',
     places: { total: 719, rich: 1, unbuilt: 718, stub: 0 },
     factions: { stub: 23 },
@@ -520,6 +520,8 @@ test('people, lore and a long description make it Rich; ground raises it', async
     'world.cover',
     'world.lore',
     'world.system',
+    // It has no items (L-773); their pictures aren't asked for until it does.
+    'world.items',
     'world.hook',
     // Nisia's world map is large: its places want templates (L-906).
     'world.templates',
@@ -542,6 +544,8 @@ test('get_character and get_battle_map show their score, band and weighted check
     expect.objectContaining({ id: 'character.types', weight: 15, met: true }),
     // A token picture is a bonus (L-934).
     expect.objectContaining({ id: 'character.token', weight: 10, met: false, bonus: true }),
+    // They carry nothing (L-773).
+    expect.objectContaining({ id: 'character.carries', weight: 10, met: false }),
   ]);
   expect(character.missing[0]).toMatchObject({ criterion: 'character.description', gain: 25 });
 
@@ -555,11 +559,14 @@ test('get_character and get_battle_map show their score, band and weighted check
     ['battleMap.features', 20],
     // Features with actions are a bonus (L-743).
     ['battleMap.actions', 10],
+    // Things to find (L-773).
+    ['battleMap.items', 10],
     ['battleMap.exits', 20],
   ]);
   // The gateway has an exit and nothing else.
   expect(map.checklist.find((c) => c.id === 'battleMap.exits').met).toBe(true);
-  expect(map.score).toBe(20);
+  // Its exits, 20 of the 110 its criteria weigh (L-773).
+  expect(map.score).toBe(18.2);
 });
 
 test('filters: by kind, by what is missing, and around another place', async () => {

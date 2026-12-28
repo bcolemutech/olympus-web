@@ -62,6 +62,13 @@ Game saves and turn history (each turn in `loom_turns` with its action, resoluti
 
 **What its character carries (L-772; [`inventory.md`](../../planning/inventory.md) §4.3; `functions/loom-modules/items/carried.js`):** `character.items`, a list of `{ id, itemId | soft, qty, where }`: `id` its own on the save (`i3`); `itemId` an item of the world's catalog, or `soft: { name, kind, value, weight, description }`, one the story made up, with no numbers in play; `where` is `pack`, the slot it is worn or wielded in, or the `id` of the carried container it is in. `character.geared` marks the world's starting gear (`rules.startingItems`) as given, so it is given once whatever becomes of it; `character.carryLimit` (a number or a formula) is their own limit in place of the world's `carry.limit`. A save from before holds a list of names, `character.inventory`: each is read as a soft item weighing nothing, and the list is replaced by `items` on the save's next turn.
 
+**Items in the world (L-773; [`inventory.md`](../../planning/inventory.md) §4.4; `functions/loom-modules/items/placed.js`):** where things start is the world's, the same for every save; what a save takes and leaves is its own.
+
+- **On a battle map:** `geometry.items`, a list of `{ id, itemId | soft, qty?, at, owner? }`, `at` `[x, y]` in feet, `qty` 1 when left out, `owner` a character's, realm's or figure group's id. `hidden` may name one, like a door or an object (L-927).
+- **In a container:** an object's `container.items`, up to 30 of `{ id, itemId | soft, qty? }`, and `container.owner`; `contents` stays, for what isn't worth listing.
+- **On someone:** `carries`, the same list, on a character, a group of figures (each figure has them) or a named stat block, whose list stands in for one its users haven't; `[]` is nothing, whatever the stat block says.
+- **On the save:** `mapItems[mapId]`: `{ taken?: { [id]: how many }, left?: [{ id, itemId | soft, qty, at }], held?: { [objectId]: [entry] } }`, and `carried[personId]`: `[entry]`. A container's or person's list is the world's until the save first changes it, and the save's own after. Written by L-774.
+
 ## `loom_world_state/{worldId}`
 
 **Access:** `hasApp('loom')`, read only

@@ -28,6 +28,7 @@ const statBlocks = require('../../../loom-canon/stat-blocks');
 const tokens = require('../../../loom-canon/tokens');
 const realms = require('../../../loom-canon/realms');
 const npcTypes = require('../../../loom-canon/npc-types');
+const placed = require('../../../loom-modules/items/placed');
 
 // A token picture as the tools show it (L-931): its image, link and crop.
 function tokenView(token) {
@@ -702,6 +703,24 @@ function personTypesView(world, person) {
   return out;
 }
 
+// Things as the tools show them (L-773): a catalog item with its name, or that
+// the world has it no longer.
+const thingRow = (world, entry) =>
+  entry.itemId === undefined
+    ? entry
+    : { ...entry, name: ((world.items || {})[entry.itemId] || {}).name || null };
+
+// What someone carries (L-773), and where the list is from; nothing when they
+// have none.
+function carriesView(world, holder) {
+  const list = placed.carriesOf(world, holder);
+  if (!list.length && !holder.carries) return {};
+  return {
+    carries: list.map((entry) => thingRow(world, entry)),
+    ...(holder.carries ? {} : { carriesFrom: 'statBlock' }),
+  };
+}
+
 function characterDetail(world, character) {
   const result = {
     id: character.id,
@@ -718,6 +737,8 @@ function characterDetail(world, character) {
     ...(character.triggers ? { triggers: character.triggers } : {}),
     // What they are, and how they act beyond it (L-751).
     ...personTypesView(world, character),
+    // What they carry (L-773): their own list, else their stat block's.
+    ...carriesView(world, character),
     // What players can do with them besides (L-743; set_actions).
     ...actionsOn(character),
     tactics: {
@@ -855,6 +876,8 @@ function figureRows(world, map) {
       : {}),
     side: g.side || 'hostile',
     ...personTypesView(world, g),
+    // What each carries (L-773), their own or their stat block's.
+    ...carriesView(world, g),
     role: figures.roleOf(system, {
       ...g,
       sheet: sheetFromStatBlock(system, statBlocks.blockOf(world, g) || {}),
@@ -877,6 +900,30 @@ function areaWarnings(map) {
         'anywhere in it rather than acting on one square, make it an area (areas, with ' +
         'set_map_layers) and keep features for what they use.'
     );
+}
+
+// The items on a map (L-773): those lying on it, with their square, and what
+// is in its containers.
+function itemRows(world, map) {
+  const geometry = map.geometry || {};
+  const hidden = new Set((geometry.hidden || []).map((h) => (typeof h === 'string' ? h : h.id)));
+  const lying = (geometry.items || []).map((entry) => ({
+    ...thingRow(world, entry),
+    square: placed.squareOf(map, entry),
+    ...(hidden.has(entry.id) ? { hidden: true } : {}),
+  }));
+  const containers = (geometry.objects || [])
+    .filter((o) => o.container && (o.container.items || []).length)
+    .map((o) => ({
+      id: o.id,
+      ...(o.name ? { name: o.name } : {}),
+      ...(o.container.owner ? { owner: o.container.owner } : {}),
+      items: o.container.items.map((entry) => thingRow(world, entry)),
+    }));
+  return {
+    ...(lying.length ? { items: lying } : {}),
+    ...(containers.length ? { containers } : {}),
+  };
 }
 
 function battleMapDetail(world, map) {
@@ -928,6 +975,8 @@ function battleMapDetail(world, map) {
     hazards: hazardRows(world, map),
     // Its figures (L-824), each numbered as players meet them.
     figures: figureRows(world, map),
+    // What lies on it (L-773; set_map_items) and what its containers hold.
+    ...itemRows(world, map),
     // Who stands where (L-641); on a generic map, at which place.
     characters: maps.standingOn(world, map).map(({ character, host, cell }) => ({
       id: character.id,

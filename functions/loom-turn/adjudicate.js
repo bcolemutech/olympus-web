@@ -36,6 +36,7 @@ const { planTownStep, walksTown, nearestWayOut } = require('./town-steps');
 const { UNKNOWN } = require('./town-found');
 const combat = require('../loom-modules/combat');
 const carried = require('../loom-modules/items/carried');
+const placed = require('../loom-modules/items/placed');
 const wilds = require('../loom-modules/wilds');
 const { namedTurn } = require('./named-turns');
 const depth = require('./depth');
@@ -2323,7 +2324,14 @@ function evaluateObjectAttempt(proposedAction, objectId, characterState, dice, c
     };
   }
   const state = mapObjects.stateOf(object, objectStatesOf(characterState, map.id));
-  const holds = mapObjects.contentsOf(object);
+  // Its author's words, and the items in it as this save has them (L-773).
+  const holds = placed.tells(
+    canonWorld,
+    characterState,
+    map,
+    object,
+    mapObjects.contentsOf(object)
+  );
   const told = holds ? 'It holds ' + holds + '.' : 'It is empty.';
   const searching = what.act === 'search' || mapObjects.searches(object);
   if (state === 'open') {

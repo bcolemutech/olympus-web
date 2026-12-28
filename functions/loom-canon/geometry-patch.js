@@ -5,7 +5,7 @@
  * #733, #735 gap 17): the way Claude builds and edits a map over MCP without
  * resending it. A patch is `{ set: [{ id?, ...fields }], remove: [ids] }` on
  * one list of the geometry (./map-geometry.js: ground, lines, walls, doors,
- * windows, objects, zones, spawns, lights, notes, hidden):
+ * windows, objects, zones, spawns, lights, notes, items, hidden):
  *
  *   - an id already on the list has just the fields given changed (a field
  *     set to null is taken away), so moving a door sends its id and its new
@@ -48,6 +48,7 @@ const NAMES = {
   spawns: 'spawn',
   lights: 'light',
   notes: 'note',
+  items: 'item',
   hidden: 'hidden thing',
 };
 

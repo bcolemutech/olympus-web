@@ -3,7 +3,9 @@
 const { z } = require('zod');
 const { FieldValue } = require('firebase-admin/firestore');
 const { ToolError } = require('../../registry');
-const { worldId, entityId } = require('./schemas');
+const { worldId, entityId, carries } = require('./schemas');
+const geo = require('../../../loom-canon/map-geometry');
+const placed = require('../../../loom-modules/items/placed');
 const { systemOf } = require('../../../loom-canon/checks');
 const statBlocks = require('../../../loom-canon/stat-blocks');
 const {
@@ -50,6 +52,11 @@ const blockRef = z
     'A named stat block’s id (list_stat_blocks), so changes to it reach them; or a stat ' +
       'block of their own.'
   );
+
+const blockCarries = carries.describe(
+  'What everyone who names it carries unless they have a list of their own (L-773): ' +
+    '[{ itemId | soft, qty? }]. Left out, it keeps the one it had; [] takes it away.'
+);
 
 const noun = (n, one, many) => `${n} ${n === 1 ? one : many}`;
 
@@ -103,6 +110,7 @@ function row(world, entry) {
     name: entry.name,
     statBlock: entry.statBlock,
     ...(tokenRow(entry.token) ? { token: tokenRow(entry.token) } : {}),
+    ...(entry.carries && entry.carries.length ? { carries: entry.carries } : {}),
     usedBy: users,
     ...(misfits.length ? { misfits } : {}),
   };
@@ -144,6 +152,7 @@ function statBlockTools({ writer, worldFor }) {
         'differs; a change here reaches them all, and their overrides stay. token gives it ' +
         'the picture they all show on battle maps unless they have their own (L-931; ' +
         'set_token sets it alone); a stat block replaced without one keeps its picture. ' +
+        'carries gives them all what they carry (L-773), kept the same way. ' +
         'statBlock null deletes one, once nobody names it. All are checked first; if any is ' +
         'refused, ' +
         'nothing is written and each problem is named. ' +
@@ -154,6 +163,7 @@ function statBlockTools({ writer, worldFor }) {
         name: blockName.optional(),
         statBlock: statBlockShape.nullable().optional(),
         token: tokenInput.optional(),
+        carries: blockCarries.optional(),
         blocks: z
           .array(
             z.strictObject({
@@ -161,6 +171,7 @@ function statBlockTools({ writer, worldFor }) {
               name: blockName.optional(),
               statBlock: statBlockShape.nullable(),
               token: tokenInput.optional(),
+              carries: blockCarries.optional(),
             })
           )
           .min(1)
@@ -171,14 +182,22 @@ function statBlockTools({ writer, worldFor }) {
       annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true },
       handler: (ctx, args) => {
         const single = args.id !== undefined || args.statBlock !== undefined;
-        if ((single || args.token !== undefined) && args.blocks)
+        if ((single || args.token !== undefined || args.carries !== undefined) && args.blocks)
           throw new ToolError('Give id and statBlock, or blocks, not both.');
         if (!single && !args.blocks) throw new ToolError('Give id and statBlock, or blocks.');
         if (single && (args.id === undefined || args.statBlock === undefined)) {
           throw new ToolError('A stat block needs its id and statBlock (null to delete it).');
         }
         const list = single
-          ? [{ id: args.id, name: args.name, statBlock: args.statBlock, token: args.token }]
+          ? [
+              {
+                id: args.id,
+                name: args.name,
+                statBlock: args.statBlock,
+                token: args.token,
+                carries: args.carries,
+              },
+            ]
           : args.blocks;
         return edit(ctx, args, async (e) => {
           const { world } = e;
@@ -210,7 +229,25 @@ function statBlockTools({ writer, worldFor }) {
               statBlock: item.statBlock,
               // Its picture is kept when it isn't given (L-931).
               ...(before && before.token ? { token: before.token } : {}),
+              // And what they carry (L-773); [] takes it away.
+              ...(before && before.carries ? { carries: before.carries } : {}),
             };
+            if (item.carries !== undefined) {
+              const list = geo.numbered(item.carries);
+              const bad = placed.checkThings(world, list, 'carries');
+              const block = { ...entry, carries: list };
+              if (!bad.length) {
+                bad.push(
+                  ...placed.uniqueProblems(
+                    { ...world, statBlocks: { ...world.statBlocks, [item.id]: block } },
+                    list.map((thing) => thing.itemId)
+                  )
+                );
+              }
+              if (bad.length) return problems.push(at + bad.join(' '));
+              if (list.length) entry.carries = list;
+              else delete entry.carries;
+            }
             if (!entry.name) return problems.push(`${at}a new stat block needs its name.`);
             const wrong = statBlocks.validateEntry(system, entry);
             if (wrong.length) {

@@ -4,7 +4,7 @@
  * Hidden things and noticing them (planning/maps-from-data.md §3 DA3, §4.5;
  * L-927 / #731): a secret door, a trap, a cache. A map hides things two ways:
  * its geometry's `hidden` list (`[{ id, dc? }]`, the walls, lines, doors,
- * windows, objects and ground it names) and a hazard's own `hidden` setting
+ * windows, objects, ground and items it names) and a hazard's own `hidden` setting
  * (`true` or `{ dc }`; hazards are in the battle map's `hazards`, not its
  * geometry). Zones, spawns, lights and notes are never drawn to a player, so
  * hiding them changes nothing.
@@ -23,9 +23,11 @@
  * is simply shown. A trap unfound still springs when walked into: the walk
  * finds it (../loom-turn/adjudicate.js).
  *
- *   thingsOf(map, states)          the hidden things a (revealed) map still has
+ *   thingsOf(map, states, world)   the hidden things a (revealed) map still has,
+ *                                  an item (L-773) called what the world's
+ *                                  catalog calls it
  *   inSight(thing, sightMap)       whether any of its squares is in sight
- *   notice(system, map, save, { dice, inSight, search })
+ *   notice(system, map, save, { dice, inSight, search, world })
  *                                  the check for what is in sight: `{ mutations,
  *                                  lines, found }`
  *
@@ -40,11 +42,12 @@ const materials = require('./materials');
 const doors = require('./doors');
 const hazards = require('./hazards');
 const secrets = require('./secrets');
+const placed = require('../loom-modules/items/placed');
 
 const FEET = mapPaths.FEET;
 const SAMPLE = FEET / 2;
 // What a player can tell is there; the rest of a geometry is never drawn to them.
-const NOTICEABLE = ['walls', 'lines', 'doors', 'windows', 'objects', 'ground'];
+const NOTICEABLE = ['walls', 'lines', 'doors', 'windows', 'objects', 'ground', 'items'];
 // What a thing is called when it has no name of its own.
 const DEFAULT_NAMES = {
   walls: 'a hidden wall',
@@ -99,6 +102,10 @@ function squaresOf(map, c, found) {
       .filter((s) => s.x >= 0 && s.y >= 0 && s.x < (map.width || 0) && s.y < (map.height || 0))
       .map((s) => keyOfSquare(s.x, s.y));
   }
+  if (list === 'items') {
+    const { x, y } = placed.squareOf(map, item);
+    return [keyOfSquare(x, y)];
+  }
   if (list === 'walls' || list === 'lines') {
     const entry = c[list].find((e) => e.item.id === item.id);
     return entry ? squaresAlong(entry.lines, map) : [];
@@ -121,7 +128,7 @@ function squaresOf(map, c, found) {
  * save keeps its state of it under, `squares` "x,y" keys, `states` the save's
  * doors (a hazard's reach depends on them).
  */
-function thingsOf(map, states = {}) {
+function thingsOf(map, states = {}, world = null) {
   if (!map) return [];
   const g = mapPaths.geometryOf(map);
   const things = [];
@@ -132,7 +139,12 @@ function thingsOf(map, states = {}) {
       if (!found || !NOTICEABLE.includes(found.list)) return;
       // Decor is never noticed or searched (L-945).
       if (found.list === 'objects' && materials.isDecor(found.item)) return;
-      const kind = found.list === 'objects' ? objects.nameOf(found.item) : null;
+      const kind =
+        found.list === 'objects'
+          ? objects.nameOf(found.item)
+          : found.list === 'items'
+            ? placed.nameOf(world, found.item)
+            : null;
       things.push({
         key: secrets.keyOf(id),
         id,
@@ -188,14 +200,14 @@ function checkOf(system) {
  * states of what was rolled for, a line for each find, and the things found.
  * Nothing is said of what was missed.
  */
-function notice(system, map, save, { dice, inSight: seen, search = false }) {
+function notice(system, map, save, { dice, inSight: seen, search = false, world = null }) {
   const states = secrets.statesOf(save, map.id);
   const doorStates = ((save && save.doors) || {})[map.id] || {};
   const mutations = [];
   const lines = [];
   const found = [];
   // Only what there is to roll for: so a map with nothing hidden works out nothing.
-  const open = thingsOf(map, doorStates).filter((thing) => search || !states[thing.key]);
+  const open = thingsOf(map, doorStates, world).filter((thing) => search || !states[thing.key]);
   if (!open.length) return { mutations, lines, found };
   const sight = typeof seen === 'function' ? seen() : seen;
   open.forEach((thing) => {

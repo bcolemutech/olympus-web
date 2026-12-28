@@ -58,7 +58,9 @@
 // 18: something to do, custom actions on features and places (L-743).
 // 19: NPC types: a character's types, and a settlement's people spanning the
 // types its size wants (L-751).
-const RUBRIC_VERSION = 19;
+// 20: items: a world's catalog and its art, things to find on places' own maps,
+// and what characters carry (L-773).
+const RUBRIC_VERSION = 20;
 // The gate. Above it, the score's band.
 // Custom actions (L-743), for the criteria that ask for them.
 const hasActions = (thing) => require('./custom-actions').actionsOf(thing).length > 0;
@@ -77,6 +79,12 @@ function somethingToDo(world, entity) {
     (geometry.objects || []).some((o) => o && Array.isArray(o.actions) && o.actions.length > 0)
   );
 }
+
+// Items (L-773), for the criteria that ask for them: a world whose system leaves
+// the items module off isn't asked. Required lazily, as the rest are.
+const itemsOn = (world) =>
+  !require('../loom-modules/items/settings').isOff(require('./checks').systemOf(world));
+const itemsToFind = (map) => require('../loom-modules/items/placed').hasItems(map);
 
 const GRADES = ['unbuilt', 'stub', 'playable'];
 const BANDS = ['unbuilt', 'stub', 'playable', 'rich', 'vivid', 'legendary'];
@@ -110,7 +118,17 @@ const WEIGHTS = Object.freeze({
     types: 10,
   },
   // actions is a bonus too (L-743).
-  place: { ownMap: 15, mapArt: 5, someone: 15, lore: 30, description: 10, foes: 10, actions: 5 },
+  // items: things to find there (L-773; inventory §4.8).
+  place: {
+    ownMap: 15,
+    mapArt: 5,
+    someone: 15,
+    lore: 30,
+    description: 10,
+    foes: 10,
+    actions: 5,
+    items: 10,
+  },
   // token is a bonus too (L-934).
   // types (L-751; npc-types §4.7).
   character: {
@@ -121,10 +139,12 @@ const WEIGHTS = Object.freeze({
     attacks: 15,
     token: 10,
     types: 15,
+    // What they carry (L-773); L-780 adds what they sell.
+    carries: 10,
   },
   // art is a bonus: points over the 100 the rest make, capped at 100 (L-947).
   // actions is a bonus too (L-743).
-  battleMap: { drawn: 30, look: 30, art: 5, features: 20, exits: 20, actions: 10 },
+  battleMap: { drawn: 30, look: 30, art: 5, features: 20, exits: 20, actions: 10, items: 10 },
   // land is a realm's alone: a region's shape is asked of its map (L-718).
   realm: { description: 30, lore: 30, people: 20, land: 20 },
   // A region's wilds (L-368): its danger level, and events that fit its ground.
@@ -142,6 +162,9 @@ const WEIGHTS = Object.freeze({
     brief: 20,
     // a bonus: a generic battle map for each terrain on its land (L-368).
     wildMaps: 10,
+    // Its catalog of items, and their pictures (L-773).
+    items: 15,
+    itemArt: 5,
   },
 });
 const QUALITY = Object.freeze({
@@ -795,6 +818,30 @@ const CRITERIA = Object.freeze([
           },
   },
   {
+    // Things to find there (L-773; inventory §4.8): items lying on its own
+    // battle map, or in a container on it (a generic map is shared, so its
+    // items aren't the place's).
+    id: 'place.items',
+    kinds: ['poi', 'place'],
+    weight: WEIGHTS.place.items,
+    feature: 'L-773',
+    label: 'Items to find there',
+    need: 'items',
+    tool: 'set_map_items',
+    applies: (world) => itemsOn(world),
+    check: (world, entity, { layers }) => {
+      const map = ownMap(world, entity, layers);
+      if (itemsToFind(map)) return met();
+      return {
+        progress: 0,
+        message: map
+          ? 'There is nothing to find here: put items on its map (set_map_items) or in its ' +
+            'containers (set_objects).'
+          : 'It has no battle map of its own to find anything on.',
+      };
+    },
+  },
+  {
     // Foes at a dangerous place (L-824; combat GR1): one with danger set has
     // hostile figures on its battle map or hostile characters found there.
     // Encounter tables join it with wilderness travel and rests (L-827).
@@ -1004,6 +1051,28 @@ const CRITERIA = Object.freeze([
         : { progress: 0, message: 'They have no token picture; give them one with set_token.' },
   },
 
+  {
+    // What they carry (L-773; inventory §4.8): their own, or their stat block's.
+    // What they sell joins it with L-780.
+    id: 'character.carries',
+    kinds: ['character'],
+    weight: WEIGHTS.character.carries,
+    feature: 'L-773',
+    label: 'Carries something',
+    need: 'carries',
+    tool: 'update_character',
+    applies: (world) => itemsOn(world),
+    check: (world, character) =>
+      require('../loom-modules/items/placed').carriesOf(world, character).length
+        ? met()
+        : {
+            progress: 0,
+            message:
+              'They carry nothing: say what they have on them with update_character (carries), ' +
+              'or on their stat block.',
+          },
+  },
+
   // Battle maps.
   {
     // Its data is enough to draw it, or it has art (PL2; L-929): floors and
@@ -1098,6 +1167,25 @@ const CRITERIA = Object.freeze([
           'set_actions, target feature.',
       };
     },
+  },
+  {
+    // Things to find on it (L-773): lying there, or in a container.
+    id: 'battleMap.items',
+    kinds: ['battleMap'],
+    weight: WEIGHTS.battleMap.items,
+    feature: 'L-773',
+    label: 'Items or filled containers',
+    need: 'items',
+    tool: 'set_map_items',
+    applies: (world) => itemsOn(world),
+    check: (world, map) =>
+      itemsToFind(map)
+        ? met()
+        : {
+            progress: 0,
+            message:
+              'It has nothing to find: set_map_items, or items in a container (set_objects).',
+          },
   },
   {
     id: 'battleMap.exits',
@@ -1447,6 +1535,74 @@ const CRITERIA = Object.freeze([
       return errors.length
         ? { progress: 0, message: `Its game system fails its checks: ${errors[0]}` }
         : met();
+    },
+  },
+  {
+    // A catalog of items (L-773; inventory §4.8, GR3): some, whose weapons and
+    // armour fit the world's system, and a new character's gear from them; a
+    // third each.
+    id: 'world.items',
+    kinds: ['world'],
+    weight: WEIGHTS.world.items,
+    feature: 'L-773',
+    label: 'A catalog of items that fits its system, and starting gear',
+    need: 'items',
+    tool: 'add_items',
+    applies: (world) => itemsOn(world),
+    check: (world) => {
+      const items = require('./items');
+      const catalog = items.liveItems(world);
+      if (!catalog.length) {
+        return { progress: 0, message: 'It has no items: add some with add_items.' };
+      }
+      const system = require('./checks').systemOf(world);
+      const lacking = catalog
+        .filter((item) => item.slot || ['weapon', 'armour'].includes(item.kind))
+        .filter((item) => items.misfitsOf(world, system, item).length)
+        .map((item) => item.name);
+      const gear = ((world.rules || {}).startingItems || []).length > 0;
+      const have = 1 + (lacking.length ? 0 : 1) + (gear ? 1 : 0);
+      if (have === 3) return met();
+      const said = [];
+      if (lacking.length) {
+        said.push(
+          `${lacking.length} of its weapons and armour don’t fit its system: ${names(lacking)} ` +
+            '(update_item).'
+        );
+      }
+      if (!gear) said.push('A new character starts with nothing: update_world startingItems.');
+      return {
+        progress: have / 3,
+        have,
+        want: 3,
+        ...(lacking.length ? { lacking } : { tool: 'update_world' }),
+        message: said.join(' '),
+      };
+    },
+  },
+  {
+    // The catalog's pictures (L-773), for the share of its items that have one.
+    id: 'world.itemArt',
+    kinds: ['world'],
+    weight: WEIGHTS.world.itemArt,
+    feature: 'L-773',
+    label: 'Pictures for its items',
+    need: 'itemArt',
+    tool: 'studio_assign',
+    applies: (world) => itemsOn(world) && require('./items').liveItems(world).length > 0,
+    check: (world) => {
+      const catalog = require('./items').liveItems(world);
+      const lacking = catalog.filter((item) => !hasArt(item)).map((item) => item.name);
+      if (!lacking.length) return met();
+      return {
+        progress: (catalog.length - lacking.length) / catalog.length,
+        have: catalog.length - lacking.length,
+        want: catalog.length,
+        lacking,
+        message:
+          `${lacking.length} of its ${catalog.length} items have no picture: ${names(lacking)}. ` +
+          'Give each one with studio_assign (target item).',
+      };
     },
   },
   {

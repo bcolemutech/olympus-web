@@ -7,7 +7,8 @@
   // geometry by the painter (L-924), isometric (L-951), over a floor
   // painting if it has one (L-955); or, when its own art is a whole top-down
   // painting (L-961, AW1), flat, as that painting, with its doors marked by
-  // their state for this save; entries, exits and features; the people in
+  // their state for this save; entries, exits and features; what lies there
+  // to pick up (L-773), as gold diamonds, once its square is seen; the people in
   // sight (L-642) and you, as tokens (A6).
   //
   // - The fog (L-634, A3): from loomGetMap's `fog` (L-633), squares never
@@ -92,6 +93,7 @@
     exit: 0xef5350,
     exitLabel: 0xffab91,
     feature: 0xffb74d,
+    item: 0xffd54f, // something lying there (L-773)
     dark: 0x0a0e1a,
     reach: 0xffb74d,
     path: 0xffb74d,
@@ -191,6 +193,20 @@
       if (hit && (!best || area.squares.length < best.squares.length)) best = area;
     });
     return best;
+  }
+
+  // What lies on a cell to pick up (L-773), of what the server sent.
+  function itemsAt(cell) {
+    return (battle.data.items || []).filter(function (item) {
+      return same(item, cell);
+    });
+  }
+
+  // Things by name, with how many: "Brass Key", "Arrow × 20".
+  function itemNames(items) {
+    return items.map(function (item) {
+      return item.name + (item.qty > 1 ? ' × ' + item.qty : '');
+    });
   }
 
   // Who stands on a cell, of the people in sight (L-642), or null.
@@ -1305,6 +1321,19 @@
         .stroke({ width: 1.5 * px, color: COLOURS.dark, alpha: faded(f) });
     });
 
+    // What lies there to pick up (L-773): a small gold diamond where each is
+    // (a square on the isometric floor, which its turning makes a diamond).
+    (d.items || []).forEach(function (item) {
+      var c = spot(item.point);
+      var r = Math.max(4 * px, CELL * 0.17);
+      var corners = iso
+        ? [c.x - r, c.y - r, c.x + r, c.y - r, c.x + r, c.y + r, c.x - r, c.y + r]
+        : [c.x, c.y - r, c.x + r, c.y, c.x, c.y + r, c.x - r, c.y];
+      g.poly(corners)
+        .fill({ color: COLOURS.item, alpha: faded(item) })
+        .stroke({ width: 1.5 * px, color: COLOURS.dark, alpha: faded(item) });
+    });
+
     // People in sight (L-642), as tokens (A6).
     var people = {};
     (d.people || []).forEach(function (person) {
@@ -1374,6 +1403,20 @@
     });
     d.features.forEach(function (f) {
       label(f, f.name);
+    });
+    // One name a square for what lies there (L-773), unless a feature's or
+    // someone's is there: its card still says.
+    var named = {};
+    (d.items || []).forEach(function (item) {
+      var where = item.x + ',' + item.y;
+      if (named[where] || at(item).feature || personAt(item)) return;
+      named[where] = true;
+      var there = itemsAt(item);
+      label(
+        { x: item.x, y: item.y },
+        there.length > 1 ? there.length + ' things' : itemNames(there)[0],
+        COLOURS.item
+      );
     });
     // A hazard's name under its middle square in sight (L-815).
     (d.hazards || []).forEach(function (hazard) {
@@ -1981,6 +2024,8 @@
       );
     }
     if (o.contents) lines.push('It holds ' + o.contents + '.');
+    // The items in it (L-773), sent once it is open.
+    if ((o.items || []).length) lines.push('In it: ' + itemNames(o.items).join(', ') + '.');
     return {
       art: Loom.mapPaint.cardUrl(item, battle.data.objectKinds || null, battle.data.artSet || null),
       text: o.description || '',
@@ -2022,7 +2067,18 @@
 
   // What a square is: its title and facts, for the menu and the card; the
   // area it's in, if any (#670), after its square.
+  // What a square is, with what lies there (L-773).
   function describe(cell) {
+    var about = aboutSquare(cell);
+    var lying = itemsAt(cell);
+    if (lying.length) {
+      about.facts =
+        (about.facts ? about.facts + ' · ' : '') + 'Lying there: ' + itemNames(lying).join(', ');
+    }
+    return about;
+  }
+
+  function aboutSquare(cell) {
     var there = at(cell);
     var person = personAt(cell);
     var area = areaAt(cell);
@@ -2737,6 +2793,12 @@
     /** What the hover lights now (L-953), for tests: { hit } or { cell }, or null. */
     lit: function () {
       return battle.lit;
+    },
+    /** The names written on the map now, for tests (L-773). */
+    names: function () {
+      return ((battle.nodes && battle.nodes.labels.children) || []).map(function (text) {
+        return text.text;
+      });
     },
     /** What a suggestion lights now (L-744), for tests: { hit, cell? } or null. */
     suggested: function () {

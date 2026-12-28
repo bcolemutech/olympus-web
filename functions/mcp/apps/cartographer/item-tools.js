@@ -7,6 +7,7 @@ const { normalizeName } = require('../../../loom-turn/interpret');
 const items = require('../../../loom-canon/items');
 const { systemOf } = require('../../../loom-canon/checks');
 const { slotsOf } = require('../../../loom-modules/items/settings');
+const placed = require('../../../loom-modules/items/placed');
 const { worldId } = require('./schemas');
 
 // A world's catalog of items in the Cartographer connector (planning/
@@ -193,7 +194,15 @@ function worldFields(world, system, args, { newSystem = false } = {}) {
       qty: row.qty === undefined ? 1 : row.qty,
       ...(row.slot !== undefined ? { slot: row.slot } : {}),
     }));
-    refuse(items.validateStarting(world, system, list), 'The starting gear won’t do');
+    refuse(
+      items.validateStarting(world, system, list).concat(
+        placed.uniqueProblems(
+          { ...world, rules: { ...world.rules, startingItems: list } },
+          list.map((row) => row.itemId)
+        )
+      ),
+      'The starting gear won’t do'
+    );
     if (!same(list, starting)) {
       fields['rules.startingItems'] = list.length ? list : FieldValue.delete();
     }
@@ -257,6 +266,8 @@ const pictureOf = (item) => (item.image ? { imageId: item.image.imageId } : null
 function row(world, item, { full = false } = {}) {
   const misfits = items.misfitsOf(world, systemOf(world), item);
   const users = items.usersOf(world, item.id);
+  // Where it lies or who carries it (L-773); in a row, how many there are.
+  const places = placed.placesOf(world, item.id).filter((p) => p.where !== placed.GEAR);
   const picture = pictureOf(item);
   const { image, retired, text, ...rest } = item;
   void image;
@@ -281,6 +292,7 @@ function row(world, item, { full = false } = {}) {
     ...(picture ? { picture } : {}),
     ...(users.ammoOf.length ? { ammoOf: users.ammoOf } : {}),
     ...(users.startingGear ? { startingGear: true } : {}),
+    ...(places.length ? { placed: full ? places : places.reduce((n, p) => n + p.qty, 0) } : {}),
     ...(misfits.length ? { misfits } : {}),
   };
 }
@@ -314,6 +326,14 @@ function itemStillNeeded(world, item) {
       `${item.name} is part of a new character’s gear. Take it out first (update_world startingItems).`
     );
   }
+  const places = placed.placesOf(world, item.id).map((p) => p.where);
+  if (places.length) {
+    const shown = places.slice(0, 5).join('; ') + (places.length > 5 ? '; …' : '');
+    throw new ToolError(
+      `${item.name} is ${shown}. Take it away there first (set_map_items, set_objects, ` +
+        'update_character, place_figures or set_stat_block).'
+    );
+  }
 }
 
 /** Lets go of a deleted item's picture: its image is no longer in use there. */
@@ -337,7 +357,8 @@ function itemTools({ writer, worldFor }) {
       title: 'List items',
       description:
         'A world’s catalog of items (L-771), by name: each one’s id, name, kind, value, weight, ' +
-        'slot and what numbers it has, what uses it (as ammunition, as starting gear), and what ' +
+        'slot and what numbers it has, what uses it (as ammunition, as starting gear), how many of ' +
+        'it are placed in the world (in full, where: maps, containers, people), and what ' +
         'of it no longer fits the world’s system (misfits: it gives no numbers until fixed). ' +
         'Give itemIds for those items in full, or filter by kind, by search (in the name and ' +
         `description) or to misfits only. At most ${MAX_LISTED} at a time: pass nextOffset back ` +
@@ -491,6 +512,10 @@ function itemTools({ writer, worldFor }) {
                 .validateStarting(after, system, starting)
                 .filter((problem) => !were.includes(problem))
             );
+          }
+          // Made unique while there is more than one of it about (L-773).
+          if (item.unique && !before.unique) {
+            problems.push(...placed.uniqueProblems(after, [item.id]));
           }
           if (problems.length) {
             throw new ToolError(

@@ -10,6 +10,7 @@ const scale = require('../../../loom-canon/scale');
 const { worldId, entityId } = require('./schemas');
 const mapTools = require('./map-tools');
 const realms = require('../../../loom-canon/realms');
+const placed = require('../../../loom-modules/items/placed');
 
 // Patching a map's shapes by id (planning/maps-from-data.md §4.8; L-929 /
 // #733, #735 gap 17). Claude builds a map from data with one tool a kind of
@@ -20,7 +21,7 @@ const realms = require('../../../loom-canon/realms');
 // written if any part is refused.
 //
 //   set_ground, set_lines, set_walls, set_doors, set_windows, set_objects,
-//   set_zones, set_spawns, set_lights, set_notes, set_hidden
+//   set_zones, set_spawns, set_lights, set_notes, set_map_items, set_hidden
 //                      a grid's geometry (a battle map's), or a region or area
 //                      map's made with add_map
 //   set_features, set_entries, set_exits
@@ -116,8 +117,10 @@ const SHAPES = [
       'Objects: furniture, chests, levers. Fields: id, kind (a catalog kind, list_object_' +
       'kinds, or the world’s own), at (its centre), size ([w, h] feet), turn? (degrees), ' +
       'height?, name?, blocksMove?, blocksSight?; art is set with set_object_art. One you ' +
-      'can use has settings: description?, container? ({ contents?: what it holds, ' +
-      'search?: opening it is searching it }), locked?, unlocks? ({ key?, action? }), ' +
+      'can use has settings: description?, container? ({ contents?: what it holds, in ' +
+      'words, search?: opening it is searching it, items?: [{ itemId (list_items) | soft, qty? }] ' +
+      'players find in it (L-773), owner?: whose it is, a character’s, realm’s or figure ' +
+      'group’s id }, set whole each time), locked?, unlocks? ({ key?, action? }), ' +
       'difficulty?, ap?, long? ({ ap }), actions? ([{ id, name?, ap?, long?, text? }], its ' +
       'own: a lever’s Pull). An object with none of these is scenery. `decor: true` (the ' +
       'catalog’s decor kinds are decor already; dress_room fills a room with them) only ' +
@@ -163,12 +166,25 @@ const SHAPES = [
       'Fields: id, text, at? or shape?, sense? (hearing, smell…).',
   },
   {
+    tool: 'set_map_items',
+    key: 'items',
+    title: 'Set items on a map',
+    what:
+      'Items lying on a battle map (L-773), for players to find: a marker once their square ' +
+      'has been seen, taken or left in each game apart. Fields: id, itemId (one of the ' +
+      'world’s items, list_items) or soft ({ name, kind?, value?, weight?, description? }, ' +
+      'something not in the catalog), qty? (default 1), at (a point), owner? (whose it is: a ' +
+      'character’s, realm’s or figure group’s id; taking it is theft). Hide one with ' +
+      'set_hidden. What a container holds is set with set_objects, what people carry with ' +
+      'update_character, place_figures and set_stat_block. Grids only.',
+  },
+  {
     tool: 'set_hidden',
     key: 'hidden',
     title: 'Set hidden things',
     what:
       'What is hidden until a save finds it (L-927), by passive check or Search: a secret ' +
-      'door, a hidden cache. An item names a wall, line, door, window, object or ground ' +
+      'door, a hidden cache. An entry names a wall, line, door, window, object, item or ground ' +
       'that is in the geometry: { id, dc? } (dc: a number on the d20 scale, or a rung’s name; ' +
       'Moderate if left out). `remove` makes a thing plain to everyone. A trap is a ' +
       'hazard’s own hidden setting (set_hazards).',
@@ -213,6 +229,45 @@ const counts = (geometry) =>
 function reasons(error, where) {
   return error.issues.map(
     (i) => `${where}${i.path.length ? '.' + i.path.join('.') : ''}: ${i.message}`
+  );
+}
+
+// What a patch's items say of the world (L-773): the catalog's ids, owners who
+// are there, and one of each unique item. Only what was touched is checked.
+function itemProblems(world, home, key, done) {
+  const touched = new Set([...done.added, ...done.changed]);
+  const rows = (done.geometry[key] || []).filter((row) => touched.has(row.id));
+  const problems = [];
+  const ids = [];
+  const take = (list, owner, at) => {
+    problems.push(...placed.checkThings(world, list, at));
+    problems.push(...placed.checkOwner(world, home.doc, owner, at));
+    ids.push(...list.map((entry) => entry.itemId));
+  };
+  if (key === 'items') {
+    if (home.kind !== 'grid' && rows.length) {
+      return [
+        `Items lie on battle maps; this is ${home.kind === 'area' ? 'an area' : 'a region'} map.`,
+      ];
+    }
+    rows.forEach((row) => take([row], row.owner, 'items'));
+  } else {
+    rows
+      .filter((row) => row.container && (row.container.items || row.container.owner !== undefined))
+      .forEach((row) =>
+        take(row.container.items || [], row.container.owner, `objects.${row.id}.container.items`)
+      );
+  }
+  if (problems.length || home.kind !== 'grid') return problems;
+  return placed.uniqueProblems(
+    {
+      ...world,
+      battleMaps: {
+        ...world.battleMaps,
+        [home.doc.id]: { ...home.doc, geometry: done.geometry },
+      },
+    },
+    ids
   );
 }
 
@@ -264,6 +319,10 @@ function patchTools({ writer, worldFor }) {
             const problems = realms.zoneProblems(world, named);
             if (problems.length) done.problems = problems;
           }
+        }
+        if (!done.problems && (key === 'items' || key === 'objects')) {
+          const problems = itemProblems(world, home, key, done);
+          if (problems.length) done.problems = problems;
         }
         if (done.problems) {
           throw new ToolError(
@@ -415,7 +474,7 @@ function patchTools({ writer, worldFor }) {
       title: 'Get a map’s geometry',
       description:
         'What a map is made of, to patch it by id: its ground, lines, walls, doors, windows, ' +
-        'objects, zones, spawns, lights, notes and hidden things, as stored (a shape’s points ' +
+        'objects, zones, spawns, lights, notes, items and hidden things, as stored (a shape’s points ' +
         'are SVG path data, "M0 0L30 0"; hidden things as { id, dc? }), with the size of the map ' +
         'and each list’s count. For a grid, a map in get_battle_map or get_map; a region or ' +
         'area map made with add_map too. Hidden things are shown here, to you only.',
