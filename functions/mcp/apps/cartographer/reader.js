@@ -15,6 +15,9 @@ const loomCanon = require('../../../loom-canon');
 
 const PLAYABLE = ['draft', 'published'];
 
+//   softItems(worldId)     -> items the GM made up in play there (L-776):
+//                             [{ name, kind, value, weight, description, times }]
+//
 // `getDb` is called lazily so the module can be registered before Firebase
 // Admin is initialized.
 function createFirestoreWorldReader(getDb) {
@@ -33,6 +36,18 @@ function createFirestoreWorldReader(getDb) {
       if (!PLAYABLE.includes(meta.status)) return { meta, world: null };
       const world = await loomCanon.loadWorld(worldId, { db: getDb(), playableOnly: false });
       return { meta, world };
+    },
+
+    async softItems(worldId) {
+      const snap = await getDb()
+        .collection('loom_softcanon')
+        .where('worldId', '==', worldId)
+        .where('type', '==', 'item')
+        .get();
+      return snap.docs.map((doc) => {
+        const { name, item, referenceCount } = doc.data();
+        return { ...item, name, times: referenceCount };
+      });
     },
   };
 }

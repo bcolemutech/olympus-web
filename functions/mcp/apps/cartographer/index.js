@@ -319,6 +319,8 @@ function cartographerApp({ reader, writer, art, studio, systems }) {
           'unplaced lists the characters still without a position (a square, a town point or a ' +
           'world point), each with a suggested one: publishing refuses the world until ' +
           'everyone has one. ' +
+          'softItems lists what the game master has made up and handed out in play that the ' +
+          'catalog doesn’t have, most given first: add the ones worth keeping with add_items. ' +
           GRADE_HELP,
         inputSchema: {
           worldId,
@@ -387,6 +389,7 @@ function cartographerApp({ reader, writer, art, studio, systems }) {
               ...args,
               limit: args.limit || DEFAULT_FIND_LIMIT,
               offset: args.offset || 0,
+              softItems: reader.softItems ? await reader.softItems(world.id) : [],
             }),
           };
         },

@@ -13,6 +13,7 @@ const sheets = require('../loom-canon/sheets');
 const apRules = require('../loom-canon/ap');
 const { attacksOf } = require('../loom-modules/combat/attacks');
 const law = require('./law');
+const itemChanges = require('./item-changes');
 
 /**
  * Stage 2 — INTERPRET (design doc §5).
@@ -64,6 +65,8 @@ function buildSystemInstruction(knownEntities, save, canonWorld, asked = null) {
     plausibilitySection(canonWorld, save) +
     tierSection(canonWorld) +
     attacksSection(canonWorld, save) +
+    // What they have and what lies in sight (L-776; ./item-changes.js).
+    itemChanges.interpretSection(canonWorld, save) +
     // The laws where the player stands, and marking a crime (L-753; ./law.js).
     law.interpretSection(canonWorld, save) +
     // Letting time pass (L-374; game time T12).
@@ -424,11 +427,12 @@ async function interpretAction(params) {
   const { actionText, canonWorld, save, known } = params;
   // A question asked of a complicated action last turn (L-826).
   const asked = params.asked || null;
+  // Last, what lies on the ground in sight (L-776): "pick up the lantern".
   const knownEntities = withPeopleInSight(
     buildKnownEntities(canonWorld, save, known),
     canonWorld,
     save
-  );
+  ).concat(itemChanges.lyingEntities(canonWorld, save));
   const unseen = mapEntities(canonWorld, save, known).filter((e) => !e.seen);
   const resolve = (target) => {
     const resolved = resolveTarget(target, knownEntities);
