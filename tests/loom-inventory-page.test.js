@@ -631,7 +631,7 @@ describe.each(SYSTEMS)('gear on the page under %s', (id) => {
       await page.click('#loom-inventory-close');
       await page.click('#loom-menu-character');
       const text = await page.textContent('#loom-character');
-      await page.keyboard.press('Escape');
+      await page.click('#loom-character .loom-rules-close');
       await page.click('#loom-menu-inventory');
       return text;
     };
