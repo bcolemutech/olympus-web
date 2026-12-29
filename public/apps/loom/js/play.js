@@ -51,6 +51,8 @@
     var kept = journal.suggestions();
 
     state.turnInProgress = true;
+    // Playing on: the turns still being shown are over.
+    if (Loom.battle.skipPlayback) Loom.battle.skipPlayback();
     Loom.engine.follow(); // the camera follows the player's move again (K3)
     setLoading(true);
     journal.setError(null);
@@ -63,6 +65,32 @@
     var loomPlayTurn = state.functions.httpsCallable('loomPlayTurn');
     var request = Object.assign({ worldId: state.worldId, saveId: state.saveId }, turn);
     return loomPlayTurn(request)
+      .then(function (result) {
+        var turns = result.data.turns || [];
+        // Fallen, the map stays where it happened (L-778): the blows play out
+        // there, then the player answers the card, before the story goes on
+        // to where they woke. The turn isn't over till then.
+        var fallen = result.data.fallen;
+        if (!fallen) return result;
+        setLoading(false);
+        // Struck down on arriving somewhere, the map is still the last one:
+        // the card alone tells it.
+        var drawn = Loom.battle.current();
+        var there = Boolean(drawn) && drawn.id === fallen.mapId;
+        var step = result.data.step;
+        if (there && step && step.cell) Loom.battle.placeYou(step.cell, step.point);
+        return Promise.resolve(
+          there && turns.length
+            ? Loom.battle.playOut(turns, Boolean(Loom.store.get().ui.faster))
+            : null
+        )
+          .then(function () {
+            return Loom.fall.show(fallen, turns);
+          })
+          .then(function () {
+            return result;
+          });
+      })
       .then(function (result) {
         state.turnInProgress = false;
         setLoading(false);
@@ -85,7 +113,6 @@
         // their attack cards rolling themselves; Faster skips the show.
         var faster = Boolean(Loom.store.get().ui.faster);
         var turns = data.turns || [];
-        if (turns.length && Loom.battle.playOut) Loom.battle.playOut(turns, faster);
         var cards = turns
           .filter(function (t) {
             return t.attack && t.attack.card;
@@ -125,6 +152,14 @@
         var before = Loom.store.get().map;
         return Loom.map.load().then(function () {
           journal.arrived(before, Loom.store.get().map); // the banner (A5)
+          // Everyone else's turns, once the map has them all on it. (Fallen,
+          // they have been played already.) Down with the fight going on, as
+          // someone fights beside them: told too.
+          if (turns.length && !data.fallen && Loom.battle.playOut) {
+            Loom.battle.playOut(turns, faster).then(function () {
+              if (Loom.fall.felledIn(turns)) Loom.fall.show(null, turns);
+            });
+          }
           return {
             line: data.step ? data.step.lines.join(' ') : data.narration,
             refused: Boolean(data.refused),

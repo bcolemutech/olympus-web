@@ -23,7 +23,8 @@
  *            GM's own, with no numbers. Past twice the carrying limit it is
  *            left at the player's feet on a battle map, else refused with a line
  *   remove   only what they carry, with what is in it; `dropped` leaves it
- *            where they stand on a battle map
+ *            where they stand on a battle map, or after a fall where they fell
+ *            (L-778), though they woke somewhere else
  *
  *   sanitize(value)                         them as the model gave them, well formed
  *   apply(world, save, changes, options)    checks and applies them to `save`
@@ -271,7 +272,7 @@ function meant(world, list, item) {
   return same.filter(packed).concat(same.filter((e) => !packed(e)));
 }
 
-function lose(world, save, change) {
+function lose(world, save, change, { fell }) {
   const before = carried.itemsOf(save);
   const mine = meant(world, before, change.item);
   if (!mine.length) return { why: "they don't carry it" };
@@ -291,13 +292,16 @@ function lose(world, save, change) {
     list = list.filter((e) => !inside.includes(e));
     gone.push(...inside.map((e) => ({ ...what(e), qty: e.qty })));
   }
-  const { map, point } = maps.positionOf(world, save);
+  const stands = maps.positionOf(world, save);
+  const fellOn = fell && (world.battleMaps || {})[fell.mapId];
+  const map = fellOn || stands.map;
+  const at = fellOn ? fell.point : map ? [stands.point.x, stands.point.y] : null;
   const mutations = [set('character.items', list)];
   if (change.dropped && map) {
     // Each left on the save as the one before leaves it.
     const now = after(save, null);
     for (const thing of gone) {
-      const put = placed.leave(world, now, { map, at: [point.x, point.y] }, thing).mutations;
+      const put = placed.leave(world, now, { map, at }, thing).mutations;
       applyStateMutations(now, put);
       mutations.push(...put);
     }
@@ -306,8 +310,12 @@ function lose(world, save, change) {
   return {
     mutations,
     thing: { ...what(mine[0]), qty },
-    ...(change.dropped && map ? { to: 'feet' } : {}),
-    line: change.dropped && map ? `You put down ${said}.` : `You no longer have ${said}.`,
+    ...(change.dropped && map ? { to: fellOn ? 'where they fell' : 'feet' } : {}),
+    line: !(change.dropped && map)
+      ? `You no longer have ${said}.`
+      : fellOn
+        ? `You left ${said} where you fell.`
+        : `You put down ${said}.`,
   };
 }
 
@@ -315,13 +323,14 @@ function lose(world, save, change) {
  * COMMIT's check of NARRATE's changes, each applied to `save` (in place) before
  * the next is looked at. `present` is who was there for NARRATE; `ruled` says
  * that the rules themselves moved something this turn (L-774), which the story
- * telling it again must not double.
+ * telling it again must not double; `fell` ({ mapId, point }) where they fell this
+ * turn, for what they leave behind (L-778).
  *
  * Returns `{ accepted, refused, lines, invented }`: what was done and what
  * wasn't, for the turn's record, each with its reason; the lines the player is
  * told; and the soft items made up, for the world's work list.
  */
-function apply(world, save, changes, { present = [], ruled = false } = {}) {
+function apply(world, save, changes, { present = [], ruled = false, fell = null } = {}) {
   const out = { accepted: [], refused: [], lines: [], invented: [] };
   for (const change of changes || []) {
     const adding = change.change === 'add';
@@ -331,7 +340,7 @@ function apply(world, save, changes, { present = [], ruled = false } = {}) {
         ? { why: 'the rules moved it already' }
         : adding
           ? give(world, save, change, { present })
-          : lose(world, save, change);
+          : lose(world, save, change, { fell });
     if (done.line) out.lines.push(done.line);
     if (done.why) {
       out.refused.push({ change, why: done.why });
