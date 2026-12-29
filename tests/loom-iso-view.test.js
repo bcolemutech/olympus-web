@@ -492,6 +492,27 @@ describe('the isometric view (L-951)', () => {
       expect(Math.abs(card.x - token.x)).toBeLessThan(1);
       expect(card.y).toBeLessThan(token.y);
       await page.waitForFunction(() => !window.Loom.battle.playing(), null, { timeout: 20000 });
+      // One the map hadn't drawn yet, as in an ambush (L-778): over where it stood.
+      await page.evaluate(() =>
+        window.Loom.battle.playOut([
+          {
+            id: 'unseen',
+            path: [],
+            from: { x: 17, y: 5 },
+            attack: { hit: true, damage: 7, card: { total: 15, difficulty: 14 } },
+          },
+        ])
+      );
+      const shot = await page.waitForFunction(
+        () => {
+          const [over] = window.Loom.battle.drawn().cards;
+          return over ? over.text : false;
+        },
+        null,
+        { timeout: 20000 }
+      );
+      expect(await shot.jsonValue()).toBe('15 vs 14 · hit 7');
+      await page.waitForFunction(() => !window.Loom.battle.playing(), null, { timeout: 20000 });
       expect(page.errors).toEqual([]);
       await page.close();
     }

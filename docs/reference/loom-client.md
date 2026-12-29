@@ -32,6 +32,8 @@ What each part of the Loom page does, its tests, and the files shared with the s
 - **Reading:** `reader.js` (`Loom.reader.open({ name, description?, text })`) shows a document's text on a card, by the page alone; Escape or Close shuts it.
 - Tested by `tests/loom-actions.test.js` and, with a real mouse and keys, `tests/loom-objects-menu.test.js`.
 
+**What the others' turns did to you** (L-778): from the turn's `turns`, `journal.js` puts one line first under the narration, every blow that hurt the player added up, with the one that brought them down ("You take 24 damage from 2 hits: …"), and each foe's roll card says its damage once its dice land. On the map, `battle.playOut` starts a fighter the page hadn't drawn yet, as in an ambush, from the `from` the server sends when that square is in sight. Tested by `tests/loom-speakers-page.test.js`, `tests/loom-iso-view.test.js` and `tests/loom-combat-down-play.test.js`.
+
 **The Inventory panel** (L-775; [`inventory.md`](../../planning/inventory.md) §4.7; `public/apps/loom/js/inventory.js`, `Loom.inventory.{ mount, open }`, `ui.inventory`): from the menu bar's Inventory button, the save's `carrying` as `loomGetMap` sends it.
 
 - **What it shows:** the slots of the world's own system (none with its items module off) beside a figure, which a phone leaves out; the weight against the limit, and what being over it means; the pack and a tab for each bag, as a grid of icons; and beside them each open container and each person searched within a square (`Loom.battle.nearby()`), an emptied one too. An item without a picture, or whose picture won't load, has a built-in icon for its kind (`ICONS`, SVG paths on a 24 × 24 square, one for each of the catalog's `KINDS`); a world's own kinds have `other`'s.

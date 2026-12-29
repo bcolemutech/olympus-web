@@ -77,9 +77,10 @@
         // A second action turned down (L-614) keeps the suggestions, too.
         var keep = (options.keep || data.refused) && !(data.suggestedActions || []).length;
         // A walk that ends by going in or setting out (L-664), by walking
-        // into a hazard (L-815), or into sight of a foe (L-821), is narrated,
-        // its roll a card.
-        var told = data.step && (data.step.entered || data.step.left || data.step.hazard);
+        // into a hazard (L-815), off a drop (L-923), or into sight of a foe
+        // (L-821), is narrated, its roll a card.
+        var told =
+          data.step && (data.step.entered || data.step.left || data.step.hazard || data.step.fall);
         // Everyone else's turns (L-828; combat UI3): played out on the map,
         // their attack cards rolling themselves; Faster skips the show.
         var faster = Boolean(Loom.store.get().ui.faster);
@@ -90,7 +91,11 @@
             return t.attack && t.attack.card;
           })
           .map(function (t) {
-            return { name: t.name + ' · ' + t.attack.card.name, roll: t.attack.card };
+            return {
+              name: t.name + ' · ' + t.attack.card.name,
+              roll: t.attack.card,
+              damage: t.attack.hit ? t.attack.damage : 0,
+            };
           });
         if (data.confirm) {
           // What it would do, to confirm first (#673): nothing done yet.
@@ -106,6 +111,8 @@
             faster: faster,
             // Experience earned and ranks risen by use (L-845): journal lines.
             awards: data.awards,
+            // What everyone else's blows did to the player (L-778).
+            turns: turns,
             rises: data.rises,
             itemLines: data.itemLines,
             // Who speaks which lines, and whom you talk to (L-731).

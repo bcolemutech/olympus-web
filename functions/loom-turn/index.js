@@ -1213,6 +1213,31 @@ async function previewTurn({ save, saveRef, canonWorld }, actionText, proposedAc
   };
 }
 
+// Whether a turn played on the way to something else (L-778) must be answered
+// itself, whole: a fight broke out or others struck, a hazard or a fall. Its
+// roll and the others' turns are lost if only its lines are kept.
+function toldWhole(answer) {
+  const step = answer.step || {};
+  return Boolean(
+    step.fight || step.hazard || Number.isFinite(step.fall) || (answer.turns || []).length
+  );
+}
+
+// Ends a turn on the way to something else: `{ answer, lines, stop }`, its
+// lines only when it changed the player's health or the like (L-778: a poison
+// at work is never silent), `stop` when it did more than that.
+async function endTurnOnTheWay(params, saveRef) {
+  const held = (save) => JSON.stringify(((save.character || {}).sheet || {}).resources || {});
+  const before = (await saveRef.get()).data();
+  const answer = await runTurnPipeline({ ...params, action: { verb: 'end-turn' } });
+  const after = (await saveRef.get()).data();
+  return {
+    answer,
+    lines: held(before) !== held(after) && answer.narration ? [answer.narration] : [],
+    stop: toldWhole(answer) || Boolean(after.fight || after.down || after.ended),
+  };
+}
+
 // The most walks Do it takes to get there (#673): a town place, then its map.
 const CONFIRM_HOPS = 3;
 // And the most turns a walk on a map goes on into, out of a fight.
@@ -1223,7 +1248,9 @@ const CONFIRM_TURNS = 10;
  * played. The walk is a move like any other (in a fight it stops at this
  * turn's movement; out of one it goes on turn after turn); if it's stopped
  * short (someone comes into view, a fight starts, a hazard, a refusal), the
- * action isn't played and the journal says why.
+ * action isn't played and the journal says why. What stopped it is answered
+ * whole (L-778): a fight that broke out with its roll and every blow struck
+ * before the player's turn, never only that they stopped.
  */
 async function confirmTurn(params, { save, saveRef, canonWorld }, pending) {
   if (!pending) return { ...refusal(save, 'There is nothing waiting to be done.'), refused: true };
@@ -1236,28 +1263,46 @@ async function confirmTurn(params, { save, saveRef, canonWorld }, pending) {
     suggestedActions: [],
     time: clock.timeView(clock.timeOf(save)),
   });
+  // Cut short by a turn told whole: its answer, after the walk so far; short
+  // of `name`, or there with the action not done.
+  const cutShort = (answer, name) =>
+    withNarration(
+      answer,
+      lines
+        .concat([
+          name
+            ? 'You stop short of ' + name + '.'
+            : "You don't get to " + pending.actionText.replace(/[.!?\s]+$/, '') + '.',
+          answer.narration,
+        ])
+        .filter(Boolean)
+        .join(' ')
+    );
   for (let hop = 0; walk && hop < CONFIRM_HOPS; hop++) {
     if (walk.kind === 'map') {
       let next = { verb: 'move', cell: walk.cell };
       for (let t = 0; t < CONFIRM_TURNS; t++) {
         const step = await runTurnPipeline({ ...params, action: next });
+        const there = (c) => Boolean(c) && c.x === walk.cell.x && c.y === walk.cell.y;
+        if (toldWhole(step)) return cutShort(step, !there((step.step || {}).cell) && walk.name);
         lines.push(
           ...((step.step && step.step.lines) || [step.narration]).filter(
             (l) => l && l !== OUT_OF_MOVEMENT && l !== OUT_OF_AP
           )
         );
         const now = (await saveRef.get()).data();
-        if (now.cell && now.cell.x === walk.cell.x && now.cell.y === walk.cell.y) break;
+        if (there(now.cell)) break;
         const plan = turnStateOf(now).plan;
         const onIt = plan && plan.layer === 'battleMap';
-        const fightStarted = Boolean(now.fight) && !combat.play.fightOf(save);
-        if (step.refused || !onIt || fightStarted || now.mapId !== save.mapId) {
+        if (step.refused || !onIt || now.mapId !== save.mapId) {
           return stoppedShort('You stop short of ' + walk.name + '.');
         }
         if (combat.play.fightOf(save)) {
           return stoppedShort('The rest of the way to ' + walk.name + ' is kept for next turn.');
         }
-        await runTurnPipeline({ ...params, action: { verb: 'end-turn' } });
+        const ended = await endTurnOnTheWay(params, saveRef);
+        if (ended.stop) return cutShort(ended.answer, walk.name);
+        lines.push(...ended.lines);
         next = { verb: 'continue' };
       }
     } else {
@@ -1266,6 +1311,7 @@ async function confirmTurn(params, { save, saveRef, canonWorld }, pending) {
         canonWorld && walksTown(canonWorld, fresh)
           ? await walkThere(params, { placeId: walk.placeId })
           : await runTurnPipeline({ ...params, action: { verb: 'move', target: walk.placeId } });
+      if (toldWhole(answer)) return cutShort(answer, null);
       if (answer.narration) lines.push(answer.narration);
       const now = (await saveRef.get()).data();
       if (now.placeId !== walk.placeId) return stoppedShort('You stop short of ' + walk.name + '.');
@@ -1395,14 +1441,17 @@ const WALK_THERE_TURNS = 20;
  * this turn, it starts from the next (#671).
  */
 async function walkThere(params, target) {
+  const saveRef = params.db.collection('loom_saves').doc(params.saveId);
   const lines = [];
+  // What the turns ended on the way did to the player (L-778).
+  const hurt = [];
   let turns = 0;
   let answer = null;
   let next = target;
   for (; turns < WALK_THERE_TURNS; turns++) {
     answer = await townStep(params, next);
     if (answer.refused && turns === 0 && answer.step.lines[0] === OUT_OF_MOVEMENT) {
-      await runTurnPipeline({ ...params, action: { verb: 'end-turn' } });
+      hurt.push(...(await endTurnOnTheWay(params, saveRef)).lines);
       continue;
     }
     lines.push(...answer.step.lines.filter((line) => line !== OUT_OF_MOVEMENT));
@@ -1411,15 +1460,20 @@ async function walkThere(params, target) {
     if (answer.refused || answer.step.entered || answer.step.left || !walking || ap > 0) {
       break;
     }
-    await runTurnPipeline({ ...params, action: { verb: 'end-turn' } });
+    hurt.push(...(await endTurnOnTheWay(params, saveRef)).lines);
     next = { plan: true };
   }
   return {
     ...withNarration(
       answer,
-      answer.step.entered || answer.step.left
-        ? answer.narration
-        : lines.join(' ') || answer.narration
+      hurt
+        .concat(
+          answer.step.entered || answer.step.left
+            ? answer.narration
+            : lines.join(' ') || answer.narration
+        )
+        .filter(Boolean)
+        .join(' ')
     ),
     step: { ...answer.step, turns: turns + 1 },
   };

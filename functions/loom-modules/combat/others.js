@@ -308,7 +308,7 @@ function playOthers(world, save, { dice, current = false, now = 0, choose = null
       spentAp += prices.of('dodge');
       lines.push(`${character.name} keeps their guard up.`);
     }
-    const record = { id, name: character.name, path: [] };
+    const record = { id, name: character.name, from: { ...me.cell }, path: [] };
     // Walking, with the reactions it draws on the way (L-823: leaving
     // someone's reach, a readied attack). Struck down, they stop there.
     const walk = (path, from) => {
@@ -465,6 +465,7 @@ function playOthers(world, save, { dice, current = false, now = 0, choose = null
           lines.push(...fall.lines);
           if (fall.down) {
             playerDown = fall.down;
+            made.felled = true;
             f = fight.leave(f, PLAYER, 'down');
           }
         }
