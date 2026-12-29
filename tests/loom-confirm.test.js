@@ -33,7 +33,8 @@ const mockInn = () => ({
   entries: [{ id: 'door', x: 1, y: 3 }],
   exits: [{ id: 'out', name: 'the street door', x: 0, y: 3, to: 'out' }],
   features: [{ id: 'tap', name: 'the ale tap', x: 6, y: 0 }],
-  walls: [],
+  // With an archer lying in wait (L-778), what hides them from the door.
+  walls: mockState.archer ? [3, 4, 5].map((y) => ({ x: 7, y })) : [],
   doors: [],
   obstacles: [],
   hazards: [],
@@ -43,7 +44,22 @@ const mockCases = {
   'd20-fantasy': BUILT_IN['d20-fantasy'],
   'pool-scifi': BUILT_IN['pool-scifi'],
 };
-const mockState = { id: 'd20-fantasy', intent: null, interprets: 0 };
+const mockState = { id: 'd20-fantasy', intent: null, interprets: 0, archer: false };
+// Always first, never missing, and never enough to kill at one blow.
+const mockArcher = (system) => ({
+  ...jest.requireActual('../functions/loom-canon/sheets').defaultSheet(system),
+  attributes: Object.fromEntries(system.sheet.attributes.map((a) => [a.id, 60])),
+  attacks: [
+    {
+      id: 'bow',
+      name: 'Bow',
+      reach: 1,
+      range: { normal: 30, long: 60 },
+      attack: mockState.archer.attack,
+      damage: '1',
+    },
+  ],
+});
 jest.mock('../functions/loom-canon', () => {
   const real = jest.requireActual('../functions/loom-canon');
   const { COAST } = jest.requireActual('./helpers/coast');
@@ -93,6 +109,19 @@ jest.mock('../functions/loom-canon', () => {
             locationId: 'free-city-of-marabel',
             placeId: 'plc_tavern',
           },
+          ...(mockState.archer
+            ? {
+                archer: {
+                  id: 'archer',
+                  name: 'The archer',
+                  description: 'In the corner, bow drawn.',
+                  locationId: 'widows-reach',
+                  cell: { x: 11, y: 5 },
+                  side: 'hostile',
+                  sheet: mockArcher(mockCases[mockState.id]),
+                },
+              }
+            : {}),
         },
         battleMaps: { bm_inn: mockInn() },
       };
@@ -162,6 +191,7 @@ describe.each(Object.keys(mockCases))('confirm first under %s', (id) => {
   beforeEach(() => {
     prompts.length = 0;
     mockState.interprets = 0;
+    mockState.archer = false;
   });
 
   async function onTheMap(saveId, cell, extra = {}) {
@@ -352,6 +382,42 @@ describe.each(Object.keys(mockCases))('confirm first under %s', (id) => {
     // Its 2 AP walked (10 ft), the action not taken.
     expect(save.turn).toMatchObject({ ap: 0, moved: 10 });
     expect(save.cell).not.toEqual({ x: 1, y: 5 });
+  });
+
+  // An archer in wait shoots as the walk brings them into sight: whether on
+  // the way or on arriving, the answer is the fight's, every blow told, and
+  // the action isn't done (L-778).
+  test.each([
+    ['on arriving', { n: 1, ap: 20, kept: 0, plan: null }],
+    ['on the way', { n: 1, ap: 4, kept: 0, plan: null }],
+  ])('a fight breaking out %s: its blows are told, the action not done', async (when, turn) => {
+    mockState.archer = { attack: id === 'd20-fantasy' ? '1d20 + 40' : '3 + count(1d10, >= 7)' };
+    // The player last: the archer's turn comes before theirs.
+    const slow = sheets.defaultSheet(system);
+    for (const key of Object.keys(slow.attributes)) slow.attributes[key] = 1;
+    const ref = await onTheMap(`${id}-archer-${turn.ap}`, { x: 3, y: 1 }, { turn });
+    // Plenty of health, so the blows add up without a fall.
+    await ref.update({
+      'character.sheet.attributes': slow.attributes,
+      'character.sheet.resources.health.current': 200,
+    });
+    const health = (save) => save.character.sheet.resources.health.current;
+    const full = health(await saved(ref));
+    mockState.intent = { verb: 'whisper', targets: ['mira'], params: {} };
+    await type(ref, 'whisper to Mira');
+    const done = await confirm(ref);
+    const save = await saved(ref);
+    expect(save.fight).toBeTruthy();
+    const hits = (done.turns || []).filter((t) => t.attack && t.attack.hit);
+    expect(hits.length).toBeGreaterThan(0);
+    expect(full - health(save)).toBe(hits.reduce((n, t) => n + t.attack.damage, 0));
+    expect(done.step).toMatchObject({ fight: true });
+    expect(done.roll).toBeTruthy();
+    expect(done.narration).toMatch(
+      when === 'on arriving' ? /You don't get to whisper to Mira\./ : /You stop short of Mira\./
+    );
+    expect(done.narration).toMatch(/She looks up\.$/);
+    expect((await turns(ref)).map((t) => t.actionText)).not.toContain('whisper to Mira');
   });
 
   test('in town: someone at another place; Do it goes there, then talks', async () => {

@@ -77,9 +77,10 @@
         // A second action turned down (L-614) keeps the suggestions, too.
         var keep = (options.keep || data.refused) && !(data.suggestedActions || []).length;
         // A walk that ends by going in or setting out (L-664), by walking
-        // into a hazard (L-815), or into sight of a foe (L-821), is narrated,
-        // its roll a card.
-        var told = data.step && (data.step.entered || data.step.left || data.step.hazard);
+        // into a hazard (L-815), off a drop (L-923), or into sight of a foe
+        // (L-821), is narrated, its roll a card.
+        var told =
+          data.step && (data.step.entered || data.step.left || data.step.hazard || data.step.fall);
         // Everyone else's turns (L-828; combat UI3): played out on the map,
         // their attack cards rolling themselves; Faster skips the show.
         var faster = Boolean(Loom.store.get().ui.faster);
