@@ -73,6 +73,63 @@ function restored(system, sheet, rest, dice) {
   return { sheet: next, lines };
 }
 
+// When a long rest can be had again, in the game's seconds; null when now.
+function longFrom(save) {
+  const last = ((save && save.rested) || {}).long;
+  return Number.isFinite(last) && clock.timeOf(save) - last < clock.DAY ? last + clock.DAY : null;
+}
+
+// What a restore formula can give this character: "all", "2" or "1–6".
+function amountOf(system, sheet, how) {
+  if (how === 'full') return 'all';
+  const at = (dice) => {
+    const { values } = checks.valuesFor(system, { sheet }, {}, dice);
+    const { total } = formula.evaluate(String(how), { values, system, dice });
+    return Math.max(0, Math.trunc(total));
+  };
+  try {
+    const low = at(() => 1);
+    const high = at((sides) => sides);
+    return low === high ? String(low) : `${low}–${high}`;
+  } catch {
+    return 'some'; // a formula that no longer fits the sheet mustn't stop the map
+  }
+}
+
+// What a rest gives, in words: ["all Hit points back", "clears Poisoned"].
+function givesOf(system, sheet, rest) {
+  const groups = new Map();
+  for (const r of system.sheet.resources || []) {
+    const how = rest.restore ? rest.restore[r.id] : 'full';
+    if (how === undefined) continue;
+    const amount = amountOf(system, sheet, how);
+    groups.set(amount, (groups.get(amount) || []).concat(r.name));
+  }
+  const gives = [...groups].map(([amount, names]) => `${amount} ${names.join(' and ')} back`);
+  const cleared = (rest.clears || []).map(
+    (id) => (conditions.conditionOf(system, id) || {}).name || id
+  );
+  return cleared.length ? gives.concat(`clears ${cleared.join(' and ')}`) : gives;
+}
+
+/**
+ * The rests as the Character panel offers them (L-778): each `{ kind, hours,
+ * gives: [what it does, in words], from? (when a long one can be had again)
+ * }`. Whether a place is dangerous isn't said: the player finds out.
+ */
+function viewOf(world, save) {
+  const system = checks.systemOf(world);
+  const settings = settingsOf(system).rests;
+  const sheet = sheets.sheetOf(save) || sheets.defaultSheet(system);
+  const again = longFrom(save);
+  return KINDS.map((kind) => ({
+    kind,
+    hours: settings[kind].hours,
+    gives: givesOf(system, sheet, settings[kind]),
+    ...(kind === 'long' && again !== null ? { from: clock.timeView(again).label } : {}),
+  }));
+}
+
 /**
  * A rest (DF5): `kind` 'short' or 'long', from `save` now. Returns
  * `{ refused }`, or `{ kind, hours (as rested), to (the time it ends),
@@ -85,8 +142,9 @@ function rest(world, save, kind, { dice }) {
   const settings = settingsOf(system).rests[kind];
   const now = clock.timeOf(save);
   const record = (save && save.rested) || {};
-  if (kind === 'long' && Number.isFinite(record.long) && now - record.long < clock.DAY) {
-    const at = clock.timeView(record.long + clock.DAY);
+  const again = kind === 'long' ? longFrom(save) : null;
+  if (again !== null) {
+    const at = clock.timeView(again);
     return {
       refused: `You've had your long rest today. You can rest long again from ${at.label}.`,
     };
@@ -146,4 +204,4 @@ function rest(world, save, kind, { dice }) {
   };
 }
 
-module.exports = { KINDS, ODDS, dangerAt, restored, rest };
+module.exports = { KINDS, ODDS, dangerAt, restored, viewOf, rest };

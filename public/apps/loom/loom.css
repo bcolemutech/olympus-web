@@ -3382,6 +3382,29 @@ body.loom-playing .app-divider {
   accent-color: var(--loom-accent);
 }
 
+.loom-character-rests {
+  display: grid;
+  gap: var(--space-2, 8px);
+  margin: 0 0 var(--space-2, 8px);
+  padding: 0;
+  list-style: none;
+}
+
+.loom-character-rests li {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3, 12px);
+}
+
+.loom-character-rests .app-btn {
+  flex: none;
+  min-height: 44px;
+}
+
+.loom-character-rests .loom-rules-note {
+  margin: 0;
+}
+
 .loom-character-token {
   display: flex;
   align-items: center;

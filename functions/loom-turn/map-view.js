@@ -178,6 +178,8 @@ function mapView(canonWorld, save, record, townRecord) {
     // The player down (L-827: dying, stable or out), and a story that ended.
     down: save.down || null,
     ended: save.ended || null,
+    // The short and long rest (L-827), for the Character panel's buttons (L-778).
+    rests: combat.rests.viewOf(canonWorld, save),
     // The save's time, for the map's clock (L-376): "Day 1, evening".
     time: clock.timeView(clock.timeOf(save)),
     // The world's game system as players read it, for the rules reference
