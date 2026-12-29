@@ -330,6 +330,11 @@
     playTurn({ action: Object.assign({ verb: verb }, extra || {}) }, label);
   }
 
+  /** A short or long rest (L-827), from the Character panel (L-778). */
+  function rest(kind) {
+    playTurn({ action: { verb: 'rest', rest: kind } }, 'take a ' + kind + ' rest');
+  }
+
   /** Ends the turn: movement and the action refilled (L-611 / #441). */
   function endTurn() {
     playTurn({ action: { verb: 'end-turn' } }, 'end turn', { keep: true });
@@ -381,6 +386,7 @@
     enter: enter,
     attack: attack,
     tactic: tactic,
+    rest: rest,
     endTurn: endTurn,
     showTurn: showTurn,
   };

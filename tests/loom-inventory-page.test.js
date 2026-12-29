@@ -35,6 +35,7 @@ const sheets = require('../functions/loom-canon/sheets');
 const { KINDS } = require('../functions/loom-canon/items');
 const { battleView, turnView } = require('../functions/loom-turn/map-view');
 const itemActions = require('../functions/loom-turn/item-actions');
+const { rests } = require('../functions/loom-modules/combat');
 const { carried } = require('../functions/loom-modules/items');
 const { STOCKED, ITEMS, GEAR, STAT_BLOCKS, ODO } = require('./helpers/stocked');
 const weapons = require('./helpers/weapons');
@@ -140,11 +141,20 @@ function gameOf(
         character: sheets.characterView(system, sheets.withAp(save, system, world).character, 0, {
           world,
         }),
+        rests: rests.viewOf(world, save),
+        fight: save.fight || null,
       });
     }
     game.sent.push(data.action);
     if (game.hold) await game.hold;
     if (game.fails) throw new Error(game.fails);
+    if (data.action.verb === 'rest') {
+      const r = rests.rest(world, save, data.action.rest, { dice: () => 1 });
+      if (r.refused) return { narration: r.refused, refused: true };
+      Object.assign(save, { time: r.to, rested: r.rested });
+      save.character.sheet = r.sheet;
+      return { narration: r.lines.join(' ') };
+    }
     const action = itemActions.read(data.action);
     const done = itemActions.resolve(world, save, action, { dice: () => 1 });
     const narration = done.constraints.join(' ');
@@ -648,5 +658,77 @@ describe.each(SYSTEMS)('gear on the page under %s', (id) => {
       `${G.armour.name} · ${id === 'd20-fantasy' ? 'Armour +4' : 'Defence +1'}`
     );
     expect(text).toContain(`${G.melee.name} · reach 1`);
+  });
+});
+
+// The rests on the Character panel (L-778; combat DF5).
+describe.each(SYSTEMS)('resting from the Character panel under %s', (id) => {
+  const system = BUILT_IN[id];
+  const make = () => gameOf(system);
+  const toCharacter = async (page) => {
+    if (await page.$('#loom-inventory')) await page.click('#loom-inventory-close');
+    await page.click('#loom-menu-character');
+    await page.waitForSelector('#loom-character-rests');
+  };
+
+  describe.each(Object.keys(SCREENS))('on a %s', (screen) => {
+    onPage(
+      'a long rest at a press: the panel shuts, health is back, and not twice in a day',
+      make,
+      async (page, game) => {
+        const { health } = game.save.character.sheet.resources;
+        const full = health.current;
+        game.save.character.sheet.resources.health = { ...health, current: 1 };
+        await toCharacter(page);
+        expect(await page.textContent('#loom-character-rest-short-says')).toContain('1 hour · ');
+        expect(await page.textContent('#loom-character-rest-long-says')).toContain(
+          '8 hours · all '
+        );
+        const fits = await page.$eval('#loom-character .loom-rules-body', (el) => ({
+          sideways: el.scrollWidth > el.clientWidth,
+          tall: Math.min(
+            ...[...el.querySelectorAll('.loom-character-rests button')].map(
+              (b) => b.getBoundingClientRect().height
+            )
+          ),
+        }));
+        expect(fits.sideways).toBe(false);
+        if (SCREENS[screen].hasTouch) expect(fits.tall).toBeGreaterThanOrEqual(40);
+
+        await press(page, screen, '#loom-character-rest-long');
+        await page.waitForFunction(() => window.__journal.length === 1);
+        expect(await page.$('#loom-character')).toBeNull();
+        expect(game.sent).toEqual([{ verb: 'rest', rest: 'long' }]);
+        const [entry] = await page.evaluate(() => window.__journal);
+        expect(entry.label).toBe('take a long rest');
+        expect(entry.text).toContain('You rest for 8 hours.');
+        expect(game.save.character.sheet.resources.health.current).toBe(full);
+
+        await page.waitForFunction(() => Loom.store.get().map.rests[1].from);
+        await toCharacter(page);
+        expect(await page.isDisabled('#loom-character-rest-long')).toBe(true);
+        expect(await page.textContent('#loom-character-rest-long-says')).toContain(
+          "You've had one today. Again from "
+        );
+        expect(await page.isDisabled('#loom-character-rest-short')).toBe(false);
+      },
+      screen
+    );
+  });
+
+  onPage('none in a fight, and none once the story has ended', make, async (page) => {
+    await toCharacter(page);
+    const set = (patch) =>
+      page.evaluate((p) => {
+        Loom.store.set({ map: Object.assign({}, Loom.store.get().map, p) });
+      }, patch);
+    await set({ fight: { round: 1, order: [] } });
+    await page.waitForSelector('#loom-character-rest-short:disabled');
+    expect(await page.isDisabled('#loom-character-rest-long')).toBe(true);
+    expect(await page.textContent('#loom-character-rests')).toContain(
+      "You can't rest in the middle of a fight."
+    );
+    await set({ fight: null, ended: { how: 'died' } });
+    await page.waitForSelector('#loom-character-rests', { state: 'detached' });
   });
 });
