@@ -661,6 +661,42 @@ describe.each(SYSTEMS)('gear on the page under %s', (id) => {
   });
 });
 
+// Everything out of an open chest at a press (L-778).
+describe.each(SYSTEMS)('taking everything under %s', (id) => {
+  const system = BUILT_IN[id];
+  const HELD = ['bow', 'shield', 'hood', 'sack', 'sword', 'pouch', 'ring'];
+  const all = '#loom-inventory-near .loom-inv-all';
+  const make = () => {
+    const game = gameOf(system, { items: [] });
+    game.save.mapItems = {
+      bm_vault: { held: { chest: HELD.map((itemId, i) => ({ id: 'left:' + i, itemId, qty: 1 })) } },
+    };
+    return game;
+  };
+
+  onPage(
+    'an open chest emptied for five AP, and no button for what is left',
+    make,
+    async (page, game) => {
+      expect(await page.textContent(all)).toMatch(/Take everything\s*5 AP/);
+      expect((await page.$eval(all, (el) => el.getBoundingClientRect().height)) >= 40).toBe(true);
+      await page.tap(all);
+      await said(page, 'You take the Long Bow, the Shield');
+      expect(game.sent).toEqual([
+        {
+          verb: 'item',
+          act: 'take-all',
+          things: HELD.map((_, i) => ({ item: 'left:' + i, from: 'object:chest' })),
+        },
+      ]);
+      expect(game.save.character.items.map((i) => i.itemId)).toEqual(HELD);
+      expect(game.save.turn.ap).toBe(15);
+      await page.waitForSelector(all, { state: 'detached' });
+    },
+    'phone'
+  );
+});
+
 // The rests on the Character panel (L-778; combat DF5).
 describe.each(SYSTEMS)('resting from the Character panel under %s', (id) => {
   const system = BUILT_IN[id];

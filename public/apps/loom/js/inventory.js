@@ -145,6 +145,17 @@
     );
   }
 
+  // Taking everything from something nearby (L-778); null with fewer than two.
+  function takeAllEntry(ctx, near) {
+    // Only what is in it: not what lies on the same square.
+    var thing = Object.assign({}, near.thing, { lying: [] });
+    return (
+      Loom.actions.entries(ctx, thing).filter(function (e) {
+        return e.id === 'battle.takeAll';
+      })[0] || null
+    );
+  }
+
   /**
    * The action that puts a thing somewhere: `held` { item, near? } (near: it
    * lies in something nearby), `to` { kind: 'pack' } | { kind: 'slot', id } |
@@ -718,8 +729,22 @@
           ${near.length > 0 &&
           html`<div class="loom-inv-near" id="loom-inventory-near">
             ${near.map(function (n) {
+              var all = takeAllEntry(ctx, n);
               return html`<section key=${n.key} aria-label=${capitalise(n.name)}>
                 <h3 class="loom-rules-heading">${capitalise(n.name)}</h3>
+                ${all &&
+                html`<button
+                  type="button"
+                  class="loom-inv-action loom-inv-all"
+                  data-all=${n.key}
+                  aria-disabled=${String(Boolean(all.disabled || moving))}
+                  onClick=${function () {
+                    make(all, { key: null });
+                  }}
+                >
+                  <span>${all.label}</span>
+                  ${all.note && html`<span class="loom-inv-note">${all.note}</span>`}
+                </button>`}
                 <${Grid}
                   items=${n.items}
                   near=${n}

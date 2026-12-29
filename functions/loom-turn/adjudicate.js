@@ -1713,7 +1713,7 @@ function outOfSightOrReach(proposedAction, characterState, canonWorld) {
 
 // What an action costs in action points (L-832; planning/action-points.md
 // §4.2), by what it is: looking is free; a few words 2; handling an object
-// 5; a door 2 and a lock 5; Dodge, Withdraw and an attack their own;
+// 5, but picking things up 1 each (L-778); a door 2 and a lock 5; Dodge, Withdraw and an attack their own;
 // anything else typed by its tier (L-835: minor, standard or major). A feature's or a
 // door's own `ap` and `long` count for what's done to it.
 const LOOKING = /^(look|examine|inspect|study|read|watch|observe|peer|glance|listen)/;
@@ -1723,6 +1723,7 @@ const SPEAKING =
   /^(talk|speak|ask|tell|say|greet|chat|whisper|call|shout|wave|signal|point|nod|hail|answer)/;
 const HANDLING =
   /^(take|pick|grab|get|give|hand|drop|throw|pass|use|eat|drink|pull|push|lift|carry|light|turn|press|open|close|shut)/;
+const TAKING = /^(take|pick|grab|get|gather|collect|loot|scoop)/;
 function spendOf(proposedAction, characterState, canonWorld, map) {
   const verb = String(proposedAction.verb || '').toLowerCase();
   const params = proposedAction.params || {};
@@ -1732,7 +1733,16 @@ function spendOf(proposedAction, characterState, canonWorld, map) {
     const action = itemActions.read({ ...params, verb: 'item' });
     const using = action && action.act === 'use';
     const { priced } = using ? itemActions.plan(canonWorld, characterState, action) : {};
-    return priced || { spend: 'object', what: 'that' };
+    return priced || itemActions.priceOf(action);
+  }
+  // Typed at what lies on the ground (L-778): as picked up from the menu.
+  const aimed = proposedAction.targets || [];
+  if (
+    TAKING.test(verb) &&
+    aimed.length &&
+    aimed.every((t) => typeof t === 'string' && t.startsWith('item:'))
+  ) {
+    return itemActions.takingPrice(aimed.length);
   }
   const named = (prefix, list) => {
     const t = (proposedAction.targets || []).find(
@@ -1772,11 +1782,12 @@ function spendOf(proposedAction, characterState, canonWorld, map) {
   return { spend: 'tier', tier: params.tier, what: 'that', long };
 }
 
-// The cost of a spend for this character (their traits and conditions).
-function costFor(characterState, canonWorld, spend, own, tier) {
+// The cost of a spend for this character (their traits and conditions), as
+// many `times` as it is paid for.
+function costFor(characterState, canonWorld, spend, own, tier, times = 1) {
   const system = checks.systemOf(canonWorld);
   if (spend === 'tier') return apRules.tierCost(system, tier);
-  return apRules.pricesOf(system, sheets.sheetOf(characterState)).of(spend, own);
+  return times * apRules.pricesOf(system, sheets.sheetOf(characterState)).of(spend, own);
 }
 
 /**
@@ -1811,7 +1822,7 @@ function payFor(characterState, canonWorld, map, priced, key) {
     }
     return { turn: { ...rest, ap: turn.ap - more, long: null }, dropped: going ? null : under };
   }
-  const cost = costFor(characterState, canonWorld, priced.spend, own, priced.tier);
+  const cost = costFor(characterState, canonWorld, priced.spend, own, priced.tier, priced.times);
   if (turn.ap < cost) return { refused: apRules.shortLine(priced.what, cost, turn.ap) };
   return { turn: { ...rest, ap: turn.ap - cost, long: null }, dropped: under || null };
 }
@@ -1882,7 +1893,8 @@ function priceOf(proposedAction, characterState, canonWorld) {
       canonWorld,
       priced.spend,
       Number.isInteger(priced.own) ? priced.own : undefined,
-      priced.tier
+      priced.tier,
+      priced.times
     ),
   };
 }

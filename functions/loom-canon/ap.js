@@ -45,7 +45,8 @@ const COSTS = Object.freeze({
   speak: 2, // a few words, or starting a conversation
   standUp: 5, // standing up from prone
   lock: 5, // trying a lock
-  object: 5, // picking up, handing over or using an object
+  object: 5, // handing over, putting away or using an object, or searching the fallen
+  take: 1, // picking up or taking a thing, a stack as one; five at most are paid for (L-778)
   equip: 3, // drawing, swapping or putting away what you wield or wear, in a fight (L-774)
   withdraw: 5,
   defend: 5, // a defending reaction
@@ -77,6 +78,7 @@ const SPEND_NAMES = Object.freeze({
   standUp: 'Standing up',
   lock: 'Trying a lock',
   object: 'Handling or using an object',
+  take: 'Picking up a thing (several at once: five at most are paid for)',
   equip: 'Changing what you wield or wear, in a fight',
   withdraw: 'Withdraw',
   defend: 'A defending reaction',

@@ -208,6 +208,7 @@ describe('loomGetMap carries the turn', () => {
           standUp: 5,
           lock: 5,
           object: 5,
+          take: 1,
           withdraw: 5,
           dodge: 8,
           attack: 10,

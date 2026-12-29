@@ -43,6 +43,7 @@ describe.each([
         standUp: 5,
         lock: 5,
         object: 5,
+        take: 1,
         equip: 3,
         withdraw: 5,
         defend: 5,

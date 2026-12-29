@@ -580,15 +580,24 @@
 
   // Why something in the world can't be handled now, or true: its price, once
   // beside it; from further off the walk there comes first, and is priced.
-  function handling(ctx, thing) {
+  // `cost` is the `object` cost unless given.
+  function handling(ctx, thing, cost) {
     if (!atHand(thing)) return true;
-    return acted(ctx) ? ACTED : short(ctx, actionCost(ctx, 'object')) || true;
+    var price = cost === undefined ? actionCost(ctx, 'object') : cost;
+    return acted(ctx) ? ACTED : short(ctx, price) || true;
   }
 
-  function handlingNote(ctx, thing) {
+  // What picking up `count` things costs: each its own, a stack as one, and
+  // five at most (L-778; item-actions.js takingPrice).
+  function takingCost(ctx, count) {
+    var each = actionCost(ctx, 'take');
+    return each === null ? null : each * Math.min(count, 5);
+  }
+
+  function handlingNote(ctx, thing, cost) {
     return noted(
       ctx,
-      actionCost(ctx, 'object'),
+      cost === undefined ? actionCost(ctx, 'object') : cost,
       [atHand(thing) ? '' : 'walk there first', apOff(ctx) ? 'your action' : '']
         .filter(Boolean)
         .join(' · ')
@@ -612,6 +621,10 @@
       .concat(thing.person ? from('person:' + thing.person.id, thing.person.items) : []);
   }
 
+  function onGround(t) {
+    return t.from === 'map';
+  }
+
   register({
     id: 'battle.searchFallen',
     label: function (ctx, thing) {
@@ -633,6 +646,52 @@
     },
   });
 
+  // Several things there: all of them in one go (L-778).
+  register({
+    id: 'battle.takeAll',
+    label: function (ctx, thing) {
+      return takeable(thing).every(onGround) ? 'Pick up everything' : 'Take everything';
+    },
+    category: 'items',
+    appliesTo: ['battle:square', 'battle:self', 'battle:object', 'battle:person'],
+    available: function (ctx, thing) {
+      var all = takeable(thing);
+      if (all.length < 2) return false;
+      var none = all.every(function (t) {
+        return tooHeavy(ctx, t.item);
+      });
+      return none ? HEAVY : handling(ctx, thing, takingCost(ctx, all.length));
+    },
+    note: function (ctx, thing) {
+      var all = takeable(thing);
+      var together = all.reduce(function (sum, t) {
+        return sum + (t.item.weight || 0) * t.item.qty;
+      }, 0);
+      return [
+        handlingNote(ctx, thing, takingCost(ctx, all.length)),
+        tooHeavy(ctx, { weight: together, qty: 1 }) ? 'as much as you can carry' : '',
+      ]
+        .filter(Boolean)
+        .join(' · ');
+    },
+    build: function (ctx, thing) {
+      var all = takeable(thing);
+      var from = all.every(function (t) {
+        return t.from === all[0].from;
+      });
+      var holder = thing.object || thing.person;
+      return itemBuilt(
+        {
+          act: 'take-all',
+          things: all.map(function (t) {
+            return { item: t.item.id, from: t.from };
+          }),
+        },
+        from && !onGround(all[0]) ? 'take everything from ' + holder.name : 'pick up everything'
+      );
+    },
+  });
+
   register({
     id: 'battle.take',
     label: function (ctx, thing, t) {
@@ -644,9 +703,11 @@
       return takeable(thing);
     },
     available: function (ctx, thing, t) {
-      return tooHeavy(ctx, t.item) ? HEAVY : handling(ctx, thing);
+      return tooHeavy(ctx, t.item) ? HEAVY : handling(ctx, thing, takingCost(ctx, 1));
     },
-    note: handlingNote,
+    note: function (ctx, thing) {
+      return handlingNote(ctx, thing, takingCost(ctx, 1));
+    },
     build: function (ctx, thing, t) {
       return itemBuilt(
         { act: 'take', item: t.item.id, from: t.from },
