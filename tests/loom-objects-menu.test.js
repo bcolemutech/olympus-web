@@ -483,7 +483,7 @@ describe.each(['d20-fantasy', 'pool-scifi'])('an object’s menu and card under 
     await page.waitForSelector('.loom-map-menu');
     expect((await menuOf(page)).items).toContainEqual({
       label: 'Pick up Arrow × 20',
-      note: `${prices.of('object')} AP`,
+      note: `${prices.of('take')} AP`,
       disabled: false,
     });
     await pickItem(page, 'Pick up Arrow × 20');

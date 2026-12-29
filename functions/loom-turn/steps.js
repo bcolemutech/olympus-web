@@ -255,7 +255,10 @@ function planStep(canonWorld, save, target, known) {
   const size = (sheetOf(save) || {}).size;
   const eyes = (cell, point) => ({ cell, ...(point ? { point } : {}), ...(size ? { size } : {}) });
   const atStart = sight.inSight(map, eyes(from, start), doors);
-  const unseen = people.filter((p) => !atStart[key(p.cell)]);
+  // Someone down on a square they have seen is no news (L-778): walked on past.
+  const lyingSeen = (p) =>
+    Boolean(((save.figures || {})[p.id] || {}).down) && (!known || Boolean(known[key(p.cell)]));
+  const unseen = people.filter((p) => !atStart[key(p.cell)] && !lyingSeen(p));
   const cameIntoView = (at, states) => {
     if (!unseen.length) return [];
     const now = sight.inSight(map, at.cell ? at : eyes(at), states);

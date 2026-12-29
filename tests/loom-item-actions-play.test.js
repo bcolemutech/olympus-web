@@ -195,7 +195,7 @@ describe.each(Object.keys(mockCases))('item actions in play under %s', (id) => {
       expect.objectContaining({ name: 'Arrow', qty: 20 })
     );
     if (off) expect((await dataOf(ref)).turn.acted).toBe(true);
-    else expect(before.turn.ap - after.turn.ap).toBe(before.turn.prices.actions.object);
+    else expect(before.turn.ap - after.turn.ap).toBe(before.turn.prices.actions.take);
   });
 
   test('out of reach: the walk there is offered, priced, then done', async () => {
@@ -205,13 +205,36 @@ describe.each(Object.keys(mockCases))('item actions in play under %s', (id) => {
     expect(asked.confirm.lines).toEqual([
       expect.stringMatching(/^Walk \d+ ft to the Brass Key\.$/),
       'Then: Pick up the Brass Key.',
-      off ? 'Uses your action.' : 'Costs 5 AP.',
+      off ? 'Uses your action.' : 'Costs 1 AP.',
     ]);
     expect(await where(ref)).not.toHaveProperty('key');
     const done = await play(ref, { verb: 'confirm' });
     expect(done.narration).toContain('You pick up the Brass Key.');
     expect(await where(ref)).toMatchObject({ key: 'pack' });
     expect((await dataOf(ref)).cell).not.toEqual({ x: 0, y: 1 });
+    expect(mockPrompts).toEqual([]);
+  });
+
+  test('everything across the room: the walk offered, its price, then all of it (L-778)', async () => {
+    const left = ['shield', 'hood', 'pouch', 'gem', 'ring', 'letter'].map((itemId, i) => ({
+      id: 'left:' + (i + 1),
+      itemId,
+      qty: 1,
+      at: [12.5, 27.5],
+    }));
+    const ref = await standing('all', {
+      cell: { x: 0, y: 1 },
+      mapItems: { bm_vault: { left } },
+    });
+    const things = left.map((e) => ({ item: e.id, from: 'map' }));
+    const asked = await item(ref, { act: 'take-all', things });
+    expect(asked).toMatchObject({ refused: true, confirm: { action: 'pick up everything' } });
+    expect(asked.confirm.lines.slice(-1)).toEqual([off ? 'Uses your action.' : 'Costs 5 AP.']);
+    const done = await play(ref, { verb: 'confirm' });
+    expect(done.narration).toContain('You pick up the Shield, the Hood, the Pouch,');
+    const held = await where(ref);
+    for (const e of left) expect(held[e.itemId]).toBe('pack');
+    expect((await dataOf(ref)).mapItems.bm_vault.left).toEqual([]);
     expect(mockPrompts).toEqual([]);
   });
 

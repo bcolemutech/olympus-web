@@ -2705,6 +2705,10 @@ body.loom-playing .app-divider {
   cursor: pointer;
 }
 
+.loom-inv-all {
+  margin: 0 0 0.6rem;
+}
+
 .loom-inv-action.is-sure {
   border-color: #e0604f;
 }

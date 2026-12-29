@@ -95,7 +95,8 @@ Settled with the user through a questionnaire (2026-10-23); every answer took th
 | Open or close a door; speak a few words; start a conversation | 2                            |
 | Climb over something low on the way, at most 4 ft (L-758)     | 4 each                       |
 | Stand up from prone                                           | 5                            |
-| Try a lock; pick up, hand over or use an object               | 5                            |
+| Try a lock; put away, hand over or use an object              | 5                            |
+| Pick up a thing, a stack as one (L-778)                       | 1 each, 5 things at most     |
 | Withdraw; Defend (a reaction)                                 | 5                            |
 | Change what you wield or wear, in a fight (L-774)             | 3                            |
 | Dodge                                                         | 8                            |

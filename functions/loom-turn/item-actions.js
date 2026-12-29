@@ -8,6 +8,8 @@
  *   take     { item, from, qty? }     from the ground (`from: 'map'`), an open
  *                                     container ('object:<id>') or someone down
  *                                     and searched ('person:<id>'), to the pack
+ *   take-all { things: [{ item, from }] }  several at once, as many as they can
+ *                                     carry (L-778)
  *   put      { item, to, qty? }       into an open container ('object:<id>')
  *   search   { from: 'person:<id>' }  someone down or dead: what they carry is
  *                                     open to the player from then on (RI5)
@@ -20,9 +22,10 @@
  *   unequip  { item }                 back to the pack
  *   stow     { item, to, qty? }       to the pack ('pack') or a carried container
  *
- * The first four are ADJUDICATE's, at the `object` cost (a consumable's own
- * `ap` in its place), a turn of the save's record in the rules' own words. The
- * first three touch the world, so they need the player beside the thing
+ * The first five are ADJUDICATE's, at the `object` cost (a consumable's own
+ * `ap` in its place), but for taking: `take` for each thing, a stack as one,
+ * and never more than five of them (L-778). Each is a turn of the save's record
+ * in the rules' own words. The first four touch the world, so they need the player beside the thing
  * (`outOfReach` when they aren't, for the walk there to be offered;
  * ./reach.js). Taking what has an owner, or from the fallen,
  * is a crime the law's enforcers in sight answer (./law.js), unless it is
@@ -36,6 +39,8 @@
  *   read(action)                        it checked, as the page sent it, or null
  *   isOwn(act)                          whether it only moves their own things
  *   targetsOf(action)                   what it is aimed at, as a proposed action's
+ *   priceOf(action)                     what it costs to do, once there
+ *   takingPrice(count)                  what picking up so many things costs
  *   typed(canonWorld, save, proposed)   a typed "drink the potion" as `use`
  *   saysOf(canonWorld, save, action)    it in words, for the turn's record
  *   plan(canonWorld, save, action)      { priced, mutations, lines, crime? } or
@@ -56,6 +61,7 @@ const { systemOf } = require('../loom-canon/checks');
 const { figures, play, rests } = require('../loom-modules/combat');
 const { carried, placed, moves, gear } = require('../loom-modules/items');
 const { doorStatesOf, objectStatesOf } = require('./steps');
+const { applyStateMutations } = require('../loom-models');
 // ./adjudicate.js needs this file: required when used.
 const adjudicate = () => require('./adjudicate');
 
@@ -66,8 +72,18 @@ const isId = (v) => typeof v === 'string' && /^[A-Za-z0-9_:-]{1,80}$/.test(v);
 const isPlace = (v) =>
   typeof v === 'string' && /^(map|(object|person):[A-Za-z0-9_-]{1,80})$/.test(v);
 const isMany = (v) => Number.isInteger(v) && v >= 1 && v <= 100000;
+const MOST_TAKEN = 60; // things taken at once
+const isThings = (v) =>
+  Array.isArray(v) &&
+  v.length >= 1 &&
+  v.length <= MOST_TAKEN &&
+  v.every(
+    (t) =>
+      t && typeof t === 'object' && Object.keys(t).length === 2 && isId(t.item) && isPlace(t.from)
+  );
 const FIELDS = {
   take: { item: isId, from: isPlace, 'qty?': isMany },
+  'take-all': { things: isThings },
   put: { item: isId, to: isPlace, 'qty?': isMany },
   search: { from: isPlace },
   use: { item: isId },
@@ -106,9 +122,26 @@ function read(action) {
   return kept;
 }
 
+// Several things are paid for as no more than this many (L-778).
+const PAID_FOR = 5;
+
+/** What picking up `count` things costs: each its own, five at most. */
+function takingPrice(count) {
+  return { spend: 'take', times: Math.min(count, PAID_FOR), what: 'taking that' };
+}
+
+/** What a world action costs once beside the thing, before it is planned. */
+function priceOf(action) {
+  if (action && action.act === 'take') return takingPrice(1);
+  if (action && action.act === 'take-all') return takingPrice(action.things.length);
+  return { spend: 'object', what: 'that' };
+}
+
 /** What an action is aimed at, as a proposed action's targets. */
 function targetsOf(action) {
   if (isOwn(action.act) || action.act === 'use') return [];
+  // Several at once were all under one click: the first says where.
+  if (action.act === 'take-all') return targetsOf({ act: 'take', ...action.things[0] });
   const place = placeOf(action.act === 'put' ? action.to : action.from);
   if (!place) return [];
   if (place.kind === 'map') return ['item:' + action.item];
@@ -139,6 +172,12 @@ const listIn = (canonWorld, save, holder) =>
 /** What an action does, in a few words: "pick up the Brass Key". */
 function saysOf(canonWorld, save, action) {
   const { map } = maps.positionOf(canonWorld, save);
+  if (action.act === 'take-all') {
+    const [{ from }] = action.things;
+    const only = action.things.every((t) => t.from === from);
+    const held = only && holderOf(canonWorld, map, placeOf(from));
+    return held && held.name ? 'take everything from ' + held.name : 'pick up everything';
+  }
   const place = placeOf(action.act === 'put' ? action.to : action.from);
   const holder = holderOf(canonWorld, map, place);
   if (action.act === 'search') return 'search ' + (holder ? holder.name : 'them');
@@ -234,15 +273,60 @@ function planWorld(canonWorld, save, action) {
   if (!got) return refused(NOT_THERE);
   const { owner, ...thing } = got.entry;
   const why = carried.pickUpRefusal(canonWorld, save, thing);
-  if (why) return refused(why);
+  if (why) return refused(why, { heavy: thing });
   const reach = far();
   if (reach) return reach;
   const said = placed.nameOf(canonWorld, thing);
   return {
-    priced: { spend: 'object', what: 'taking that' },
+    priced: takingPrice(1),
+    took: { thing, name },
     mutations: [itemsSet(carried.add(canonWorld, mine, thing)), ...got.mutations],
     lines: [name ? `You take ${said} from ${name}.` : `You pick up ${said}.`],
     crime: owner && !isFoes(canonWorld, owner) ? { law: 'theft' } : robbing,
+  };
+}
+
+// Several things at once (L-778): each taken as it would be alone, one after
+// another, what is too heavy left where it is. What is no longer there is
+// passed over; with nothing taken, why the first can't be.
+function planAll(canonWorld, save, action) {
+  const copyOf = (value) => JSON.parse(JSON.stringify(value || {}));
+  const now = {
+    ...save,
+    character: { ...save.character, items: carried.itemsOf(save) },
+    mapItems: copyOf(save.mapItems),
+    carried: copyOf(save.carried),
+  };
+  const done = [];
+  const heavy = [];
+  const written = new Map(); // by path, each holding all that came before
+  let why = null;
+  for (const { item, from } of action.things) {
+    const one = planWorld(canonWorld, now, { act: 'take', item, from });
+    if (one.refused) {
+      why = why || one;
+      if (one.heavy) heavy.push(one.heavy);
+      continue;
+    }
+    done.push(one);
+    applyStateMutations(now, one.mutations);
+    one.mutations.forEach((m) => written.set(m.path, m));
+  }
+  if (!done.length) return why;
+  // A line for each place they came from.
+  const names = [...new Set(done.map((d) => d.took.name))];
+  const lines = names.map((name) => {
+    const things = done.filter((d) => d.took.name === name).map((d) => d.took.thing);
+    const said = placed.said(canonWorld, things);
+    return name ? `You take ${said} from ${name}.` : `You pick up ${said}.`;
+  });
+  if (heavy.length) lines.push(`You can't carry ${placed.said(canonWorld, heavy)} as well.`);
+  const crimes = done.map((d) => d.crime).filter(Boolean);
+  return {
+    priced: takingPrice(done.length),
+    mutations: [...written.values()],
+    lines,
+    crime: crimes.find((c) => c.law === 'theft') || crimes[0] || null,
   };
 }
 
@@ -382,6 +466,7 @@ function typed(canonWorld, save, proposed) {
 /** What an action does, or why it can't be done; nothing is paid yet. */
 function plan(canonWorld, save, action, { dice = () => 1 } = {}) {
   if (action.act === 'use') return planUse(canonWorld, save, action, dice);
+  if (action.act === 'take-all') return planAll(canonWorld, save, action);
   return (isOwn(action.act) ? planOwn : planWorld)(canonWorld, save, action);
 }
 
@@ -405,4 +490,4 @@ function resolve(canonWorld, save, action, { dice } = {}) {
   };
 }
 
-module.exports = { read, isOwn, targetsOf, saysOf, typed, plan, resolve };
+module.exports = { read, isOwn, targetsOf, priceOf, takingPrice, saysOf, typed, plan, resolve };

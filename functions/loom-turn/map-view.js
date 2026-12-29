@@ -915,7 +915,7 @@ function pricesView(canonWorld, save) {
   const features = {};
   for (const f of (map && map.features) || []) features[f.id] = finite(prices.of('object', f.ap));
   const actions = {};
-  for (const id of ['speak', 'standUp', 'lock', 'object', 'withdraw', 'dodge', 'attack']) {
+  for (const id of ['speak', 'standUp', 'lock', 'object', 'take', 'withdraw', 'dodge', 'attack']) {
     actions[id] = finite(prices.of(id));
   }
   // Changing what is wielded or worn costs only in a fight (L-774).

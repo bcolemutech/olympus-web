@@ -79,6 +79,7 @@ Put to the user before L-771. Items marked † took the recommendation without a
 - **RI14 † — Items the GM invents** (IV8) carry no numbers of their own. The GM may hand over a catalog item, numbers and all, but not a `unique` one that is elsewhere.
 - **RI15 † — Slots are a setting:** the ten of IV4 by default, and a system may give its own list, since a cloak and a belt aren't every genre's.
 - **RI16 † — Tested by hand** in a story of its own, on The Border March, as L-756 was.
+- **RI17 — Picking up** (from the hand test, 2026-12-29; replaces the `object` cost in §4.6): **1 AP a thing**, a stack as one, set by the system's `take` cost. **Everything at once** is offered where there are several, and costs no more than five things do. Searching and putting away keep the `object` cost.
 
 ---
 
@@ -144,10 +145,10 @@ Put to the user before L-771. Items marked † took the recommendation without a
 ### 4.6 Actions and the GM
 
 - **Click actions**, structured under L-740's rules, in the one registry (`actions.js`):
-  - **Pick up:** from a square within reach, or from an open container. The `object` cost.
+  - **Pick up:** from a square within reach, or from an open container. The `take` cost for each, or everything at once for five at most (RI17).
   - **Drop.** Free.
   - **Equip and unequip:** the `equip` cost in a fight, body armour refused there (RI6); free out of one.
-  - **Put in / take out:** between your pack, your containers and an open container beside you. The `object` cost for one in the world, free for your own.
+  - **Put in / take out:** between your pack, your containers and an open container beside you. The `object` cost to put in one in the world, `take` to take out (RI17); free for your own.
   - **Search** someone down.
   - **Use** a consumable: its own `ap`, or the `object` cost. One is used up; one that would do nothing now is refused and kept (L-777).
   - **Read** a document: free, its text on a card.

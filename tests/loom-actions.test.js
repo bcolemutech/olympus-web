@@ -832,7 +832,7 @@ describe('things', () => {
   const ALL = [SWORD_I, BOW_I, MAIL, POUCH, NOTE];
   const priced = {
     ...TURN,
-    prices: { ...PRICES, actions: { ...PRICES.actions, object: 5, equip: 3 } },
+    prices: { ...PRICES, actions: { ...PRICES.actions, object: 5, take: 1, equip: 3 } },
   };
   const ctx = (extra = {}) => battle({ turn: priced, carrying: carrying(ALL), ...extra });
   const itemMenu = (c, item) => menu(c, { kind: 'item', item });
@@ -841,9 +841,10 @@ describe('things', () => {
 
   test('what lies on a square: picked up at its price, with the walk first from afar', () => {
     const near = square({ x: 3, y: 2 }, { lying: [KEY, ARROWS] });
-    expect(menu(ctx(), near).slice(1, 3)).toEqual([
-      { id: 'battle.take', label: 'Pick up the Brass Key', note: '5 AP', disabled: false },
-      { id: 'battle.take', label: 'Pick up Arrow × 20', note: '5 AP', disabled: false },
+    expect(menu(ctx(), near).slice(1, 4)).toEqual([
+      { id: 'battle.takeAll', label: 'Pick up everything', note: '2 AP', disabled: false },
+      { id: 'battle.take', label: 'Pick up the Brass Key', note: '1 AP', disabled: false },
+      { id: 'battle.take', label: 'Pick up Arrow × 20', note: '1 AP', disabled: false },
     ]);
     expect(built(ctx(), near, 'battle.take')).toEqual({
       verb: 'item',
@@ -852,11 +853,12 @@ describe('things', () => {
     });
     const far = square({ x: 9, y: 2 }, { lying: [KEY] });
     expect(entry(ctx(), far, 'battle.take')).toMatchObject({
-      note: '5 AP · walk there first',
+      note: '1 AP · walk there first',
       disabled: false,
     });
+    expect(entry(ctx(), far, 'battle.takeAll')).toBeUndefined(); // one thing alone
     // Too few AP greys it out where it is at hand; so does the action used.
-    const low = ctx({ turn: { ...priced, ap: 4 } });
+    const low = ctx({ turn: { ...priced, ap: 0 } });
     expect(entry(low, near, 'battle.take').disabled).toBe(true);
     const off = { ...TURN, apOff: true, prices: undefined };
     expect(entry(ctx({ turn: off }), near, 'battle.take')).toMatchObject({
@@ -866,6 +868,42 @@ describe('things', () => {
     expect(entry(ctx({ turn: { ...off, acted: true } }), near, 'battle.take').disabled).toBe(true);
     // Never what a double-click does.
     expect(actions.primary(ctx(), near).entry.id).toBe('battle.move');
+  });
+
+  test('everything at once: each at its price, five at most paid for (L-778)', () => {
+    const seven = Array.from({ length: 7 }, (_, i) => thing('left:' + i, 'Thing ' + i));
+    const near = square({ x: 3, y: 2 }, { lying: seven });
+    expect(entry(ctx(), near, 'battle.takeAll')).toMatchObject({ note: '5 AP', disabled: false });
+    expect(built(ctx(), near, 'battle.takeAll')).toEqual({
+      verb: 'item',
+      action: { act: 'take-all', things: seven.map((t) => ({ item: t.id, from: 'map' })) },
+      said: 'pick up everything',
+    });
+    const low = ctx({ turn: { ...priced, ap: 4 } });
+    expect(entry(low, near, 'battle.takeAll')).toMatchObject({
+      note: 'Costs 5 AP; you have 4.',
+      disabled: true,
+    });
+    expect(entry(low, near, 'battle.take').disabled).toBe(false);
+    // From an open chest and the fallen, by their names.
+    const down = person({ down: 'dead', items: [KEY, ARROWS] });
+    expect(entry(ctx(), down, 'battle.takeAll').label).toBe('Take everything');
+    expect(built(ctx(), down, 'battle.takeAll')).toMatchObject({
+      action: { things: [{ item: KEY.id, from: 'person:grub' }, { from: 'person:grub' }] },
+      said: 'take everything from Grub',
+    });
+    // More than they can lift together, and none of it at all.
+    const weighed = (weight) =>
+      square({ x: 3, y: 2 }, { lying: seven.map((t) => ({ ...t, weight })) });
+    const limited = ctx({ carrying: carrying([], { limit: 10 }) });
+    expect(entry(limited, weighed(4), 'battle.takeAll')).toMatchObject({
+      note: '5 AP · as much as you can carry',
+      disabled: false,
+    });
+    expect(entry(limited, weighed(21), 'battle.takeAll')).toMatchObject({
+      note: "That's more than you can carry.",
+      disabled: true,
+    });
   });
 
   test('past twice what they can carry, greyed out with the reason', () => {

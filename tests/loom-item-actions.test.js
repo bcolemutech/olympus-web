@@ -9,6 +9,8 @@
  *   - picking up, taking from an open chest, putting in it and searching the
  *     fallen: beside it, in sight, at the `object` cost, with a line of the
  *     rules' own; refused past twice the carrying limit;
+ *   - picking up: each thing at the `take` cost, a stack as one; everything at
+ *     once, five at most paid for, what is too heavy left (L-778);
  *   - from further off, the walk there is worked out (reachPlan);
  *   - wielding, wearing, putting away, stowing and dropping: free out of a
  *     fight; in one, the `equip` cost, body armour refused; what is in the way
@@ -24,7 +26,7 @@
 const { BUILT_IN } = require('../functions/loom-canon/systems');
 const sheets = require('../functions/loom-canon/sheets');
 const apRules = require('../functions/loom-canon/ap');
-const { evaluate, ACTED } = require('../functions/loom-turn/adjudicate');
+const { evaluate, priceOf, ACTED } = require('../functions/loom-turn/adjudicate');
 const { reachPlan } = require('../functions/loom-turn/reach');
 const { battleView, turnView } = require('../functions/loom-turn/map-view');
 const itemActions = require('../functions/loom-turn/item-actions');
@@ -124,8 +126,9 @@ describe.each(
   const has = (save) => save.character.items.map((e) => [e.itemId, e.qty, e.where]);
   const spent = (after) => (off ? Boolean(after.turn.acted) : 20 - after.turn.ap);
   const handled = off ? true : costs.object;
+  const took = (count) => (off ? true : count * costs.take);
 
-  test('picking up: it is theirs, gone from the map, at the price of an object', () => {
+  test('picking up: it is theirs, gone from the map, a stack for the price of one thing', () => {
     const { resolution, after, line } = act(saveWith(), {
       act: 'take',
       item: 'item-arrows',
@@ -135,7 +138,7 @@ describe.each(
     expect(line).toBe('You pick up Arrow × 20.');
     expect(has(after)).toEqual([['arrow', 20, 'pack']]);
     expect(after.mapItems.bm_vault.taken).toEqual({ 'item-arrows': 20 });
-    expect(spent(after)).toBe(handled);
+    expect(spent(after)).toBe(took(1));
     // It isn't there twice; nor is something still hidden, nor behind the wall.
     for (const item of ['item-arrows', 'item-gem', 'nothing']) {
       const again = act(after, { act: 'take', item, from: 'map' });
@@ -183,7 +186,7 @@ describe.each(
     const { after, line } = act(saveWith([], OPEN), { ...taking, item: held.items[0].id });
     expect(line).toBe('You take the Short Sword from the chest.');
     expect(has(after)).toEqual([['sword', 1, 'pack']]);
-    expect(spent(after)).toBe(handled);
+    expect(spent(after)).toBe(took(1));
     const back = act(
       { ...after, turn: { n: 2, ap: 20, kept: 0, plan: null } },
       {
@@ -196,6 +199,95 @@ describe.each(
     expect(has(back.after)).toEqual([]);
     expect(back.after.mapItems.bm_vault.held.chest).toMatchObject([{ itemId: 'sword', qty: 1 }]);
     expect(spent(back.after)).toBe(handled);
+  });
+
+  // Several at once (L-778). Left where they stand: each a thing of its own.
+  const LEFT = ['sword', 'bow', 'shield', 'hood', 'pouch', 'sack', 'mail'].map((itemId, i) => ({
+    id: 'left:' + (i + 1),
+    itemId,
+    qty: 1,
+    at: [12.5, 27.5],
+  }));
+  const strewn = (count, fields = {}) =>
+    saveWith([], { mapItems: { bm_vault: { left: LEFT.slice(0, count) } }, ...fields });
+  const allOf = (count, from = 'map') => ({
+    act: 'take-all',
+    things: LEFT.slice(0, count).map((e) => ({ item: e.id, from })),
+  });
+
+  test('everything at once: each thing its price, and no more than five of them', () => {
+    const three = act(strewn(3), allOf(3));
+    expect(three.resolution).toMatchObject({ outcome: 'success', ruled: true });
+    expect(three.line).toBe('You pick up the Short Sword, the Long Bow and the Shield.');
+    expect(has(three.after)).toEqual([
+      ['sword', 1, 'pack'],
+      ['bow', 1, 'pack'],
+      ['shield', 1, 'pack'],
+    ]);
+    expect(three.after.mapItems.bm_vault.left).toEqual([]);
+    expect(spent(three.after)).toBe(took(3));
+    const seven = act(strewn(7), allOf(7));
+    expect(has(seven.after)).toHaveLength(7);
+    expect(spent(seven.after)).toBe(took(5));
+    // Too little left for all of them: nothing is taken.
+    const low = strewn(7, {
+      turn: { ...saveWith().turn, ...(off ? { acted: true } : { ap: 4 }) },
+    });
+    const refused = act(low, allOf(7));
+    expect(refused.line).toBe(off ? ACTED : 'Taking that costs 5 AP; you have 4.');
+    expect(refused.after).toEqual(low);
+  });
+
+  test('everything: from where each lies, what has gone passed over, what is too heavy left', () => {
+    // The sword in the chest, the arrows on the floor, and something not there.
+    const chest = figures.withFigures(worldWith(), saveWith());
+    const held = battleView(chest, saveWith([], OPEN), null).objects.find((o) => o.id === 'chest');
+    const things = [
+      { item: 'item-arrows', from: 'map' },
+      { item: held.items[0].id, from: 'object:chest' },
+      { item: 'nothing', from: 'map' },
+    ];
+    const both = act(saveWith([], OPEN), { act: 'take-all', things });
+    expect(both.resolution.constraints.slice(0, 2)).toEqual([
+      'You pick up Arrow × 20.',
+      'You take the Short Sword from the chest.',
+    ]);
+    expect(both.after.mapItems.bm_vault).toMatchObject({
+      taken: { 'item-arrows': 20 },
+      held: { chest: [] },
+    });
+    expect(spent(both.after)).toBe(took(2));
+    // 10 lb at most: the sword (3) and the bow (2), not the shield (6), and the hood (1).
+    const some = act(strewn(4), allOf(4), worldWith({ limit: 5 }));
+    expect(some.resolution.constraints.slice(0, 2)).toEqual([
+      'You pick up the Short Sword, the Long Bow and the Hood.',
+      "You can't carry the Shield as well.",
+    ]);
+    expect(some.after.mapItems.bm_vault.left.map((e) => e.itemId)).toEqual(['shield']);
+    expect(spent(some.after)).toBe(took(3));
+    // Nothing there to take, or none of it to be lifted: refused, and free.
+    const gone = act(saveWith(), allOf(2));
+    expect(gone.line).toMatch(/isn't there/);
+    expect(gone.after).toEqual(saveWith());
+    const none = act(strewn(2), allOf(2), worldWith({ limit: 0.5 }));
+    expect(none.line).toMatch(/can't carry any more/);
+  });
+
+  test('everything out of reach: the walk there is worked out, at the same price', () => {
+    const far = strewn(7, { cell: { x: 0, y: 1 } });
+    const world = figures.withFigures(worldWith(), far);
+    const params = allOf(7);
+    expect(itemActions.plan(world, far, params).outOfReach).toBe(true);
+    const proposed = { verb: 'item', targets: itemActions.targetsOf(params), params };
+    expect(reachPlan(world, far, proposed)).toMatchObject({ kind: 'map' });
+    expect(priceOf(proposed, far, world)).toEqual({ cost: off ? expect.any(Number) : took(5) });
+    expect(itemActions.saysOf(world, far, params)).toBe('pick up everything');
+    // Typed at what lies there, the same; at anything else, an object's.
+    const typed = (verb, targets) => priceOf({ verb, targets, params: {} }, far, world);
+    if (off) return;
+    expect(typed('take', ['item:left:1'])).toEqual({ cost: 1 });
+    expect(typed('pick up', ['item:left:1', 'item:left:2'])).toEqual({ cost: 2 });
+    expect(typed('take', ['chr_odo'])).toEqual({ cost: costs.object });
   });
 
   test('more than twice the limit is refused, and costs nothing', () => {
@@ -221,10 +313,10 @@ describe.each(
     expect(line).toBe('You search Odo, and find the Signet Ring.');
     expect(spent(after)).toBe(handled);
     expect(seen(after).map((i) => i.name)).toEqual(['Signet Ring']);
-    const took = act({ ...after, turn: save.turn }, taking);
-    expect(took.line).toBe('You take the Signet Ring from Odo.');
-    expect(has(took.after)).toEqual([['ring', 1, 'pack']]);
-    expect(seen(took.after)).toEqual([]);
+    const robbed = act({ ...after, turn: save.turn }, taking);
+    expect(robbed.line).toBe('You take the Signet Ring from Odo.');
+    expect(has(robbed.after)).toEqual([['ring', 1, 'pack']]);
+    expect(seen(robbed.after)).toEqual([]);
   });
 
   test('a sword swapped for a bow: free, and in a fight at its price', () => {
@@ -342,7 +434,7 @@ describe.each(
     expect(priced(fighting).equip).toBe(
       20 - act(fighting, { act: 'equip', item: 'i1' }).after.turn.ap
     );
-    expect(priced(calm).object).toBe(
+    expect(priced(calm).take).toBe(
       20 - act(calm, { act: 'take', item: 'item-key', from: 'map' }).after.turn.ap
     );
   });
@@ -351,6 +443,19 @@ describe.each(
     const watched = worldWith({ guards: true });
     const KEY = { act: 'take', item: 'item-key', from: 'map' }; // Odo's
     const respond = (save, action, world) => act(save, action, world).resolution.lawResponse;
+
+    test('everything at once is a theft when any of it is someone’s (L-778)', () => {
+      const all = {
+        act: 'take-all',
+        things: [
+          { item: 'item-arrows', from: 'map' },
+          { item: 'item-key', from: 'map' },
+        ],
+      };
+      expect(respond(saveWith(), all, watched)).toMatchObject({ law: 'theft' });
+      const arrows = { ...all, things: all.things.slice(0, 1) };
+      expect(respond(saveWith(), arrows, watched)).toBeUndefined();
+    });
 
     test('taking what is someone’s in a guard’s sight is challenged, and narrated', () => {
       const { resolution, after } = act(saveWith(), KEY, watched);
@@ -441,6 +546,11 @@ test('what the page sends is checked, and only what its act is told is kept', ()
     { act: 'take', item: 'i1', from: 'map', qty: 1.5 },
     { act: 'take', item: 'a.b', from: 'map' },
     { act: 'take', item: 'i1', from: 'object:a.b' },
+    { act: 'take-all' },
+    { act: 'take-all', things: [] },
+    { act: 'take-all', things: [{ item: 'i1' }] },
+    { act: 'take-all', things: [{ item: 'i1', from: 'map', qty: 2 }] },
+    { act: 'take-all', things: Array(61).fill({ item: 'i1', from: 'map' }) },
     { act: 'search', from: 'odo' },
     { act: 'put', item: 'i1' },
     { act: 'stow', item: 'i1' },
