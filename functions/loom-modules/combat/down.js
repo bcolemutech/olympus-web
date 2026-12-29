@@ -234,18 +234,21 @@ function nearestSettlement(world, save) {
  * What a fate does (DF2; decided 2026-10-22: NARRATE chose it, the rules
  * apply it), with coming round: rescued or captured, they wake in the
  * nearest settlement (captured marked so for the story); robbed, where they
- * fell, their belongings gone. Returns `{ mutations, line }`.
+ * fell, their belongings gone. Returns `{ mutations, line, fate, to? }`, `to`
+ * the name of the place they woke in when they were carried there.
  */
 function fateMutations(world, save, fate, { sheet, hours = FATE_HOURS }) {
   const which = FATES.includes(fate) ? fate : 'rescued';
   const mutations = wakeMutations(world, save, { sheet, hours });
   let line;
+  let to = null;
   if (which === 'robbed') {
     mutations.push(setSave('character.items', []));
     line = 'You come round where you fell, hours later: everything you carried is gone.';
   } else {
     const settlement = nearestSettlement(world, save);
     if (settlement) {
+      to = settlement.name;
       const arrival = town.arrivalPlace(world, settlement.id, null);
       mutations.push(
         setSave('location', settlement.id),
@@ -267,7 +270,7 @@ function fateMutations(world, save, fate, { sheet, hours = FATE_HOURS }) {
         ? `You come round hours later in ${settlement.name}, a captive.`
         : `You come round hours later in ${settlement.name}: someone carried you there.`;
   }
-  return { mutations, line, fate: which };
+  return { mutations, line, fate: which, ...(to ? { to } : {}) };
 }
 
 module.exports = {

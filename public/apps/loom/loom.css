@@ -35,7 +35,8 @@
 
 /* Buttons in the world's accent. */
 .loom-root .app-btn,
-.loom-reader .app-btn {
+.loom-reader .app-btn,
+.loom-fall .app-btn {
   color: var(--loom-on-accent);
   background: linear-gradient(
     160deg,
@@ -45,7 +46,8 @@
 }
 
 .loom-root .app-btn:hover,
-.loom-reader .app-btn:hover {
+.loom-reader .app-btn:hover,
+.loom-fall .app-btn:hover {
   box-shadow: 0 4px 16px color-mix(in srgb, var(--loom-accent) 30%, transparent);
 }
 
@@ -1781,6 +1783,37 @@ body.loom-playing .app-divider {
   transform: translateX(-50%);
 }
 
+/* Whose turn is playing out (L-778), above the turn bar. */
+.loom-map-playing {
+  position: absolute;
+  bottom: 4rem;
+  left: 50%;
+  display: flex;
+  gap: 0.7rem;
+  align-items: center;
+  box-sizing: border-box;
+  max-width: calc(100% - 1.2rem);
+  padding: 0.35rem 0.4rem 0.35rem 1rem;
+  color: var(--loom-text);
+  font-size: 0.9rem;
+  background: rgba(10, 14, 26, 0.92);
+  border: 1px solid #e57373;
+  border-radius: 999px;
+  transform: translateX(-50%);
+}
+
+.loom-map-playing-skip {
+  min-height: 36px;
+  padding: 0 0.9rem;
+  color: var(--loom-text);
+  font: inherit;
+  font-size: 0.8rem;
+  background: transparent;
+  border: 1px solid var(--loom-edge);
+  border-radius: 999px;
+  cursor: pointer;
+}
+
 .loom-map-turnbar-state {
   color: var(--loom-text-soft);
   font-size: 0.82rem;
@@ -2083,6 +2116,11 @@ body.loom-playing .app-divider {
     padding: 0.3rem 0.35rem 0.3rem 0.7rem;
   }
 
+  .loom-map-playing {
+    bottom: calc(var(--loom-sheet-peek, 0px) + 7.4rem);
+    width: max-content;
+  }
+
   .loom-map-turnbar-state {
     min-width: 0;
     overflow: hidden;
@@ -2239,6 +2277,90 @@ body.loom-playing .app-divider {
 
 .loom-reader-close {
   align-self: flex-end;
+}
+
+/* ── The player's fall (L-778) ── */
+
+.loom-fall-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 70;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 1rem;
+  background: radial-gradient(circle, rgba(30, 4, 8, 0.72), rgba(5, 2, 6, 0.94));
+  animation: loom-fall-in 900ms ease-out;
+}
+
+@keyframes loom-fall-in {
+  from {
+    opacity: 0;
+  }
+}
+
+.loom-fall {
+  box-sizing: border-box;
+  width: min(28rem, 100%);
+  max-height: 100%;
+  padding: 1.6rem 1.4rem;
+  overflow-y: auto;
+  color: var(--loom-text);
+  text-align: center;
+  background: var(--loom-panel-bg);
+  border: 1px solid #e57373;
+  border-radius: 14px;
+  box-shadow: 0 20px 60px rgba(0, 0, 0, 0.7);
+}
+
+.loom-fall-title {
+  margin: 0;
+  color: #ef9a9a;
+  font-family: var(--loom-serif);
+  font-size: 1.9rem;
+}
+
+.loom-fall-how {
+  margin: 0.6rem 0 0;
+  font-family: var(--loom-serif);
+  font-size: 1.05rem;
+}
+
+.loom-fall-blows {
+  margin: 1rem 0 0;
+  padding: 0.5rem 0;
+  font-size: 0.9rem;
+  list-style: none;
+  border-top: 1px solid var(--loom-edge);
+  border-bottom: 1px solid var(--loom-edge);
+}
+
+.loom-fall-blows li {
+  display: flex;
+  gap: 1rem;
+  justify-content: space-between;
+  padding: 0.2rem 0;
+  text-align: left;
+}
+
+.loom-fall-blows .is-last {
+  color: #ef9a9a;
+  font-weight: 600;
+}
+
+.loom-fall-next {
+  margin: 1rem 0 1.2rem;
+  color: var(--loom-muted);
+}
+
+.loom-fall-go {
+  min-height: 44px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .loom-fall-backdrop {
+    animation: none;
+  }
 }
 
 /* The Inventory panel (IV10; L-775), in the rules reference's frame: the slots

@@ -25,6 +25,17 @@ const { gear } = require('../loom-modules/items');
 // rests, the rounds of a fight.
 const NOT_USES = /^(hazard|fight|end-turn|rest|wait|move)$/;
 
+// The fall as the page is told of it: { outcome, fate?, place?, mapId?, to? }.
+function fallenForPage({ outcome, fate, place, at, to }) {
+  return {
+    outcome,
+    ...(fate ? { fate } : {}),
+    ...(place ? { place } : {}),
+    ...(at ? { mapId: at.mapId } : {}),
+    ...(to ? { to } : {}),
+  };
+}
+
 /**
  * What a turn's resolution counts toward improving by use (L-844; US2): the
  * skill of a check that succeeded with stakes (INTERPRET's flag, or in a
@@ -285,7 +296,13 @@ async function commitTurn(params) {
     // Things the GM gave and took (L-776; inventory RI14), each checked and
     // applied where the save now stands; what it refused is recorded too.
     const given = here
-      ? story.apply(here, save, itemChanges, { present, ruled: Boolean(resolution.item) })
+      ? story.apply(here, save, itemChanges, {
+          present,
+          ruled: Boolean(resolution.item),
+          // What a fall leaves behind lies where they fell, not where they
+          // were carried to and woke (L-778).
+          fell: (resolution.fallen && resolution.fallen.at) || null,
+        })
       : { accepted: [], refused: [], lines: [], invented: [] };
 
     const recorded = Object.assign(
@@ -352,6 +369,9 @@ async function commitTurn(params) {
         ...(resolution.roll ? { roll: resolution.roll } : {}),
         // Everyone else's turns, to play out on the map (L-828; combat UI3).
         ...(resolution.playback ? { turns: resolution.playback } : {}),
+        // The player's fall and what came of it, for its own moment on the
+        // page before anything else is shown (L-778).
+        ...(resolution.fallen ? { fallen: fallenForPage(resolution.fallen) } : {}),
         // A level to take, offered at a long rest (L-843; the GM's suggestion
         // is added after, ./index.js).
         ...(offer ? { levelUp: offer } : {}),

@@ -33,6 +33,7 @@ const mapDoors = require('../loom-canon/doors');
 const mapObjects = require('../loom-canon/objects');
 const customs = require('./custom');
 const itemActions = require('./item-actions');
+const storyItems = require('./item-changes');
 const mapPaths = require('../loom-canon/map-paths');
 const { systemOf } = require('../loom-canon/checks');
 const { withAp } = require('../loom-canon/sheets');
@@ -964,10 +965,22 @@ async function takeLevel({ saveRef, canonWorld }, choices) {
  * 2026-10-22), and the rules apply it (../loom-modules/combat/down.js). Any
  * other resolution comes back as it is; the record keeps the fate, not the
  * sheet it was worked from.
+ *
+ * Whatever became of them, `fallen` gets where they fell (L-778): `place`, its
+ * name, and `at` { mapId, point }, where what the story has them leave behind
+ * lies; and with a fate that carried them off, `to`, the place they woke.
  */
 function withFate(canonWorld, save, resolution, told) {
   const fallen = resolution && resolution.fallen;
-  if (!fallen || fallen.outcome !== 'fate') return resolution;
+  if (!fallen) return resolution;
+  const lay = fallen.outcome === 'fate' ? storyItems.after(save, resolution) : save;
+  const { map, point } = maps.positionOf(canonWorld, lay);
+  const host = maps.hostOf(canonWorld, lay) || map;
+  const where = {
+    ...(host && host.name ? { place: host.name } : {}),
+    ...(map ? { at: { mapId: map.id, point: [point.x, point.y] } } : {}),
+  };
+  if (fallen.outcome !== 'fate') return { ...resolution, fallen: { ...fallen, ...where } };
   const fate = combat.down.fateMutations(canonWorld, save, told && told.fate, {
     sheet: fallen.sheet,
     hours: fallen.hours,
@@ -976,7 +989,7 @@ function withFate(canonWorld, save, resolution, told) {
     ...resolution,
     mutations: resolution.mutations.concat(fate.mutations),
     constraints: resolution.constraints.concat([fate.line]),
-    fallen: { outcome: 'fate', fate: fate.fate },
+    fallen: { outcome: 'fate', fate: fate.fate, ...where, ...(fate.to ? { to: fate.to } : {}) },
   };
 }
 

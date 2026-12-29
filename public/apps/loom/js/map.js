@@ -419,6 +419,17 @@
         : Loom.world.herePoint();
   }
 
+  /**
+   * Eases the battle map just far enough to show a point of its scene
+   * (L-778: whoever's turn is playing out), unless the player has moved the
+   * camera since their last turn (K3) or looks at another level.
+   */
+  function keepInView(point) {
+    if (!point || !cam.view || map.mode !== 'battle' || !Loom.engine.following()) return;
+    var size = panelSize();
+    if (size.width) Loom.engine.easeTo(M.reveal(cam.view, point, size, bounds()));
+  }
+
   /** Loads (or reloads, after a turn) this save's map. */
   function load() {
     if (!state.worldId || !state.saveId) return Promise.resolve();
@@ -726,6 +737,7 @@
     lookAt: lookAt,
     init: init,
     load: load,
+    keepInView: keepInView,
     reset: reset,
     render: render,
     // Shows a layer: 'world', 'town' or 'battle', or 'peek:<mapId>' for a

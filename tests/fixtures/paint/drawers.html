@@ -38,7 +38,10 @@
       window.Loom = {
         state: { turnInProgress: false },
         ui: { html: window.htm.bind(window.preact.h), render: window.preact.render },
-        store: { get: () => window.__store },
+        store: {
+          get: () => window.__store,
+          setUi: (patch) => Object.assign(window.__store.ui, patch),
+        },
         map: { render: () => window.Loom.engine.draw() },
         play: {},
         artKey: (image) => (image ? image.url || null : null),

@@ -140,6 +140,7 @@
       inventory: false, // the Inventory panel is open (L-775)
       people: false, // the People panel is open (L-732)
       subdue: false, // attacks strike to knock out (L-828; combat DF4)
+      playing: null, // whose turn is playing out on the map: { name, what, card } (L-778)
       faster: readFaster(), // foes' turns aren't played out (L-828; UI3)
     }),
   });

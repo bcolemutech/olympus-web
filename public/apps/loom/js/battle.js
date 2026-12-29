@@ -112,7 +112,12 @@
     turn: 0xfff59d, // the ring round the one whose turn is playing out (L-932)
     area: 0x9fa8da, // an area's tint, edge and name (#670)
   };
-  var CARD_MS = 1100; // how long a foe's card shows over its token (L-828)
+  // Everyone else's turns, at a pace to follow (L-828; slower since L-778):
+  // a moment on whose turn it is, their walk a square at a time, then their
+  // card. Skip, or Faster, for who has seen enough.
+  var CARD_MS = 1800; // how long a foe's card shows over its token
+  var BEAT_MS = 700; // on the one about to act, before they do
+  var FOE_STEP_MS = 200; // a square of their walk
   var FOG_DIM = 0.6; // seen before, out of sight now
   var FOG_SCALE = 4; // fog texture pixels a square, before it is stretched
   var FOG_BLUR = 3; // px of that texture: the feathered edge, about ¾ of a square
@@ -143,7 +148,7 @@
     preview: null, // the move to the selected cell: { path, walked, rest, stop, end, short, cost, feet, turns, doors, climbs } or { none }
     pending: null, // a move sent: { mapId, points } in feet, for the walk when it lands
     anim: null, // the token's walk: { cells, t0 }
-    playback: null, // everyone else's turns playing out (L-828): { steps, t0, end }
+    playback: null, // everyone else's turns playing out (L-828): { steps, t0, end, done }
     version: 0, // bumped when what is drawn changes
     built: null, // what the drawing was last built for
     nodes: null, // the PixiJS objects
@@ -494,6 +499,7 @@
     battle.fog = null;
     battle.known = null;
     if (!d || !d.fog) return;
+    var lifted = d.lifted || {};
     var seen = unpacked(d.fog.seen);
     battle.known = seen;
     var inSight = unpacked(d.fog.inSight);
@@ -503,7 +509,9 @@
       var x0 = 0;
       for (var x = 0; x <= d.width; x++) {
         var i = y * d.width + x;
-        var here = x === d.width ? null : !seen(i) ? 'dark' : !inSight(i) ? 'dim' : null;
+        // (Lifted where someone unseen till now struck from, L-778.)
+        var clear = x === d.width || lifted[x + ',' + y];
+        var here = clear ? null : !seen(i) ? 'dark' : !inSight(i) ? 'dim' : null;
         if (here === level) continue;
         if (level) runs[level].push({ y: y, x0: x0, x1: x - 1 });
         level = here;
@@ -708,6 +716,7 @@
   }
 
   function reset() {
+    skipPlayback();
     setData(null);
   }
 
@@ -2469,14 +2478,20 @@
 
   /**
    * Plays out everyone else's turns on the map: one after another, each
-   * fighter's token walks its path, then its card shows over it. Starts from
-   * where the tokens stand now (before the map reloads), or for someone not
-   * drawn yet, as in an ambush, where they stood (L-778). Faster, or reduced
-   * motion, skips it.
+   * fighter is ringed for a moment, their token walks its path, then its card
+   * shows over it. Each starts from where the turn says they stood (`from`,
+   * in sight; L-778), so it plays the same over the map from before the turn
+   * or after it; someone the map doesn't show, as in an ambush or gone since,
+   * is drawn there meanwhile. It waits for your own token's walk. Faster, or
+   * reduced motion, skips it.
+   *
+   * Resolves when it is over, or skipped, or at once when there is nothing to
+   * show.
    */
   function playOut(turns, faster) {
+    skipPlayback();
     var d = battle.data;
-    if (!d || faster || reducedMotion()) return;
+    if (!d || faster || reducedMotion()) return Promise.resolve();
     // Where each stands, in feet (L-922).
     var where = {};
     (d.people || []).forEach(function (p) {
@@ -2485,22 +2500,100 @@
     var steps = [];
     var t = 0;
     turns.forEach(function (turn) {
-      var from = where[turn.id];
       // The walk's points in feet; from before, its squares' centres.
       var path = turn.points || (turn.path || []).map(MP.centreOf);
-      if (!from && turn.from) from = MP.centreOf(turn.from);
-      if (!from && path.length) from = path[0];
+      var stood = where[turn.id];
+      var from = stood;
+      if (turn.from && !(stood && same(MP.squareOf(stood), turn.from))) {
+        from = MP.centreOf(turn.from);
+      } else if (!turn.from && path.length) from = path[0]; // come from out of sight
       if (!from) return;
+      if (!stood) appear(turn, MP.squareOf(from));
       var pts = [from].concat(path);
-      var walk = (lengthOf(pts) / MP.FEET) * STEP_MS;
+      var walk = (lengthOf(pts) / MP.FEET) * FOE_STEP_MS;
       var card = turn.attack && turn.attack.card ? cardText(turn) : null;
-      steps.push({ id: turn.id, pts: pts, t0: t, walk: walk, card: card });
-      t += walk + (card ? CARD_MS : 0);
+      // Nothing seen of it (they kept their guard up): no moment of its own.
+      if (!walk && !card) return;
+      steps.push({
+        id: turn.id,
+        pts: pts,
+        t0: t + BEAT_MS,
+        walk: walk,
+        card: card,
+        says: { name: turn.name || '', card: card, what: card ? turn.attack.card.name || '' : '' },
+      });
+      t += BEAT_MS + walk + (card ? CARD_MS : 0);
       where[turn.id] = pts[pts.length - 1];
     });
-    if (!steps.length) return;
-    battle.playback = { steps: steps, t0: now(), end: t, last: where };
-    window.requestAnimationFrame(playFrame);
+    if (!steps.length) return Promise.resolve();
+    var anim = battle.anim;
+    var walking = anim ? (lengthOf(anim.points) / MP.FEET) * STEP_MS : 0;
+    return new Promise(function (resolve) {
+      battle.playback = {
+        steps: steps,
+        t0: anim ? Math.max(now(), anim.t0 + walking) : now(),
+        end: t,
+        done: resolve,
+        at: -1,
+      };
+      changed();
+      window.requestAnimationFrame(playFrame);
+    });
+  }
+
+  /** Ends a playback where it stands: whoever waits on it goes on. */
+  function skipPlayback() {
+    var pb = battle.playback;
+    if (!pb) return;
+    battle.playback = null;
+    clearCards();
+    var d = battle.data;
+    if (d && d.lifted) {
+      // Those only drawn for it go again, and the fog comes back.
+      d.lifted = null;
+      d.people = d.people.filter(function (p) {
+        return !p.passing;
+      });
+      computeFog();
+    }
+    Loom.store.setUi({ playing: null });
+    changed();
+    Loom.map.render();
+    pb.done();
+  }
+
+  // Someone the map doesn't show (L-778): stood where they were, on a square
+  // lifted from the fog, while their turn plays out.
+  function appear(turn, square) {
+    var d = battle.data;
+    var foe = turn.attack && turn.attack.target === 'player';
+    d.people = (d.people || []).concat({
+      id: turn.id,
+      name: turn.name,
+      x: square.x,
+      y: square.y,
+      passing: true,
+      ...(foe ? { side: 'hostile' } : {}),
+      ...(turn.token ? { token: turn.token } : {}),
+    });
+    d.lifted = { ...(d.lifted || {}), [square.x + ',' + square.y]: true };
+    computeFog();
+    changed();
+  }
+
+  /**
+   * Stands the player where a turn's step left them (L-778), before the map
+   * loads again: a fall is played out where it happened, not where they woke.
+   */
+  function placeYou(cell, point) {
+    if (!battle.data || !cell) return;
+    battle.data.here = { x: cell.x, y: cell.y };
+    battle.data.herePoint = point || null;
+    walkIfMoved();
+    computeReach();
+    computePreview();
+    changed();
+    Loom.map.render();
   }
 
   // A foe's card over its token: the roll against what it needed, and the hit.
@@ -2517,15 +2610,35 @@
   function playFrame() {
     var pb = battle.playback;
     if (!pb) return;
-    if (now() - pb.t0 >= pb.end) {
-      battle.playback = null;
-      clearCards();
-      changed();
-      Loom.map.render();
+    var t = now() - pb.t0;
+    if (t >= pb.end) {
+      skipPlayback();
       return;
     }
+    if (t >= 0) tellPlayback(pb, t);
     engine.draw();
     window.requestAnimationFrame(playFrame);
+  }
+
+  // Says whose turn is playing, for the bar under the map (L-778), and keeps
+  // them in view: once as each turn begins, and once as its card shows.
+  function tellPlayback(pb, t) {
+    var i = pb.steps.length - 1;
+    while (i > 0 && t < pb.steps[i].t0 - BEAT_MS) i--;
+    var st = pb.steps[i];
+    var struck = Boolean(st.card) && t >= st.t0 + st.walk;
+    var at = i * 2 + (struck ? 1 : 0);
+    if (at === pb.at) return;
+    pb.at = at;
+    Loom.store.setUi({
+      playing: {
+        name: st.says.name,
+        what: st.says.what,
+        card: struck ? st.says.card : null,
+      },
+    });
+    if (Loom.map.keepInView)
+      Loom.map.keepInView(sceneOf(struck ? st.pts[st.pts.length - 1] : st.pts[0]));
   }
 
   // Where each token is now along the playback, and the card showing.
@@ -2557,7 +2670,7 @@
     // The one whose turn is playing is ringed (L-932).
     var playing = null;
     pb.steps.forEach(function (st) {
-      if (t >= st.t0 && t < st.t0 + st.walk + (st.card ? CARD_MS : 0)) playing = st.id;
+      if (t >= st.t0 - BEAT_MS && t < st.t0 + st.walk + (st.card ? CARD_MS : 0)) playing = st.id;
     });
     Object.keys(at).forEach(function (id) {
       var token = battle.tokens[id];
@@ -2905,6 +3018,8 @@
     hover: hover,
     continuePlan: continuePlan,
     playOut: playOut,
+    skipPlayback: skipPlayback,
+    placeYou: placeYou,
     /** Whether everyone else's turns are playing out on the map now (L-828). */
     playing: function () {
       return Boolean(battle.playback);

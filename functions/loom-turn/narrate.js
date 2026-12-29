@@ -730,7 +730,9 @@ function buildFallenSection(resolution) {
       Object.entries(FATE_WORDS)
         .map(([id, words]) => '"' + id + '" (' + words + ')')
         .join(', ') +
-      '. Pick what fits their foes and the place. Narrate them coming round, hours later.'
+      '. Pick what fits their foes and the place. Narrate them coming round, hours later. ' +
+      'Unless robbed, they still have what they carried; a thing your story leaves behind is ' +
+      'one "remove" with "dropped": true in itemChanges, and lies where they fell.'
     );
   }
   return 'The player fell in the fight and came round afterwards, hurt: narrate it.';
