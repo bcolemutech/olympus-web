@@ -1,6 +1,6 @@
 # The Loom — Currency — Design Document v0.1
 
-**Status:** Decided (2026-10-11); **refreshed 2026-12-30** (§3.1), since items, custom actions and the GM's recorded changes have all shipped since. Sub-issues L-761 to L-766 filed (§6). **L-761 built 2026-12-30:** a world's coins and starting money, over MCP. **L-762 built 2026-12-30:** paying with change, and actions with a price. **L-763 built 2026-12-30:** money from the story. L-764 is next.
+**Status:** Decided (2026-10-11); **refreshed 2026-12-30** (§3.1), since items, custom actions and the GM's recorded changes have all shipped since. Sub-issues L-761 to L-766 filed (§6). **L-761 built 2026-12-30:** a world's coins and starting money, over MCP. **L-762 built 2026-12-30:** paying with change, and actions with a price. **L-763 built 2026-12-30:** money from the story. **L-764 built 2026-12-30:** showing money. L-765 is next, once this is deployed.
 **Project:** Olympus (`olympus-dfa00`)
 **Epic:** L-760 (#529)
 **Phase:** 8 — People and trade ([`roadmap.md`](./roadmap.md) §4). **Second of the trade epics:** after inventory (L-770), before businesses (L-780).
@@ -121,7 +121,7 @@ Put to the user before L-761. Items marked † took the recommendation without a
 ### 4.6 Showing money
 
 - **The Inventory panel** shows the purse total in coins (CU2), above the stacks.
-- **An item's card** gives its worth in coins.
+- **An item's card** gives its worth in coins, and a coin's in the next smaller.
 - **The narration and the journal** show each change as a small line ("You paid 3 silver pennies to Edda").
 - **Other people's purses** aren't shown, but for someone searched.
 

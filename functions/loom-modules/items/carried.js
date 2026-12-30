@@ -52,8 +52,9 @@ const settings = require('./settings');
 const PACK = 'pack';
 const DEFAULT_UNIT = 'lb';
 const NO_USE = 'It would do nothing for you now.';
-// Required where used: it reads this.
+// Required where used: they read this.
 const gear = () => require('./gear');
+const purse = () => require('./purse');
 
 const isObject = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
 const has = (object, key) => Object.prototype.hasOwnProperty.call(object, key);
@@ -258,8 +259,10 @@ function pickUpRefusal(world, save, thing) {
  * load, and the slots. A document's text goes with it, since they have it,
  * and so do its numbers (L-777), in words worked out for them, never a
  * formula; for a consumable `use` { cost?, no? }, what using one costs in AP
- * and why it would do nothing now. Nothing of the catalog they don't carry is
- * sent.
+ * and why it would do nothing now. `worth` is its value in the world's coins,
+ * and `purse` what all theirs come to, those in bags too, both in words (L-764);
+ * neither in a world with no currency. Nothing of the catalog they don't carry
+ * is sent.
  */
 function viewOf(world, save, { linkOf = () => null } = {}) {
   const system = systemOf(world);
@@ -273,6 +276,7 @@ function viewOf(world, save, { linkOf = () => null } = {}) {
       const image = item.image ? linkOf(item.image) : null;
       const numbers = e.itemId ? gear().linesOf(world, save, item) : [];
       const use = gear().useOf(world, e);
+      const worth = currency.worthOf(world, { id: e.itemId, value: item.value });
       return {
         id: e.id,
         name: item.name,
@@ -282,6 +286,7 @@ function viewOf(world, save, { linkOf = () => null } = {}) {
         where: e.where,
         weight: item.weight || 0,
         value: item.value || 0,
+        ...(worth ? { worth } : {}),
         ...(e.itemId ? { itemId: e.itemId } : {}),
         ...(item.slot ? { slot: item.slot } : {}),
         ...(item.hands ? { hands: item.hands } : {}),
@@ -305,6 +310,9 @@ function viewOf(world, save, { linkOf = () => null } = {}) {
     over,
     full,
     slots: settings.slotsOf(system),
+    ...(currency.coinsOf(world).length
+      ? { purse: currency.say(world, purse().amountIn(world, save)) }
+      : {}),
   };
 }
 

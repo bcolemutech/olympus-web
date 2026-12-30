@@ -82,6 +82,19 @@ describe('amounts', () => {
     expect(currency.say(WORLD, 0)).toBe('0 coppers');
   });
 
+  test('what a thing is worth is said in coins, and a coin in the next smaller', () => {
+    const worth = (id) => currency.worthOf(WORLD, CATALOG[id]);
+    expect(worth('sword')).toBe('1 gold crown, 10 silver pennies');
+    expect(['crown', 'penny', 'copper'].map(worth)).toEqual([
+      '20 silver pennies',
+      '10 coppers',
+      '',
+    ]);
+    expect(currency.worthOf(WORLD, { value: 3 })).toBe('3 coppers');
+    expect(currency.worthOf(WORLD, { value: 0 })).toBe('');
+    expect(currency.worthOf(worldOf(D20, { currency: null }), CATALOG.sword)).toBe('');
+  });
+
   test('a world with no money has none', () => {
     const none = worldOf(D20, { currency: null });
     expect(currency.coinsOf(none)).toEqual([]);

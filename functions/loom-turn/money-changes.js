@@ -33,6 +33,7 @@
  *   mayPay(world, text)             whether a suggestion's words might
  *   split(world, save, money, items)  coins taken out of the item changes
  *   apply(world, save, changes, options)  checks and applies them to `save`
+ *   paidLine(world, payment)        what the player paid, as they are told it
  *   narrateSection / interpretSection  what each prompt is told
  *
  * Pure, but that `apply` changes the save it is given.
@@ -192,6 +193,13 @@ function coinsIn(world, coins) {
 const cap = (text) => text.charAt(0).toUpperCase() + text.slice(1);
 const nameOf = (who) => (who && who.name) || null;
 
+/** "You paid 3 silver pennies to Edda.", for a payment as the turn records it (L-764). */
+function paidLine(world, { amount, to, name }) {
+  const person = ((world && world.characters) || {})[to];
+  const whom = person ? person.name : name;
+  return `You paid ${currency.say(world, amount)}${whom ? ` to ${whom}` : ''}.`;
+}
+
 // From the player: a price, a fare, a fine, a robbery.
 function take(world, save, change, { to, amount, mark }) {
   const by = change.by || 'agreed';
@@ -220,11 +228,11 @@ function take(world, save, change, { to, amount, mark }) {
   const said = say(payment.amount);
   const name = nameOf(to);
   const line =
-    by === 'force'
-      ? name
+    by !== 'force'
+      ? paidLine(world, { ...payment, name })
+      : name
         ? `${cap(name)} took ${said} from you.`
-        : `You lost ${said}.`
-      : `You paid ${said}${name ? ` to ${name}` : ''}.`;
+        : `You lost ${said}.`;
   return { mutations, payment: { ...payment, by }, name, line };
 }
 
@@ -476,6 +484,7 @@ module.exports = {
   mayPay,
   split,
   apply,
+  paidLine,
   narrateSection,
   interpretSection,
 };
