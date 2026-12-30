@@ -276,6 +276,43 @@ describe('opening and saving (MS1, ED1, ED2)', () => {
   });
 });
 
+describe('the bars kept in sight (ED1)', () => {
+  // The shared header scrolls away with the page, so nothing is left above
+  // the bars: they stop at the top of the screen, not a header's height down.
+  each('the reading bar stops at the top, with the toolbar under it', async (page) => {
+    const box = (id) =>
+      page.evaluate((i) => {
+        const r = document.getElementById(i).getBoundingClientRect();
+        return { top: r.top, bottom: r.bottom };
+      }, id);
+    const down = () =>
+      page.evaluate(() =>
+        window.scrollTo(0, document.documentElement.scrollHeight - window.innerHeight * 1.5)
+      );
+    // The header is there to scroll past.
+    await expect(
+      page.evaluate(() => document.getElementById('appHeader').offsetHeight)
+    ).resolves.toBeGreaterThan(40);
+
+    await down();
+    expect((await box('appHeader')).bottom).toBeLessThanOrEqual(0);
+    expect((await box('muse-ch-readbar')).top).toBeCloseTo(0, 0);
+
+    // Writing: the toolbar right under it, neither covering the other, and
+    // the line Edit opens at under them both.
+    await startWriting(page);
+    const reading = await box('muse-ch-readbar');
+    const toolbar = await box('muse-ch-bar');
+    expect(reading.top).toBeCloseTo(0, 0);
+    expect(toolbar.top).toBeCloseTo(reading.bottom, 0);
+    const lineTop = await page.evaluate(() => {
+      const view = window.Muse.chapterPage.writer().view;
+      return view.coordsAtPos(view.state.selection.main.head).top;
+    });
+    expect(lineTop).toBeGreaterThanOrEqual(toolbar.bottom);
+  });
+});
+
 describe('links and images (ED4, ED5, MN4)', () => {
   each('@ offers elements, and the link shows as its name', async (page) => {
     await startWriting(page);
@@ -412,7 +449,7 @@ describe('the toolbar and full screen (ED6, MU5)', () => {
       const form = document.getElementById('muse-ch-form');
       const box = form.getBoundingClientRect();
       const header = document.getElementById('appHeader').getBoundingClientRect();
-      const top = document.elementFromPoint(window.innerWidth / 2, header.top + 5);
+      const top = document.elementFromPoint(window.innerWidth / 2, Math.max(1, header.top + 5));
       return {
         fills: box.top === 0 && Math.abs(box.height - window.innerHeight) < 2,
         headerUnder: form.contains(top),

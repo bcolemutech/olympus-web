@@ -16,7 +16,8 @@
 //     setText(text)     takes in a change made elsewhere, keeping the cursor
 //                       where it was in the text around it (not undoable)
 //     line()            the line the cursor is on (from 1)
-//     goToLine(n)       puts the cursor at a line's start, scrolled near the top
+//     goToLine(n, margin)  puts the cursor at a line's start, scrolled to margin
+//                       pixels under the top
 //     wrap(mark)        bold (**) or italic (*) around the selection, or off
 //     heading()         makes the line a heading, or a plain line again
 //     sceneBreak()      a *** line after the cursor's
@@ -391,12 +392,12 @@ function create(parent, options = {}) {
 
     line: () => view.state.doc.lineAt(view.state.selection.main.head).number,
 
-    goToLine(n) {
+    goToLine(n, margin = 96) {
       const doc = view.state.doc;
       const target = doc.line(Math.max(1, Math.min(doc.lines, Number(n) || 1)));
       view.dispatch({
         selection: { anchor: target.from },
-        effects: EditorView.scrollIntoView(target.from, { y: 'start', yMargin: 96 }),
+        effects: EditorView.scrollIntoView(target.from, { y: 'start', yMargin: margin }),
       });
     },
 
