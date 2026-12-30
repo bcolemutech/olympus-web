@@ -85,7 +85,7 @@ Answered:
   - A category with one action shows it directly.
   - A category with several opens a second level.
   - An action that needs more (C4) moves to a target step or opens a pop-up.
-- **Hidden when not possible (C9):** an action shows only if the server's rules would allow it now, in reach and with what it needs. "Unlock" shows only with a key that fits.
+- **Hidden when not possible (C9):** an action shows only if the server's rules would allow it now, in reach and with what it needs. "Unlock" shows only with a key that fits. From L-762, an action the player can't pay for is greyed instead, with its price ([`currency.md`](./currency.md) §4.4).
 - **Hover (C8):** a small card with the thing's name and a line of description.
 - **Keyboard:** the menu works with arrow keys, Enter and Escape.
 
