@@ -19,7 +19,6 @@ const { BUILT_IN } = require('../functions/loom-canon/systems');
 const { purse, placed } = require('../functions/loom-modules/items');
 const { applyStateMutations } = require('../functions/loom-models');
 const customs = require('../functions/loom-turn/custom');
-const itemChanges = require('../functions/loom-turn/item-changes');
 
 const coin = (id, value) => ({
   id,
@@ -343,24 +342,6 @@ describe.each(['d20-fantasy', 'pool-scifi'])('paying under %s', (id) => {
         line: 'You pay 2 coppers.',
       });
     });
-  });
-
-  test('the story can’t charge for it again, nor give change', () => {
-    const save = () =>
-      saveOf([...have({ copper: 9 }), { id: 'i9', itemId: 'rope', qty: 1, where: 'pack' }]);
-    const changes = [
-      { change: 'remove', item: 'p0', qty: 2, reason: 'the price' },
-      { change: 'remove', item: 'silver pennies', reason: 'the price' },
-      { change: 'add', item: 'copper', qty: 3, reason: 'change' },
-      { change: 'remove', item: 'i9', reason: 'left as a pledge' },
-    ];
-    const mine = save();
-    const told = itemChanges.apply(world, mine, changes, { paid: true });
-    expect(told.refused.map((r) => r.why)).toEqual(Array(3).fill('it is paid already'));
-    expect(told.accepted.map((a) => a.itemId)).toEqual(['rope']);
-    expect(purse.amountIn(world, mine)).toBe(9);
-    // With no price taken it is as before (until L-763).
-    expect(itemChanges.apply(world, save(), changes.slice(0, 1)).accepted).toHaveLength(1);
   });
 });
 

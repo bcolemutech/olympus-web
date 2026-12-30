@@ -32,6 +32,8 @@ const people = require('./people');
 const law = require('./law');
 const interact = require('./interact');
 const itemChanges = require('./item-changes');
+const moneyChanges = require('./money-changes');
+const currency = require('../loom-canon/currency');
 
 /**
  * Stage 4 — NARRATE (design doc §5).
@@ -147,7 +149,11 @@ function buildSystemInstruction(knownEntities, canonWorld, looking = false) {
       ? ''
       : ', "itemChanges"?: [{ "change": "add" | "remove", "item": string, "qty"?: number, ' +
         '"reason": string, "dropped"?: boolean, "kind"?: string, "value"?: number, ' +
-        '"weight"?: number, "description"?: string }]') +
+        '"weight"?: number, "description"?: string }]' +
+        (currency.coinsOf(canonWorld).length
+          ? ', "moneyChanges"?: [{ "from"?: string, "to"?: string, "coins": { [coin id]: ' +
+            'number }, "by"?: "agreed" | "force" | "law", "reason": string }]'
+          : '')) +
     (earnsMoments(canonWorld)
       ? ', "moment"?: { "id": string, "size": string, "name": string }'
       : '') +
@@ -868,7 +874,7 @@ function buildCustomSection(resolution, canonWorld = null) {
     (knowledge ? '\n\n' + knowledge : '') +
     (paid
       ? '\nPAID: the rules have taken its price, as the hard facts say. It is settled in ' +
-        'full: nobody asks for more or names another price, and no coins go in itemChanges.'
+        'full: nobody asks for more or names another price, and it goes in no moneyChanges.'
       : '') +
     '\nThe hard facts above still stand: do not narrate anything they rule out.'
   );
@@ -889,6 +895,7 @@ function buildUserMessage(params) {
     speakersSection,
     peopleSection,
     itemsSection,
+    moneySection,
     lawSection,
   } = params;
   const rollSection = buildRollSection(resolution, canonWorld);
@@ -940,6 +947,8 @@ function buildUserMessage(params) {
     (sheetSection ? '\n\n' + sheetSection : '') +
     // What they wear, wield and carry, and what lies in sight (L-776).
     (itemsSection ? '\n\n' + itemsSection : '') +
+    // Their money, and how it may move (L-763).
+    (moneySection ? '\n\n' + moneySection : '') +
     (speakersSection ? '\n\n' + speakersSection : '') +
     // What those here are and how to play them, and the laws (L-752).
     (peopleSection ? '\n\n' + peopleSection : '')
@@ -1162,6 +1171,8 @@ function resolveSceneEntityIds(canonWorld, save, proposedAction, hidden) {
  *                            aside or restored (L-752), checked by COMMIT
  *   itemChanges?: object[],  — things given and taken in the story (L-776;
  *                            ./item-changes.js), checked by COMMIT
+ *   moneyChanges?: object[], — money moved in it (L-763; ./money-changes.js),
+ *                            checked by COMMIT
  * }>}
  */
 async function narrateResolution(params) {
@@ -1207,6 +1218,11 @@ async function narrateResolution(params) {
           Object.assign(itemChanges.after(save, resolution), position),
           { inSight: view && view.inSight, present, ruled: Boolean(resolution.item), looking }
         ),
+        moneySection: moneyChanges.narrateSection(canonWorld, itemChanges.after(save, resolution), {
+          mark: moneyChanges.agreed(proposedAction, resolution),
+          paid: (resolution.payments || []).length > 0,
+          looking,
+        }),
         lawSection: law.lawSection(canonWorld, save, resolution.lawResponse, checkName(canonWorld)),
         save,
       }),
@@ -1247,6 +1263,8 @@ async function narrateResolution(params) {
     typeChanges: people.sanitizeTypeChanges(raw.typeChanges),
     // Things given and taken (L-776; RI14), checked and applied by COMMIT.
     itemChanges: itemChanges.sanitize(raw.itemChanges),
+    // Money moved (L-763; RC5), checked and applied by COMMIT.
+    moneyChanges: moneyChanges.sanitize(raw.moneyChanges),
   });
 }
 

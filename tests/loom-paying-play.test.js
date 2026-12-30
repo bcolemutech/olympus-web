@@ -272,7 +272,7 @@ describe.each(Object.keys(mockCases))('an action with a price under %s', (id) =>
         why: 'Have your coat mended',
       },
     ]);
-    expect(turn.resolution.itemsRefused.map((r) => r.why)).toEqual([
+    expect(turn.resolution.moneyRefused.map((r) => r.why)).toEqual([
       'it is paid already',
       'it is paid already',
     ]);

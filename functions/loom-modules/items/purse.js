@@ -11,6 +11,9 @@
  *   amountIn(world, save, who)    what they come to
  *   shortOf(world, save, amount)  what the player wants of an amount: 0 for none
  *   pay(world, save, payment)     money from one to another, with change
+ *   receive(world, save, gift)    money to the player, from someone or nobody
+ *   change(world, save, who, out, back)  the mutation that takes these coins
+ *                                 from someone and gives them those
  *   lineOf(world, payment, name)  what the player paid, in words
  *
  * `who` is PLAYER or a person of the world as this save sees it.
@@ -67,8 +70,8 @@ function received(world, list, coin) {
   return moves.stow(world, out, added.id, bagged.where).list || out;
 }
 
-// The mutation that leaves someone with these coins fewer and these more.
-function changed(world, save, who, out, back) {
+/** The mutation that leaves someone with these coins fewer and these more. */
+function change(world, save, who, out, back) {
   if (who === PLAYER) {
     const paid = out.reduce(
       (list, { itemId, qty }) =>
@@ -133,8 +136,8 @@ function pay(world, save, { from = PLAYER, to = null, amount, strict = false, wh
   const back = together(world, done.back, made);
   return {
     mutations: [
-      changed(world, save, from, done.gave, back),
-      ...(to ? [changed(world, save, to, done.back, done.gave)] : []),
+      change(world, save, from, done.gave, back),
+      ...(to ? [change(world, save, to, done.back, done.gave)] : []),
     ],
     payment: {
       from: idOf(from),
@@ -143,6 +146,45 @@ function pay(world, save, { from = PLAYER, to = null, amount, strict = false, wh
       gave: done.gave,
       back,
       ...(made.length ? { made } : {}),
+      ...(why ? { why } : {}),
+    },
+  };
+}
+
+/**
+ * `amount` to the player, who gets exactly that (L-763; RC2): `{ mutations,
+ * payment }`, or `{}` when there is nothing to have.
+ *
+ *   from     who gives it, whose own coins go first; null, it is found
+ *   coins    the coins the story named, `[{ itemId, qty }]`, which come to it:
+ *            what the player gets where nobody's own coins say otherwise
+ *   only     no more than `from` really has (they are robbed of it); else what
+ *            they haven't got the world makes up (`payment.made`)
+ *
+ * When their coins don't make the amount one is broken for them, so nothing is
+ * made or lost.
+ */
+function receive(world, save, { from = null, amount, coins, only = false, why = '' }) {
+  const have = from ? purseOf(world, save, from) : [];
+  const own = Math.min(amount, currency.amountOf(world, have));
+  const rest = only ? 0 : amount - own;
+  if (own + rest < 1) return {};
+  const theirs = currency.exchange(world, { have, amount: own });
+  const exact = theirs.over ? (own === amount ? coins : currency.fewest(world, own)) : theirs.gave;
+  const made = !rest ? [] : own ? currency.fewest(world, rest) : coins;
+  const gave = together(world, exact, made);
+  return {
+    mutations: [
+      change(world, save, PLAYER, [], gave),
+      ...(own ? [change(world, save, from, theirs.gave, currency.fewest(world, theirs.over))] : []),
+    ],
+    payment: {
+      from: idOf(from),
+      to: PLAYER,
+      amount: own + rest,
+      gave,
+      back: [],
+      ...(from && made.length ? { made } : {}),
       ...(why ? { why } : {}),
     },
   };
@@ -161,4 +203,4 @@ function lineOf(world, { amount, gave, back }, name = null) {
   );
 }
 
-module.exports = { PLAYER, purseOf, amountIn, shortOf, pay, lineOf };
+module.exports = { PLAYER, purseOf, amountIn, shortOf, pay, receive, change, lineOf };

@@ -320,21 +320,12 @@ function lose(world, save, change, { fell }) {
   };
 }
 
-// Whether a change is of the world's money: a coin they carry or that lies in
-// sight, by its id, or one by its name.
-function ofMoney(world, save, { item }) {
-  const listed =
-    moves.entryIn(carried.itemsOf(save), item) ||
-    (atHand(world, save).find((h) => h.ref === item) || {}).entry;
-  return listed ? currency.isCoin(world, listed.itemId) : Boolean(currency.named(world, item));
-}
-
 /**
  * COMMIT's check of NARRATE's changes, each applied to `save` (in place) before
  * the next is looked at. `present` is who was there for NARRATE; `ruled` says
  * that the rules themselves moved something this turn (L-774), which the story
- * telling it again must not double; `paid`, that they took a price (L-762),
- * which it must not charge again or give change for; `fell` ({ mapId, point }) where they fell this
+ * telling it again must not double; `unpaid`, that a price wasn't paid (L-763;
+ * ./money-changes.js), so nothing is handed over for it; `fell` ({ mapId, point }) where they fell this
  * turn, for what they leave behind (L-778).
  *
  * Returns `{ accepted, refused, lines, invented }`: what was done and what
@@ -345,7 +336,7 @@ function apply(
   world,
   save,
   changes,
-  { present = [], ruled = false, paid = false, fell = null } = {}
+  { present = [], ruled = false, unpaid = false, fell = null } = {}
 ) {
   const out = { accepted: [], refused: [], lines: [], invented: [] };
   for (const change of changes || []) {
@@ -354,12 +345,13 @@ function apply(
       ? { why: 'their story has ended' }
       : adding && ruled
         ? { why: 'the rules moved it already' }
-        : paid && ofMoney(world, save, change)
-          ? { why: 'it is paid already' }
+        : adding && unpaid
+          ? { why: "it wasn't paid for", line: "Nothing is handed over: it wasn't paid for." }
           : adding
             ? give(world, save, change, { present })
             : lose(world, save, change, { fell });
-    if (done.line) out.lines.push(done.line);
+    // That nothing was paid for is said once, however much it was.
+    if (done.line && !(unpaid && out.lines.includes(done.line))) out.lines.push(done.line);
     if (done.why) {
       out.refused.push({ change, why: done.why });
       continue;
@@ -399,7 +391,8 @@ function told(world, entry) {
 
 // The player's things and what lies in sight, a line for each sort.
 function thingLines(world, save, near, { describe = false } = {}) {
-  const list = carried.itemsOf(save);
+  // Their coins are told as money (./money-changes.js).
+  const list = carried.itemsOf(save).filter((e) => !currency.isCoin(world, e.itemId));
   const slots = new Map(settings.slotsOf(systemOf(world)).map((s) => [s.id, s]));
   const say = (e) => `${placed.nameOf(world, e)} [${e.id}]${describe ? told(world, e) : ''}`;
   const all = (entries) => entries.map(say).join('; ');
@@ -443,17 +436,25 @@ function handable(world, save, near, present) {
   if (!live.length) return [];
   const uniques = live.some((i) => i.unique) ? placed.uniquesIn(world, save) : new Map();
   const out = [];
+  // What it is worth in the world's coins, to price it by (L-763).
+  const worth = (item) => {
+    const said = item.value ? currency.say(world, item.value) : '';
+    return said ? `, worth ${said}` : '';
+  };
   for (const item of live) {
+    if (currency.isCoin(world, item.id)) continue;
     if (!item.unique) {
-      out.push(`${item.id} (${item.name})`);
+      out.push(`${item.id} (${item.name}${worth(item)})`);
       continue;
     }
     const holder = uniques.get(item.id);
     const has = (e) => e.itemId === item.id;
     if (carried.itemsOf(save).some(has) || near.some(({ entry }) => has(entry))) continue;
-    if (!holder) out.push(`${item.id} (${item.name}, one of a kind)`);
+    if (!holder) out.push(`${item.id} (${item.name}${worth(item)}, one of a kind)`);
     else if (holder.person && present.includes(holder.person.id)) {
-      out.push(`${item.id} (${item.name}, one of a kind: ${holder.person.name} has it)`);
+      out.push(
+        `${item.id} (${item.name}${worth(item)}, one of a kind: ${holder.person.name} has it)`
+      );
     }
   }
   return out;
