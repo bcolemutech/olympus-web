@@ -11,9 +11,13 @@
  *   locate(canonWorld, save, target)   what the target names, or null
  *   refusal(canonWorld, save, located, action)
  *                                      why it can't be done now, or null:
- *                                      not there, out of sight or reach, or
- *                                      what it `requires` isn't met
+ *                                      not there, out of sight or reach,
+ *                                      what it `requires` isn't met, or a
+ *                                      price they can't pay (L-762)
  *   priced(located, action)            what it costs on a battle map
+ *   charge(canonWorld, save, located, action)
+ *                                      its price taken: { mutations, payment,
+ *                                      line }, or null when it has none
  *   actionsOn(canonWorld, save, thing, { person })
  *                                      the actions a thing has: its own and,
  *                                      for a person, those their types give
@@ -24,7 +28,8 @@
  *                                      the actions the click menu offers for
  *                                      a thing now (C9: those not possible
  *                                      for want of what they require are
- *                                      hidden)
+ *                                      hidden; a price they can't pay is
+ *                                      sent, with why)
  *
  * `target` is "feature:<id>" for a feature of the map the save stands on,
  * else the id of a character, a place in the save's town, or a location.
@@ -48,7 +53,8 @@ const custom = require('../loom-canon/custom-actions');
 const npcTypes = require('../loom-canon/npc-types');
 const people = require('./people');
 const { doorStatesOf } = require('./steps');
-const carried = require('../loom-modules/items/carried');
+const currency = require('../loom-canon/currency');
+const { carried, purse } = require('../loom-modules/items');
 const { walksTown, atDoorOf } = require('./town-steps');
 
 const live = (e) => Boolean(e) && !e.retired;
@@ -152,9 +158,43 @@ function reachRefusal(canonWorld, save, located) {
     : offMapRefusal(canonWorld, save, located);
 }
 
+// What an action costs in money, in the smallest coin: nothing in a world that
+// has none.
+function amountOf(canonWorld, action) {
+  const { amount } = action.price || {};
+  return Number.isInteger(amount) && currency.coinsOf(canonWorld).length ? amount : 0;
+}
+
+/** Why the player can't pay an action's price, or null: what it is, and what they want of it. */
+function priceRefusal(canonWorld, save, action) {
+  const amount = amountOf(canonWorld, action);
+  const short = purse.shortOf(canonWorld, save, amount);
+  if (!short) return null;
+  const say = (n) => currency.say(canonWorld, n);
+  return `That costs ${say(amount)}: you ${short === amount ? 'have no money' : `are ${say(short)} short`}.`;
+}
+
 /** Why an action can't be done now at a located thing, or null. */
 function refusal(canonWorld, save, located, action) {
-  return reachRefusal(canonWorld, save, located) || requiresRefusal(canonWorld, save, action);
+  return (
+    reachRefusal(canonWorld, save, located) ||
+    requiresRefusal(canonWorld, save, action) ||
+    priceRefusal(canonWorld, save, action)
+  );
+}
+
+/**
+ * An action's price taken from the player (currency.md §4.4): to the person it
+ * is on, else to the character it names, else to nobody. `{ mutations, payment,
+ * line }`, or null for one that costs nothing. `refusal` has said they can pay.
+ */
+function charge(canonWorld, save, located, action) {
+  const amount = amountOf(canonWorld, action);
+  if (!amount) return null;
+  const named = (canonWorld.characters || {})[action.price.to];
+  const to = located.kind === 'character' ? located.thing : live(named) ? named : null;
+  const { mutations, payment } = purse.pay(canonWorld, save, { to, amount, why: action.label });
+  return { mutations, payment, line: purse.lineOf(canonWorld, payment, to && to.name) };
 }
 
 /** What using an action costs on a battle map (L-832): an object's price, or its own `ap`. */
@@ -202,14 +242,27 @@ function findAction(canonWorld, save, located, id) {
 
 /**
  * The actions a thing's menu offers the save (C9): its valid ones, leaving
- * out any whose `requires` isn't met now, each `{ id, label, category, ap? }`
- * (`ap` its own price, for the page's cost). Reach is the page's to grey out
- * for something in sight; ADJUDICATE checks it again.
+ * out any whose `requires` isn't met now, each `{ id, label, category, ap?,
+ * price? }` (`ap` its own cost, for the page's). `price` is { coins, no? }, in
+ * words: what it costs, and why they can't pay it, since a price is worth
+ * knowing (currency.md §4.4). Reach is the page's to grey out for something in
+ * sight; ADJUDICATE checks it all again.
  */
 function viewOf(canonWorld, save, thing, { person = false } = {}) {
   return actionsOn(canonWorld, save, thing, { person })
     .filter((a) => !requiresRefusal(canonWorld, save, a))
-    .map((a) => ({ ...custom.forPlayer(a), ...(a.ap !== undefined ? { ap: a.ap } : {}) }));
+    .map((a) => ({
+      ...custom.forPlayer(a),
+      ...(a.ap !== undefined ? { ap: a.ap } : {}),
+      ...priceView(canonWorld, save, a),
+    }));
+}
+
+function priceView(canonWorld, save, action) {
+  const amount = amountOf(canonWorld, action);
+  if (!amount) return {};
+  const no = priceRefusal(canonWorld, save, action);
+  return { price: { coins: currency.say(canonWorld, amount), ...(no ? { no } : {}) } };
 }
 
 module.exports = {
@@ -218,6 +271,8 @@ module.exports = {
   refusal,
   requiresRefusal,
   priced,
+  priceRefusal,
+  charge,
   interactionsOf,
   actionsOn,
   findAction,

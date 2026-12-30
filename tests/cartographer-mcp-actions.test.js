@@ -10,6 +10,8 @@
  *   - a bad action is refused with its reason, and nothing is written;
  *   - an action may carry the crime doing it is (L-756), read back with it,
  *     and a crime of another kind is refused;
+ *   - an action may have a price (L-762), once the world has money to pay it
+ *     in, to a character there is;
  *   - a feature keeps its actions when it is moved, and the new criteria
  *     (battleMap.actions, place.actions) are met by them.
  *
@@ -280,6 +282,52 @@ describe('set_actions', () => {
       (f) => f.id === 'lever'
     );
     expect(moved).toMatchObject({ x: 4, y: 3, actions: [PULL] });
+  });
+
+  test('a price needs the world to have money, and someone to pay', async () => {
+    const TOLL = { id: 'toll', label: 'Pay the toll', rule: 'He nods.', price: { amount: 12 } };
+    const onHale = { worldId: W, target: 'character', id: 'chr_hale' };
+    const onAltar = { worldId: W, target: 'feature', mapId: M, id: 'altar' };
+    const offering = (to) => ({ ...TOLL, id: 'offering', price: { amount: 1, to } });
+    const altarWith = (to) => ({
+      worldId: W,
+      mapId: M,
+      set: [{ id: 'altar', actions: [offering(to)] }],
+    });
+    expect(await refused('set_actions', { ...onHale, set: [TOLL] })).toMatch(/set_currency/);
+    expect(await refused('set_features', altarWith('chr_hale'))).toMatch(/set_currency/);
+
+    await ok('set_currency', {
+      worldId: W,
+      coins: [
+        { name: 'copper', value: 1 },
+        { name: 'silver penny', value: 10 },
+      ],
+    });
+    await ok('set_actions', { ...onHale, set: [TOLL] });
+    const read = await ok('get_character', { worldId: W, characterId: 'chr_hale' });
+    expect(read.actions.find((a) => a.id === 'toll')).toEqual(TOLL);
+    const { price, ...rest } = TOLL;
+    for (const [bad, why] of [
+      [{ amount: 0 }, /whole number/],
+      [{ ...price, to: 'chr_hale' }, /leave out price\.to/],
+    ]) {
+      const set = [{ ...rest, price: bad }];
+      expect(await refused('set_actions', { ...onHale, set })).toMatch(why);
+    }
+
+    // On a feature: to someone, by either tool, and kept when it is moved.
+    expect(await refused('set_actions', { ...onAltar, set: [offering('chr_no')] })).toMatch(
+      /"chr_no" is no character/
+    );
+    expect(await refused('set_features', altarWith('chr_no'))).toMatch(/"chr_no" is no character/);
+    await ok('set_features', altarWith('chr_hale'));
+    await ok('set_currency', { worldId: W, coins: null });
+    const moved = await ok('set_features', { worldId: W, mapId: M, set: [{ id: 'altar', x: 7 }] });
+    expect(moved.features.find((f) => f.id === 'altar').actions).toEqual([offering('chr_hale')]);
+
+    await ok('set_actions', { ...onAltar, remove: ['offering'] });
+    await ok('set_actions', { ...onHale, remove: ['toll'] });
   });
 
   test('a door it requires must be one the map has', async () => {

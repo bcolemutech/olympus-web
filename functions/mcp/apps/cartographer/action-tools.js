@@ -36,10 +36,11 @@ function actionTools({ writer }) {
         'master. target is character (id from get_world), place (a place in town, from ' +
         'get_town), location (a settlement or point of interest, from find_locations) or ' +
         'feature (id from get_battle_map, with mapId). An action is { id, label, category?, ' +
-        'rule, requires?, ap?, crime? }: `label` what the menu says ("Pull the lever"), `rule` what ' +
+        'rule, requires?, ap?, price?, crime? }: `label` what the menu says ("Pull the lever"), `rule` what ' +
         'happens, written for the game master (players never see it), `requires` what the ' +
         'player must have for it to be offered ({ item } carried, or { door: { map, id, ' +
-        'state } }), `ap` its own cost on a battle map, `crime` the law doing it breaks ' +
+        'state } }), `ap` its own cost on a battle map, `price` what it costs in money ' +
+        '({ amount, to? }, in the smallest coin; L-762), `crime` the law doing it breaks ' +
         '({ law, kind? }: a theft by a click, which guards in sight challenge; L-756). `set` ' +
         'adds an action or replaces the ' +
         'one with its id, whole; `remove` takes them away by id; at most ' +
@@ -79,6 +80,11 @@ function actionTools({ writer }) {
           const found = holder(world, args);
           const done = custom.merge(found.thing.actions, { set: args.set, remove: args.remove });
           if (done.problems) throw new ToolError(done.problems.slice(0, 10).join(' '));
+          // A price needs money to pay it in, and someone there to be paid.
+          const unpayable = (args.set || []).flatMap((action) =>
+            custom.priceProblems(world, action, { person: found.kind === 'character' })
+          );
+          if (unpayable.length) throw new ToolError(unpayable.slice(0, 10).join(' '));
           // A door it needs must be one the world has.
           for (const action of done.actions) {
             const needs = custom.requirementOf(action);

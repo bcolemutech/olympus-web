@@ -283,6 +283,26 @@ describe('interactions (L-754)', () => {
     expect(world.npcTypes.find((t) => t.id === 'merchant').interactionRules).toBeUndefined();
   });
 
+  test('one has a price, once the world has money, and get_world reads it back (L-762)', async () => {
+    const set = { priest: { interactionPrices: { blessing: 10 } } };
+    expect(await refused('set_npc_types', { worldId: W, set })).toMatch(/set_currency/);
+    await ok('set_currency', { worldId: W, coins: [{ name: 'copper', value: 1 }] });
+    await ok('set_npc_types', { worldId: W, set });
+    const priced = async (typeId) =>
+      (await ok('get_world', { worldId: W })).npcTypes.find((t) => t.id === typeId)
+        .interactionPrices;
+    expect(await priced('priest')).toEqual({ blessing: 10 });
+    expect(await priced('guard')).toBeUndefined();
+    expect(
+      await refused('set_npc_types', {
+        worldId: W,
+        set: { priest: { interactionPrices: { blessing: 0.5 } } },
+      })
+    ).toMatch(/whole number of the smallest coin/);
+    await ok('set_npc_types', { worldId: W, remove: ['priest'] });
+    await ok('set_currency', { worldId: W, coins: null });
+  });
+
   test('only for an interaction the type offers, as text, and one that exists', async () => {
     const before = (await worldDoc()).npcTypes;
     expect(

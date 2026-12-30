@@ -1022,6 +1022,26 @@ describe.each(['d20-fantasy', 'pool-scifi'])('custom actions (L-743) under %s', 
     await page.close();
   });
 
+  withBrowser('a price: beside its AP, and greyed out with why it can’t be paid', async () => {
+    const page = await newPage();
+    const no = 'That costs 1 silver penny: you are 6 coppers short.';
+    const actions = [
+      { ...ask, price: { coins: '2 coppers' } },
+      { id: 'mend', label: 'Have it mended', category: 'talk', cost: 3, price: { coins: 'x', no } },
+    ];
+    await showBattle(page, sentTo(system, { x: 1, y: 3 }, { people: [{ ...MIRA, actions }] }));
+    const at = await squareAt(page, MIRA);
+    await page.mouse.click(at.x, at.y);
+    await page.waitForSelector('.loom-map-menu');
+    const { items } = await menuOf(page);
+    expect(items.filter((i) => /rumours|mended/.test(i.label))).toEqual([
+      { label: 'Ask for rumours', note: '3 AP · 2 coppers', disabled: false },
+      { label: 'Have it mended', note: no, disabled: true },
+    ]);
+    expect(page.errors).toEqual([]);
+    await page.close();
+  });
+
   withBrowser('a feature’s action: from beside it, taken; from afar, greyed out', async () => {
     const page = await newPage();
     const pull = { id: 'pull-lever', label: 'Pull the lever', category: 'interact', cost: 4 };
@@ -1054,12 +1074,18 @@ describe.each(['d20-fantasy', 'pool-scifi'])('custom actions (L-743) under %s', 
   withBrowser('a place in town: its action in its menu, taken', async () => {
     const page = await newPage();
     const data = TOWN();
-    data.places[1].actions = [{ id: 'rent-room', label: 'Rent a room', category: 'talk' }];
+    data.places[1].actions = [
+      { id: 'rent-room', label: 'Rent a room', category: 'talk', price: { coins: '2 coppers' } },
+    ];
     await showTown(page, data);
     const at = await townAt(page, { x: 700, y: 520 });
     await page.mouse.click(at.x, at.y);
     await page.waitForSelector('.loom-map-menu');
-    expect(await labelsOf(page)).toContain('Rent a room');
+    // In town there is no AP: its price alone (L-762).
+    expect((await menuOf(page)).items.find((i) => i.label === 'Rent a room')).toMatchObject({
+      note: '2 coppers',
+      disabled: false,
+    });
     await page.click('.loom-map-menu-item:has-text("Rent a room")');
     expect(await callsOf(page)).toEqual([['customAction', 'pl_inn', 'rent-room', 'rent a room']]);
     expect(page.errors).toEqual([]);

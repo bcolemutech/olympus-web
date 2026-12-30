@@ -1,6 +1,6 @@
 # The Loom — Currency — Design Document v0.1
 
-**Status:** Decided (2026-10-11); **refreshed 2026-12-30** (§3.1), since items, custom actions and the GM's recorded changes have all shipped since. Sub-issues L-761 to L-766 filed (§6). **L-761 built 2026-12-30:** a world's coins and starting money, over MCP. L-762 is next.
+**Status:** Decided (2026-10-11); **refreshed 2026-12-30** (§3.1), since items, custom actions and the GM's recorded changes have all shipped since. Sub-issues L-761 to L-766 filed (§6). **L-761 built 2026-12-30:** a world's coins and starting money, over MCP. **L-762 built 2026-12-30:** paying with change, and actions with a price. L-763 is next.
 **Project:** Olympus (`olympus-dfa00`)
 **Epic:** L-760 (#529)
 **Phase:** 8 — People and trade ([`roadmap.md`](./roadmap.md) §4). **Second of the trade epics:** after inventory (L-770), before businesses (L-780).
@@ -92,14 +92,16 @@ Put to the user before L-761. Items marked † took the recommendation without a
   - **In the story** (RC2) the exact amount always changes hands: change comes from the payee's coins, then from the world.
   - **Strict**, for a till: change comes from the payee's coins only, else the smallest overpayment is returned as an offer. Built and tested in L-762, first used by L-783.
   - If the player can't cover it, it is refused with what's missing.
+  - **Which coins (L-762):** when the two can settle it exactly with what they have, the way in which the fewest coins change hands. Only when they can't does the world make change, and then as little as possible.
 - **What someone is paid** is on them afterwards.
 - **Every payment is recorded** on the turn: who, to whom, the coins each way, and why.
 
 ### 4.4 Actions with a price
 
 - **A custom action** (L-743), or one a type gives (L-754), may have `price: { amount, to? }`, paid to the person it is on, else to `to`, else to nobody.
+- **A type's** is `interactionPrices: { interaction: amount }` in `set_npc_types`, paid to the person asked.
 - **On the menu** the price shows in coins, beside any AP. When the player can't afford it, it is greyed with the reason. This is an exception to C9 (hidden when not possible), since a price is worth knowing.
-- **ADJUDICATE** checks it before AP is spent. The rules take it, NARRATE is told it is paid, and the story can't charge for it again.
+- **ADJUDICATE** checks it before AP is spent. The rules take it, NARRATE is told it is paid, and the story can't charge for it again: COMMIT refuses coins in `itemChanges` that turn.
 
 ### 4.5 Money from the story
 

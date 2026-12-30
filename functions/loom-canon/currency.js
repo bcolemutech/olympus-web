@@ -20,6 +20,9 @@
  *   fewest(world, amount)     the fewest coins that make an amount
  *   amountOf(world, list)     what the coins in a list of things come to
  *   say(world, amount)        "2 gold crowns, 3 silver pennies, 4 coppers"
+ *   listed(world, list)       the coins in a list, as they are, in those words
+ *   named(world, text)        the coin an id or a name means, or null
+ *   exchange(world, sums)     which coins change hands to pay an amount (L-762)
  *   startingOf(world)         a new character's coins
  *   pluralOf(name)            a plural to begin with, when none is given
  *
@@ -114,16 +117,106 @@ function amountOf(world, list) {
   );
 }
 
+/** The coins in a list of things, just as they are, in words, the largest first. */
+function listed(world, list) {
+  return coinsOf(world)
+    .map((coin) => ({ coin, qty: countOf(list, coin.itemId) }))
+    .filter(({ qty }) => qty > 0)
+    .map(({ coin, qty }) => `${qty} ${qty === 1 ? coin.name : coin.plural}`)
+    .join(', ');
+}
+
 /** An amount in coins (CU2), in words; none of the smallest for nothing, '' with no currency. */
 function say(world, amount) {
   const coins = coinsOf(world);
   if (!coins.length) return '';
-  const said = new Map(coins.map((c) => [c.itemId, c]));
-  const parts = fewest(world, amount).map(({ itemId, qty }) => {
-    const { name, plural } = said.get(itemId);
-    return `${qty} ${qty === 1 ? name : plural}`;
-  });
-  return parts.join(', ') || `0 ${coins[coins.length - 1].plural}`;
+  return listed(world, fewest(world, amount)) || `0 ${coins[coins.length - 1].plural}`;
+}
+
+/** The coin an item's id, or a name of one or several, means; or null. */
+function named(world, text) {
+  const key = items.nameKey(String(text || ''));
+  return (
+    coinsOf(world).find(
+      ({ itemId, name, plural }) =>
+        itemId === text ||
+        [name, plural, items.itemOf(world, itemId).name].some((n) => items.nameKey(n) === key)
+    ) || null
+  );
+}
+
+// ── Which coins change hands (CU7, RC2; L-762) ──────────────────────────
+//
+// Each coin is a whole number of the next smaller, so of any coins that come
+// to as much as a larger one, some come to it exactly. That is what lets both
+// of these take the largest coins first and never have to go back.
+
+// How many of a coin are in a list of things.
+const countOf = (list, itemId) =>
+  (list || []).reduce(
+    (n, e) => n + (e.itemId === itemId ? (e.qty === undefined ? 1 : e.qty) : 0),
+    0
+  );
+
+// What `counts` of the coins from the i-th on come to.
+const worthFrom = (coins, counts, i) =>
+  coins.reduce((sum, c, n) => (n < i ? sum : sum + c.value * counts[n]), 0);
+
+// The least some of `counts` can come to that is `target` or more. There must
+// be that much.
+function leastFrom(coins, counts, target, i = 0) {
+  if (target <= 0 || i === coins.length) return 0;
+  const { value } = coins[i];
+  const n = Math.min(counts[i], Math.floor(target / value));
+  const left = target - n * value;
+  return worthFrom(coins, counts, i + 1) >= left
+    ? n * value + leastFrom(coins, counts, left, i + 1)
+    : (n + 1) * value;
+}
+
+// The fewest coins that move `net` from one purse to the other: how many of
+// each, those that come back less than 0; or null when no coins can.
+function moved(coins, have, theirs, net, i = 0) {
+  if (i === coins.length) return net === 0 ? [] : null;
+  if (net > worthFrom(coins, have, i) || -net > worthFrom(coins, theirs, i)) return null;
+  const { value } = coins[i];
+  const within = (n) => Math.max(-theirs[i], Math.min(have[i], n));
+  const tries = new Set([within(Math.floor(net / value)), within(Math.ceil(net / value))]);
+  let best = null;
+  for (const n of tries) {
+    const rest = moved(coins, have, theirs, net - n * value, i + 1);
+    const all = rest && [n, ...rest];
+    const size = (list) => list.reduce((sum, m) => sum + Math.abs(m), 0);
+    if (all && (!best || size(all) < size(best))) best = all;
+  }
+  return best;
+}
+
+/**
+ * The coins that change hands to pay `amount` out of `have` (a list of
+ * things) to someone who has `theirs`: `{ gave, back, over }`, or null when
+ * `have` doesn't come to it.
+ *
+ *   gave, back   [{ itemId, qty }], the largest first; no coin is in both
+ *   over         what that leaves overpaid: 0 when the two have the coins
+ *                between them to settle it exactly, else the least they can
+ *
+ * Of the ways to do it, the one in which the fewest coins change hands.
+ */
+function exchange(world, { have, theirs = [], amount }) {
+  const coins = coinsOf(world);
+  const mine = coins.map((c) => countOf(have, c.itemId));
+  const others = coins.map((c) => countOf(theirs, c.itemId));
+  if (!whole(amount) || worthFrom(coins, mine, 0) < amount) return null;
+  // Paying from one purse with change from the other is paying from both at
+  // once, theirs handed over already.
+  const already = worthFrom(coins, others, 0);
+  const both = mine.map((n, i) => n + others[i]);
+  const net = leastFrom(coins, both, amount + already) - already;
+  const each = moved(coins, mine, others, net);
+  const some = (sign) =>
+    coins.map(({ itemId }, i) => ({ itemId, qty: sign * each[i] })).filter(({ qty }) => qty > 0);
+  return { gave: some(1), back: some(-1), over: net - amount };
 }
 
 /** What a new character has in coins (RC6), or none. */
@@ -138,6 +231,9 @@ module.exports = {
   validate,
   fewest,
   amountOf,
+  listed,
   say,
+  named,
+  exchange,
   startingOf,
 };

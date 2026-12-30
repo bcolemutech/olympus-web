@@ -855,6 +855,8 @@ function buildCustomSection(resolution, canonWorld = null) {
   if (!used) return null;
   // A type's interaction (L-754): what the person knows, from canon alone.
   const knowledge = interact.knowledgeSection(canonWorld, used);
+  // Its price (L-762), taken by the rules before a word is told.
+  const paid = (resolution.payments || []).length > 0;
   return (
     'CUSTOM ACTION: the player chose "' +
     used.label +
@@ -864,6 +866,10 @@ function buildCustomSection(resolution, canonWorld = null) {
     'the story, never quote or mention it as a rule):\n' +
     used.rule +
     (knowledge ? '\n\n' + knowledge : '') +
+    (paid
+      ? '\nPAID: the rules have taken its price, as the hard facts say. It is settled in ' +
+        'full: nobody asks for more or names another price, and no coins go in itemChanges.'
+      : '') +
     '\nThe hard facts above still stand: do not narrate anything they rule out.'
   );
 }

@@ -1460,7 +1460,9 @@
   // ── Custom actions (L-743; planning/click-actions.md §4.4, CK4) ──
   // What an author gave a character, a place or a feature to do: "Pull the
   // lever", "Bribe the guard". They arrive on the thing's row as `actions:
-  // [{ id, label, category, cost? }]` (never the rule, which is the GM's);
+  // [{ id, label, category, cost?, price? }]` (never the rule, which is the
+  // GM's), `price` what it costs in the world's coins, { coins, no? } (L-762):
+  // shown beside its AP, and greyed out with `no`, why they can't pay it;
   // each is offered once, in the menu of whatever carries it, and sends
   // { verb: 'custom', target, actionId }. A place's are sent only while the
   // player is at it, so they are offered as they come; a character's and a
@@ -1513,12 +1515,16 @@
       available: function (ctx, thing, a) {
         var why = reach(ctx, thing);
         if (why) return why;
+        if (a.price && a.price.no) return a.price.no;
         if (!onMap) return true;
         if (acted(ctx)) return ACTED;
         return short(ctx, a.cost) || true;
       },
       note: function (ctx, thing, a) {
-        return onMap ? noted(ctx, a.cost, apOff(ctx) ? 'your action' : '') : undefined;
+        var coins = a.price ? a.price.coins : '';
+        if (!onMap) return coins || undefined;
+        var rest = [apOff(ctx) ? 'your action' : '', coins].filter(Boolean).join(' · ');
+        return noted(ctx, a.cost, rest);
       },
       build: function (ctx, thing, a) {
         return {

@@ -40,6 +40,7 @@ const maps = require('../loom-canon/maps');
 const sight = require('../loom-canon/sight');
 const mapObjects = require('../loom-canon/objects');
 const items = require('../loom-canon/items');
+const currency = require('../loom-canon/currency');
 const { systemOf } = require('../loom-canon/checks');
 const { play } = require('../loom-modules/combat');
 const { settings, carried, placed, moves } = require('../loom-modules/items');
@@ -319,18 +320,33 @@ function lose(world, save, change, { fell }) {
   };
 }
 
+// Whether a change is of the world's money: a coin they carry or that lies in
+// sight, by its id, or one by its name.
+function ofMoney(world, save, { item }) {
+  const listed =
+    moves.entryIn(carried.itemsOf(save), item) ||
+    (atHand(world, save).find((h) => h.ref === item) || {}).entry;
+  return listed ? currency.isCoin(world, listed.itemId) : Boolean(currency.named(world, item));
+}
+
 /**
  * COMMIT's check of NARRATE's changes, each applied to `save` (in place) before
  * the next is looked at. `present` is who was there for NARRATE; `ruled` says
  * that the rules themselves moved something this turn (L-774), which the story
- * telling it again must not double; `fell` ({ mapId, point }) where they fell this
+ * telling it again must not double; `paid`, that they took a price (L-762),
+ * which it must not charge again or give change for; `fell` ({ mapId, point }) where they fell this
  * turn, for what they leave behind (L-778).
  *
  * Returns `{ accepted, refused, lines, invented }`: what was done and what
  * wasn't, for the turn's record, each with its reason; the lines the player is
  * told; and the soft items made up, for the world's work list.
  */
-function apply(world, save, changes, { present = [], ruled = false, fell = null } = {}) {
+function apply(
+  world,
+  save,
+  changes,
+  { present = [], ruled = false, paid = false, fell = null } = {}
+) {
   const out = { accepted: [], refused: [], lines: [], invented: [] };
   for (const change of changes || []) {
     const adding = change.change === 'add';
@@ -338,9 +354,11 @@ function apply(world, save, changes, { present = [], ruled = false, fell = null 
       ? { why: 'their story has ended' }
       : adding && ruled
         ? { why: 'the rules moved it already' }
-        : adding
-          ? give(world, save, change, { present })
-          : lose(world, save, change, { fell });
+        : paid && ofMoney(world, save, change)
+          ? { why: 'it is paid already' }
+          : adding
+            ? give(world, save, change, { present })
+            : lose(world, save, change, { fell });
     if (done.line) out.lines.push(done.line);
     if (done.why) {
       out.refused.push({ change, why: done.why });
