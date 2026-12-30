@@ -11,6 +11,7 @@ const visits = require('./visits');
 const speakers = require('./speakers');
 const people = require('./people');
 const story = require('./item-changes');
+const money = require('./money-changes');
 const clock = require('../loom-canon/clock');
 const frames = require('../loom-canon/frames');
 const effects = require('../loom-canon/effects');
@@ -104,6 +105,8 @@ function usesOf(proposedAction, resolution, inFight) {
  *                            types set aside or restored (L-752; TY6)
  *   itemChanges?: object[],  — NARRATE's things given and taken (L-776;
  *                            ./item-changes.js)
+ *   moneyChanges?: object[], — NARRATE's money moved (L-763;
+ *                            ./money-changes.js)
  *   present?: string[],      — who was present for NARRATE, the only people
  *                            whose types it may change, or who may hand over
  *                            a one-of-a-kind thing of theirs
@@ -129,6 +132,7 @@ async function commitTurn(params) {
     talkingTo = null,
     typeChanges = [],
     itemChanges = [],
+    moneyChanges = [],
     present = [],
   } = params;
   // Spoken lines (L-731), checked against the narration they mark.
@@ -293,22 +297,32 @@ async function commitTurn(params) {
     const typesChecked = people.checkTypeChanges(canonWorld, typeChanges, present);
     people.applyTypeChanges(save, typesChecked.accepted, turnIndex);
 
-    // Things the GM gave and took (L-776; inventory RI14), each checked and
-    // applied where the save now stands; what it refused is recorded too.
-    const given = here
-      ? story.apply(here, save, itemChanges, {
-          present,
-          ruled: Boolean(resolution.item),
-          paid: (resolution.payments || []).length > 0,
-          // What a fall leaves behind lies where they fell, not where they
-          // were carried to and woke (L-778).
-          fell: (resolution.fallen && resolution.fallen.at) || null,
-        })
-      : { accepted: [], refused: [], lines: [], invented: [] };
+    // Things and money the GM gave and took (L-776, inventory RI14; L-763,
+    // currency §4.5), each checked and applied where the save now stands; what
+    // it refused is recorded too. Money first: what isn't paid for isn't given.
+    const asked = here
+      ? money.split(here, save, moneyChanges, itemChanges)
+      : { money: [], items: [] };
+    const moving = {
+      present,
+      ruled: Boolean(resolution.item),
+      // What a fall leaves behind lies where they fell, not where they
+      // were carried to and woke (L-778).
+      fell: (resolution.fallen && resolution.fallen.at) || null,
+    };
+    const moved = money.apply(here, save, asked.money, {
+      ...moving,
+      paid: (resolution.payments || []).length > 0,
+      mark: money.agreed(proposedAction, resolution),
+    });
+    const given = story.apply(here, save, asked.items, { ...moving, unpaid: moved.unpaid });
+    const lines = moved.lines.concat(given.lines);
 
     const recorded = Object.assign(
       {},
       resolution,
+      moved.payments.length ? { payments: (resolution.payments || []).concat(moved.payments) } : {},
+      moved.refused.length ? { moneyRefused: moved.refused } : {},
       given.accepted.length ? { itemChanges: given.accepted } : {},
       given.refused.length ? { itemsRefused: given.refused } : {},
       typesChecked.accepted.length ? { typeChanges: typesChecked.accepted } : {},
@@ -380,8 +394,9 @@ async function commitTurn(params) {
         ...(rises.length ? { rises } : {}),
         // Experience earned, for the journal (L-842; shown by L-845).
         ...(awards.length ? { awards } : {}),
-        // Things the story gave and took, in words, for the journal (L-776).
-        ...(given.lines.length ? { itemLines: given.lines } : {}),
+        // Things and money the story gave and took, in words, for the journal
+        // (L-776, L-763).
+        ...(lines.length ? { itemLines: lines } : {}),
         // The AP kept for reactions and what's left of it, for the turn bar (L-837).
         ...(resolution.held ? { held: resolution.held } : {}),
         // The time once the turn is done, for the map's clock (L-376).

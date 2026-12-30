@@ -63,13 +63,13 @@ const NOBODY_SEEN = "You don't see anyone like that here.";
 // threatening among it (L-821: talking a foe down). Anything else aimed at
 // something on a battle map is physical, and needs reach.
 const SIGHT_ONLY =
-  /^(look|examine|inspect|study|watch|observe|read|peer|glance|talk|speak|ask|tell|say|greet|call|shout|whisper|listen|wave|signal|point|nod|persuade|convince|reason|plead|negotiate|parley|intimidate|threaten|deceive|bluff|calm|reassure)/;
+  /^(look|examine|inspect|study|watch|observe|read|peer|glance|talk|speak|ask|tell|say|greet|call|shout|whisper|listen|wave|signal|point|nod|persuade|convince|reason|plead|negotiate|parley|intimidate|threaten|deceive|bluff|calm|reassure|pay|buy|purchase|hire|rent)/;
 
 // Actions that need no roll unless someone resists them (#673): looking at
-// what's in plain view, and talking. Persuading, deceiving and searching
-// aren't among them.
+// what's in plain view, talking, and paying (L-763). Persuading, deceiving and
+// searching aren't among them.
 const PLAIN =
-  /^(look|examine|inspect|study|read|watch|observe|peer|glance|listen|talk|speak|ask|tell|say|greet|chat|whisper|call|wave|nod)/;
+  /^(look|examine|inspect|study|read|watch|observe|peer|glance|listen|talk|speak|ask|tell|say|greet|chat|whisper|call|wave|nod|pay|buy|purchase|hire|rent)/;
 
 // Actions done at something's side (#673): looking closely at it, and a
 // whisper. Out of a fight they need the player beside the target, as anything
@@ -79,8 +79,9 @@ const CLOSE = /^(whisper|examine|inspect|study|read)/;
 
 // Talking with someone (L-757; planning/npc-types.md §4.8): out of a fight it
 // needs them in sight and within TALK_RANGE squares, not beside, as their
-// custom actions do (./custom.js).
-const TALKING = /^(talk|speak|ask|tell|say|greet|chat|question|haggle|bargain)/;
+// custom actions do (./custom.js). So does paying them (L-763).
+const TALKING =
+  /^(talk|speak|ask|tell|say|greet|chat|question|haggle|bargain|pay|buy|purchase|hire|rent)/;
 const TALK_RANGE = 6;
 
 /**
@@ -1223,10 +1224,10 @@ function evaluateGeneric(proposedAction, dice, characterState, canonWorld) {
   // No roll the rules don't call for (#673): looking at what's in plain
   // view, or talking with someone, just happens; persuading, deceiving,
   // searching and the like still roll, as does anything someone resists.
-  if (
-    PLAIN.test(String(verb || '')) &&
-    (proposedAction.params || {}).plausibility !== 'improbable'
-  ) {
+  // Handing money over just happens too, whatever it is called ("give"; L-763),
+  // unless INTERPRET saw a check in it.
+  const { plausibility, pays } = proposedAction.params || {};
+  if ((PLAIN.test(String(verb || '')) || (pays && !proposed)) && plausibility !== 'improbable') {
     return { outcome: 'success', mutations: [], constraints: [] };
   }
   const roll = checks.rollCheck(system, { check: proposed || {}, character, dice });

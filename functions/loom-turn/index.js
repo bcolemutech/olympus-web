@@ -32,6 +32,7 @@ const maps = require('../loom-canon/maps');
 const mapDoors = require('../loom-canon/doors');
 const mapObjects = require('../loom-canon/objects');
 const customs = require('./custom');
+const moneyChanges = require('./money-changes');
 const itemActions = require('./item-actions');
 const storyItems = require('./item-changes');
 const mapPaths = require('../loom-canon/map-paths');
@@ -332,6 +333,8 @@ async function runTurnPipeline(params) {
       typeChanges: told ? told.typeChanges : [],
       // Things given and taken in the story (L-776).
       itemChanges: told ? told.itemChanges : [],
+      // Money moved in it (L-763).
+      moneyChanges: told ? told.moneyChanges : [],
       present: told ? told.present : [],
     });
   }
@@ -707,11 +710,12 @@ async function runTurnPipeline(params) {
     proposedAction = { verb: 'fall', targets: [], params: { feet: Number(action.feet) } };
   } else if (action && action.verb === 'suggested') {
     // One of the GM's suggestions (#673): read from its verb and target when
-    // it names them and needs no roll worked out, else by INTERPRET as typed.
+    // it names them and needs no roll worked out, else by INTERPRET as typed;
+    // by INTERPRET too when it might pay, for only it can say so (L-763).
     actionText = action.text;
     const act = action.act || {};
     proposedAction =
-      act.verb && DIRECT.test(act.verb)
+      act.verb && DIRECT.test(act.verb) && !moneyChanges.mayPay(canonWorld, actionText)
         ? { verb: act.verb, targets: act.target ? [act.target] : [], params: {} }
         : await interpretAction({
             actionText,
@@ -892,6 +896,8 @@ async function runTurnPipeline(params) {
     typeChanges: told.typeChanges || [],
     // Things given and taken in the story (L-776).
     itemChanges: told.itemChanges || [],
+    // Money moved in the story (L-763).
+    moneyChanges: told.moneyChanges || [],
     present: told.present || [],
   });
   return withSuggestion(answer, { saveRef, canonWorld });

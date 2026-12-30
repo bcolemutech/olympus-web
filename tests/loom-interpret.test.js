@@ -240,3 +240,27 @@ describe('interpretAction', () => {
     expect(result.targets).toEqual(['widows-reach']);
   });
 });
+
+describe('an action that pays (L-763)', () => {
+  it('keeps the mark only as true, and says how to give it only where there is money', async () => {
+    const marked = async (pays, canonWorld = CANON_WORLD) => {
+      mockCallGemini.mockResolvedValueOnce({ verb: 'pay', targets: [], params: { pays } });
+      const { params } = await interpretAction({
+        actionText: 'pay the ferryman',
+        canonWorld,
+        save: { location: 'widows-reach', character: { name: 'Tam', items: [] } },
+        worldState: {},
+      });
+      return params;
+    };
+    expect(await marked(true)).toEqual({ pays: true });
+    expect(await marked('yes')).toEqual({});
+    const told = () => mockCallGemini.mock.calls.at(-1)[0].systemInstruction;
+    expect(told()).not.toContain('params.pays');
+    const copper = { id: 'copper', name: 'Copper', kind: 'coin', value: 1, stackable: true };
+    const denominations = [{ itemId: 'copper', name: 'copper', plural: 'coppers' }];
+    await marked(true, { ...CANON_WORLD, items: { copper }, currency: { denominations } });
+    expect(told()).toContain("THE PLAYER'S MONEY: no money.");
+    expect(told()).toContain('params.pays');
+  });
+});

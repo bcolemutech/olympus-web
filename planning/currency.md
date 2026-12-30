@@ -1,6 +1,6 @@
 # The Loom — Currency — Design Document v0.1
 
-**Status:** Decided (2026-10-11); **refreshed 2026-12-30** (§3.1), since items, custom actions and the GM's recorded changes have all shipped since. Sub-issues L-761 to L-766 filed (§6). **L-761 built 2026-12-30:** a world's coins and starting money, over MCP. **L-762 built 2026-12-30:** paying with change, and actions with a price. L-763 is next.
+**Status:** Decided (2026-10-11); **refreshed 2026-12-30** (§3.1), since items, custom actions and the GM's recorded changes have all shipped since. Sub-issues L-761 to L-766 filed (§6). **L-761 built 2026-12-30:** a world's coins and starting money, over MCP. **L-762 built 2026-12-30:** paying with change, and actions with a price. **L-763 built 2026-12-30:** money from the story. L-764 is next.
 **Project:** Olympus (`olympus-dfa00`)
 **Epic:** L-760 (#529)
 **Phase:** 8 — People and trade ([`roadmap.md`](./roadmap.md) §4). **Second of the trade epics:** after inventory (L-770), before businesses (L-780).
@@ -101,7 +101,7 @@ Put to the user before L-761. Items marked † took the recommendation without a
 - **A custom action** (L-743), or one a type gives (L-754), may have `price: { amount, to? }`, paid to the person it is on, else to `to`, else to nobody.
 - **A type's** is `interactionPrices: { interaction: amount }` in `set_npc_types`, paid to the person asked.
 - **On the menu** the price shows in coins, beside any AP. When the player can't afford it, it is greyed with the reason. This is an exception to C9 (hidden when not possible), since a price is worth knowing.
-- **ADJUDICATE** checks it before AP is spent. The rules take it, NARRATE is told it is paid, and the story can't charge for it again: COMMIT refuses coins in `itemChanges` that turn.
+- **ADJUDICATE** checks it before AP is spent. The rules take it, NARRATE is told it is paid, and the story can't charge for it again: COMMIT refuses to move more money that turn.
 
 ### 4.5 Money from the story
 
@@ -112,6 +112,9 @@ Put to the user before L-761. Items marked † took the recommendation without a
   - `force` and `law` take no more than the player has;
   - a gift or a reward always arrives (RC2), but what is stolen from someone is only what they really carry;
   - coins lying in sight are taken from where they lie, never doubled, as items are.
+  - when a price goes unpaid, nothing is handed over that turn either (L-763), or a refused payment would make its goods free.
+- **Paying needs no roll** (L-763): the verb `pay` and its like just happen, within talking distance. Persuading someone with coins still rolls.
+- **NARRATE is told whether the player agrees to pay** this turn, so its story matches what COMMIT will do.
 - **No other path:** narration that mentions money without a change moves nothing.
 - **What the prompts are told:** the player's purse, the world's coins and their ratios, and the values of the items NARRATE may hand over.
 

@@ -14,6 +14,7 @@ const apRules = require('../loom-canon/ap');
 const { attacksOf } = require('../loom-modules/combat/attacks');
 const law = require('./law');
 const itemChanges = require('./item-changes');
+const moneyChanges = require('./money-changes');
 
 /**
  * Stage 2 — INTERPRET (design doc §5).
@@ -67,6 +68,8 @@ function buildSystemInstruction(knownEntities, save, canonWorld, asked = null) {
     attacksSection(canonWorld, save) +
     // What they have and what lies in sight (L-776; ./item-changes.js).
     itemChanges.interpretSection(canonWorld, save) +
+    // Their money, and marking an action that pays (L-763; ./money-changes.js).
+    moneyChanges.interpretSection(canonWorld, save) +
     // The laws where the player stands, and marking a crime (L-753; ./law.js).
     law.interpretSection(canonWorld, save) +
     // Letting time pass (L-374; game time T12).
@@ -460,10 +463,12 @@ async function interpretAction(params) {
     return fallbackProposedAction(actionText);
   }
 
-  const cleaned = withCrime(
-    withTier(
-      withPlausibility(
-        withCheck(raw.params && typeof raw.params === 'object' ? raw.params : {}, resolve)
+  const cleaned = withPays(
+    withCrime(
+      withTier(
+        withPlausibility(
+          withCheck(raw.params && typeof raw.params === 'object' ? raw.params : {}, resolve)
+        )
       )
     )
   );
@@ -508,6 +513,13 @@ function withCrime(params) {
   const { crime, ...rest } = params;
   const clean = law.cleanCrime(crime);
   return clean ? { ...rest, crime: clean } : rest;
+}
+
+// That the action pays, or agrees to (L-763; ./money-changes.js): true, or dropped.
+function withPays(params) {
+  if (!('pays' in params)) return params;
+  const { pays, ...rest } = params;
+  return pays === true ? { ...rest, pays } : rest;
 }
 
 function withCheck(params, resolve) {
