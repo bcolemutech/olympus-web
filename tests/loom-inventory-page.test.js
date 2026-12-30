@@ -19,6 +19,9 @@
  *   - an open chest or someone searched within reach is beside the pack; a
  *     theft someone answers shuts the panel, for the story;
  *   - in town, leaving something for good asks again;
+ *   - in a world with money, what all their coins come to stands above the
+ *     pack, those in bags too, and is right after a payment; a card says what
+ *     a thing is worth in coins (L-764); a world with none shows no money;
  *   - each kind has an icon, a world's own kinds the ordinary one, and an item
  *     with a picture its picture; a letter is read over the panel;
  *   - nothing overflows, and on a touch screen the actions are big enough.
@@ -36,7 +39,7 @@ const { KINDS } = require('../functions/loom-canon/items');
 const { battleView, turnView } = require('../functions/loom-turn/map-view');
 const itemActions = require('../functions/loom-turn/item-actions');
 const { rests } = require('../functions/loom-modules/combat');
-const { carried } = require('../functions/loom-modules/items');
+const { carried, purse } = require('../functions/loom-modules/items');
 const { STOCKED, ITEMS, GEAR, STAT_BLOCKS, ODO } = require('./helpers/stocked');
 const weapons = require('./helpers/weapons');
 const { serveFixtures } = require('./helpers/fixture-server');
@@ -95,7 +98,7 @@ const clone = (value) => JSON.parse(JSON.stringify(value));
  */
 function gameOf(
   system,
-  { items = THINGS, open = true, town = false, fallen = false, more = {} } = {}
+  { items = THINGS, open = true, town = false, fallen = false, more = {}, currency = null } = {}
 ) {
   const world = {
     system,
@@ -108,6 +111,7 @@ function gameOf(
     regions: {},
     lore: {},
     items: { ...ITEMS, ...GEAR, ...more },
+    ...(currency ? { currency } : {}),
     statBlocks: STAT_BLOCKS,
   };
   const save = {
@@ -148,6 +152,12 @@ function gameOf(
     game.sent.push(data.action);
     if (game.hold) await game.hold;
     if (game.fails) throw new Error(game.fails);
+    // Typed: the story takes a price (functions/loom-turn/money-changes.js).
+    if (data.actionText) {
+      const { mutations } = purse.pay(world, save, { amount: Number(data.actionText) });
+      apply(mutations);
+      return { narration: 'You pay.', itemLines: ['You paid.'] };
+    }
     if (data.action.verb === 'rest') {
       const r = rests.rest(world, save, data.action.rest, { dice: () => 1 });
       if (r.refused) return { narration: r.refused, refused: true };
@@ -570,6 +580,109 @@ onPage(
     expect(await page.textContent('.loom-inv-about')).toBe('Hums.');
   }
 );
+
+// ── Money (L-764; planning/currency.md §4.6) ────────────────────────────
+
+const coin = (id, name, value) => ({
+  id,
+  name,
+  kind: 'coin',
+  description: '',
+  value,
+  weight: 0,
+  stackable: true,
+});
+const MONEY = {
+  more: {
+    copper: coin('copper', 'Copper piece', 1),
+    penny: coin('penny', 'Silver penny', 10),
+    crown: coin('crown', 'Gold crown', 200),
+    shield: { ...GEAR.shield, value: 32 },
+    chip: { ...CHIP, slot: undefined, value: 0 },
+  },
+  currency: {
+    denominations: [
+      { itemId: 'crown', name: 'gold crown', plural: 'gold crowns' },
+      { itemId: 'penny', name: 'silver penny', plural: 'silver pennies' },
+      { itemId: 'copper', name: 'copper', plural: 'coppers' },
+    ],
+    starting: 0,
+  },
+  items: [
+    { id: 'i1', itemId: 'crown', qty: 2, where: 'pack' },
+    { id: 'i2', itemId: 'pouch', qty: 1, where: 'pack' },
+    { id: 'i3', itemId: 'penny', qty: 3, where: 'i2' },
+    { id: 'i4', itemId: 'copper', qty: 4, where: 'i2' },
+    { id: 'i5', itemId: 'shield', qty: 1, where: 'pack' },
+    { id: 'i6', itemId: 'chip', qty: 1, where: 'pack' },
+  ],
+};
+
+describe.each(SYSTEMS)('money in the panel under %s', (id) => {
+  const rich = () => gameOf(BUILT_IN[id], MONEY);
+  const purseOf = (page) => page.textContent('#loom-inventory-purse');
+  const facts = (page) => page.textContent('.loom-inv-facts');
+
+  describe.each(Object.keys(SCREENS))('on a %s', (screen) => {
+    onPage(
+      'the total is above the pack, bags counted, and a thing’s worth is in coins',
+      rich,
+      async (page) => {
+        expect(await purseOf(page)).toBe('Money: 2 gold crowns, 3 silver pennies, 4 coppers');
+        const laid = await page.evaluate(() => {
+          const box = (s) => document.querySelector(s).getBoundingClientRect();
+          const purse = box('#loom-inventory-purse');
+          const body = document.querySelector('.loom-inv-body');
+          return {
+            above: purse.bottom <= box('#loom-inventory-grid').top,
+            within: purse.right <= box('.loom-inv-body').right,
+            sideways: body.scrollWidth > body.clientWidth,
+          };
+        });
+        expect(laid).toEqual({ above: true, within: true, sideways: false });
+        await press(page, screen, thing('i5'));
+        expect(await facts(page)).toMatch(/ · Worth 3 silver pennies, 2 coppers$/);
+        // A coin in the next smaller, and nothing for what is worth nothing.
+        await press(page, screen, thing('i1'));
+        expect(await facts(page)).toBe('Coin · Worth 20 silver pennies each');
+        await press(page, screen, thing('i6'));
+        expect(await facts(page)).not.toContain('Worth');
+      },
+      screen
+    );
+  });
+
+  onPage('the total is right after a payment, and when coins are left', rich, async (page) => {
+    await page.evaluate(() => Loom.play.submitTurn('35'));
+    await page.waitForFunction(() =>
+      document.getElementById('loom-inventory-purse').textContent.includes('1 gold crown,')
+    );
+    // 434 less 35.
+    expect(await purseOf(page)).toBe('Money: 1 gold crown, 19 silver pennies, 9 coppers');
+    // By the keyboard: the crowns, their card, and left where they stand.
+    await page.focus(thing('i1'));
+    await page.keyboard.press('Enter');
+    const labels = await actions(page);
+    const drop = labels.findIndex((l) => /^Drop/.test(l));
+    expect(drop).toBeGreaterThanOrEqual(0);
+    await page.focus(`#loom-inventory-card .loom-inv-action:nth-child(${drop + 1})`);
+    await page.keyboard.press('Enter');
+    await page.waitForFunction(
+      () => !document.getElementById('loom-inventory-purse').textContent.includes('crown')
+    );
+  });
+
+  onPage(
+    'an empty purse says so, and a world with no currency shows none',
+    () => gameOf(BUILT_IN[id], { ...MONEY, items: MONEY.items.slice(4) }),
+    async (page, game) => {
+      expect(await purseOf(page)).toBe('Money: 0 coppers');
+      delete game.world.currency;
+      await page.evaluate(() => Loom.map.load());
+      await page.waitForFunction(() => !document.getElementById('loom-inventory-purse'));
+    }
+  );
+});
 
 onPage(
   'a letter is read over the panel, and Escape shuts only the letter',

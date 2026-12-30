@@ -21,6 +21,7 @@
  *   amountOf(world, list)     what the coins in a list of things come to
  *   say(world, amount)        "2 gold crowns, 3 silver pennies, 4 coppers"
  *   listed(world, list)       the coins in a list, as they are, in those words
+ *   worthOf(world, item)      what an item, or a coin, is worth, in words
  *   named(world, text)        the coin an id or a name means, or null
  *   exchange(world, sums)     which coins change hands to pay an amount (L-762)
  *   startingOf(world)         a new character's coins
@@ -133,6 +134,20 @@ function say(world, amount) {
   return listed(world, fewest(world, amount)) || `0 ${coins[coins.length - 1].plural}`;
 }
 
+/**
+ * What one of an item is worth, in words: a coin in the next smaller ("10
+ * coppers"); '' for something worth nothing, the smallest coin, or in a world
+ * with no currency.
+ */
+function worthOf(world, { id, value }) {
+  const coins = coinsOf(world);
+  if (!coins.length || !whole(value) || !value) return '';
+  const own = coins.findIndex((c) => c.itemId === id);
+  if (own < 0) return say(world, value);
+  const next = coins[own + 1];
+  return next ? listed(world, [{ itemId: next.itemId, qty: value / next.value }]) : '';
+}
+
 /** The coin an item's id, or a name of one or several, means; or null. */
 function named(world, text) {
   const key = items.nameKey(String(text || ''));
@@ -233,6 +248,7 @@ module.exports = {
   amountOf,
   listed,
   say,
+  worthOf,
   named,
   exchange,
   startingOf,

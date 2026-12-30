@@ -9,8 +9,10 @@
   //   system beside a figure, the pack as a grid of icons under a weight bar,
   //   and each bag they carry as a tab. An open container or someone searched
   //   within reach (Loom.battle.nearby) is shown beside the pack.
+  // - Above the pack, what all their coins come to (`carrying.purse`, L-764;
+  //   planning/currency.md §4.6), in a world with money.
   // - Choosing a thing shows its card: its picture, what it is, weighs and is
-  //   worth, and what can be done with it. Dragging it onto a slot, the pack,
+  //   worth, in the world's coins, and what can be done with it. Dragging it onto a slot, the pack,
   //   a tab or the chest does the same moves; everything is on the card, so
   //   nothing needs dragging (touch, keyboard).
   // - Every move is one of the click actions (actions.js, L-774), found here
@@ -384,6 +386,16 @@
     </section>`;
   }
 
+  // Their money, in the world's coins as the server words it (L-764): those in
+  // bags too, and whatever they come to, as the fewest coins.
+  function Purse(props) {
+    if (!props.carrying.purse) return null;
+    return html`<p class="loom-inv-purse" id="loom-inventory-purse">
+      <${Icon} item=${{ kind: 'coin' }} />
+      <span><span class="loom-inv-unseen">Money: </span>${props.carrying.purse}</span>
+    </p>`;
+  }
+
   // What it all weighs, against what they can carry (RI7): over it, moving
   // costs double; at twice it, nothing more can be picked up.
   function Weight(props) {
@@ -468,7 +480,9 @@
         weightOf(item) + ' ' + c.unit + (item.qty > 1 ? ' (' + item.weight + ' each)' : '')
       );
     }
-    if (item.value) facts.push('Worth ' + item.value + (item.qty > 1 ? ' each' : ''));
+    // In coins (L-764); a bare number only in a world with none.
+    var worth = item.worth || (c.purse ? '' : item.value);
+    if (worth) facts.push('Worth ' + worth + (item.qty > 1 ? ' each' : ''));
     if (item.capacity) {
       var held2 = insideOf(c, item.id).reduce(function (sum, i) {
         return sum + weightOf(i);
@@ -716,6 +730,7 @@
         <div class="loom-rules-body loom-inv-body">
           <${Slots} panel=${panel} />
           <section class="loom-inv-pack" aria-label="What you carry">
+            <${Purse} carrying=${carrying} />
             <${Weight} carrying=${carrying} apOff=${Boolean(ctx.turn && ctx.turn.apOff)} />
             <${Tabs} tabs=${tabs} tab=${shown} onTab=${setTab} panel=${panel} />
             <${Grid}

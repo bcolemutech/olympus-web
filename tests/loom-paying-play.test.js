@@ -255,6 +255,8 @@ describe.each(Object.keys(mockCases))('an action with a price under %s', (id) =>
       '- You pay Mira 6 coppers, handing over 1 silver penny and getting 4 coppers back.'
     );
     expect(mockPrompts[0]).toContain('PAID: the rules have taken its price');
+    // One line for the journal, whatever the GM tried (L-764).
+    expect(answer.itemLines).toEqual(['You paid 6 coppers to Mira.']);
     // 3 of Mira's own and one the world made up.
     const save = await dataOf(ref);
     expect(coinsOf(save.character.items)).toEqual({ copper: 4 });

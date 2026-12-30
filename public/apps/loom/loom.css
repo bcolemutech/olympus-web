@@ -2445,6 +2445,21 @@ body.loom-playing .app-divider {
   margin-top: 0;
 }
 
+.loom-inv-purse {
+  position: relative;
+  display: flex;
+  gap: 0.5rem;
+  align-items: center;
+  margin: 0 0 0.6rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.loom-inv-purse .loom-inv-icon {
+  flex: none;
+  width: 1.4rem;
+  height: 1.4rem;
+}
+
 .loom-inv-weight {
   display: grid;
   grid-template-columns: auto 1fr;

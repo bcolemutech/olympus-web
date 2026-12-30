@@ -316,7 +316,10 @@ async function commitTurn(params) {
       mark: money.agreed(proposedAction, resolution),
     });
     const given = story.apply(here, save, asked.items, { ...moving, unpaid: moved.unpaid });
-    const lines = moved.lines.concat(given.lines);
+    // A price the rules took (L-762) is told as any payment is (L-764).
+    const lines = (resolution.payments || [])
+      .map((payment) => money.paidLine(here, payment))
+      .concat(moved.lines, given.lines);
 
     const recorded = Object.assign(
       {},
