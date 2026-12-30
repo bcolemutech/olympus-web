@@ -73,7 +73,7 @@ Settled with the user through the trade questionnaire (2026-10-11), plus the int
   - `services: [{ id: 'room' | 'meal' | 'passage', price, to? }]`;
   - `hours: { open, close } | 'dawn-dusk'`.
 - **Stock** sits in a locked container at the place, so it is a real container (L-770) that theft can open later.
-- **The till** is coins in that container, so the business pays and makes change with `pay` (L-760).
+- **The till** is coins in that container, so the business pays and makes change with `pay` (L-760), strictly: it can run out, and then the smallest overpayment is offered (currency RC2).
 - **The proprietor** must have a type that fits: merchant, innkeeper, crafter or priest, or any type a world marks as trading.
 
 ### 4.2 Defaults and MCP
