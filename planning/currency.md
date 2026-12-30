@@ -1,6 +1,6 @@
 # The Loom — Currency — Design Document v0.1
 
-**Status:** Decided (2026-10-11); **refreshed 2026-12-30** (§3.1), since items, custom actions and the GM's recorded changes have all shipped since. Sub-issues L-761 to L-766 filed (§6). **L-761 built 2026-12-30:** a world's coins and starting money, over MCP. **L-762 built 2026-12-30:** paying with change, and actions with a price. **L-763 built 2026-12-30:** money from the story. **L-764 built 2026-12-30:** showing money. L-765 is next, once this is deployed.
+**Status:** Decided (2026-10-11); **refreshed 2026-12-30** (§3.1), since items, custom actions and the GM's recorded changes have all shipped since. Sub-issues L-761 to L-766 filed (§6). **L-761 built 2026-12-30:** a world's coins and starting money, over MCP. **L-762 built 2026-12-30:** paying with change, and actions with a price. **L-763 built 2026-12-30:** money from the story. **L-764 built 2026-12-30:** showing money. **L-765 done 2026-12-30:** the three worlds' coins and values (§4.7). L-766, the hand test, is next.
 **Project:** Olympus (`olympus-dfa00`)
 **Epic:** L-760 (#529)
 **Phase:** 8 — People and trade ([`roadmap.md`](./roadmap.md) §4). **Second of the trade epics:** after inventory (L-770), before businesses (L-780).
@@ -131,7 +131,22 @@ Put to the user before L-761. Items marked † took the recommendation without a
 - **The Corpse Tide:** copper bit; silver mark (10 copper bits); gold crown (10 silver marks). Its text names no coin, so these are new.
 - **Nisia:** penny (today's Stapland penny); shilling (12 pennies); crown (5 shillings).
 
-Set in L-765, with starting money, a value on every item, and purses for the people of the first two.
+**As set (L-765, 2026-12-30).** Values are in each world's smallest coin.
+
+- **The Border March** starts a character with 45 coppers (4 silver pennies, 5 coppers), about a week at 6 a day. Coins are on 20 of its people, on the figures of nine maps, and in a keg, two bone piles and the Fallen Oak's hidden cache. Mag Arden sharpens a blade for 1 copper, or for a goblin ear (an action of its own). The Drowned Rat's dice game has no price: a priced action moves no other money that turn, and the game has to pay out winnings.
+- **The Corpse Tide** starts one with 85 copper bits (8 silver marks, 5 copper bits), since prices are high there. Coins are on 26 of its 28 people (not Elder Thalion or Elder Rowan), on 14 stat blocks, on the lost adventurers of Shadowfen, and in eight chests. It has no custom actions, so nothing to price.
+- **Nisia** starts one with nothing. The Stapland penny kept its id and its 562 places; the shilling and crown are new, and on nobody yet, so they come up only as change. Filed imperial silver is worth 24 pennies, slate-money 1, a silver ingot 1,200 and a Cedar Guild debt-note 12, all goods that don't count in a purse. None of its places or maps has a custom action.
+
+**Can't be bought** (worth 0):
+
+- **The Border March (9):** the back-room, bone-door and shackle keys; Hobb's list, Rennick's letter, Aldric's orders and Odo's note; the saint's medal; sling stones.
+- **The Corpse Tide (17):** the harbour strongbox key, Lyra's case key and the High Priestess's key; the Lastwall night reports, Old Garrett's tally stick, the Precursor tablets, the rubbings of the desert carvings, Sister Maren's Book of Names, Thalion's records, the court mages' notes, the dismissed scout's report, the granary ledger, the priest's diary, the record of volunteers and the ritual fragments; the King's Seal; the First Caster's Chain.
+- **Nisia (44):**
+  - its 14 keys;
+  - 15 papers: the forester's log, the harbour ledger, the leaf from the Drowned Register, the lost dispatch case, the barge manifests, the message out of a loaf, Old Tobin's moon tables, Pip's notebook, Sir Edric Hale's letters, the surveyor's notebook, the drowned ledger, the gaol book, the King's notes, the Lord Treasurer's private tally and Wenna's lantern tally;
+  - what a star brings with it: the Wanderlust Ledger and the starflare;
+  - the Wonders' gifts: the bead of living amber, the empty star-jar, the moonrise pearl, the raindrop that never lands, the sky-whale's feather, the windfall seed, your own sack and afternoon-dust;
+  - forged slate-money, the votive ship, the old imperial sword, the pitch-bottomed measure, and resin tears, which the tappers won't sell.
 
 ---
 
