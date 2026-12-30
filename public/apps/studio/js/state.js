@@ -74,6 +74,8 @@
     character: 'Token',
     statBlock: 'Token',
     figure: 'Token',
+    playerToken: 'Player portrait',
+    item: 'Item',
   };
 
   // Upload limits, mirrored from storage.rules (the server checks them too).

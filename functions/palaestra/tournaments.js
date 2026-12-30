@@ -246,10 +246,38 @@ function blockedMessage(t, node, names) {
   return `${node.id} of ${t.name} has started${who ? ` (${who})` : ''}: void it first.`;
 }
 
-// Where a node's winner went, in words for a message: "goes on to W3-1".
-function onward(plan, node) {
-  if (!node.nextWin) return null;
-  return node.nextWin.node;
+// Where a decided node sent one of its players, in words for a message:
+// "W3-1", or "W3-1, with a walkover in W2-2" when a match on the way was walked
+// over already, so the match named is the one they are really in (#1096). Null
+// for a player it sends nowhere.
+function onward(plan, node, playerId) {
+  const byId = Object.fromEntries(plan.nodes.map((nd) => [nd.id, nd]));
+  let link = node.winnerId === playerId ? node.nextWin : node.nextLose;
+  if (!link) return null;
+  const walked = [];
+  for (let nd = byId[link.node]; nd.walkover && nd.winnerId === playerId && nd.nextWin; ) {
+    walked.push(nd.id);
+    link = nd.nextWin;
+    nd = byId[link.node];
+  }
+  if (!walked.length) return link.node;
+  return `${link.node}, with ${walked.length === 1 ? 'a walkover' : 'walkovers'} in ${walked.join(' and ')}`;
+}
+
+// The grand final's reset, in words, when this node's result brought it (§8.2):
+// the losers'-side player won GF, so both have lost once and GF2 is played.
+function resetText(plan, node, names) {
+  if (node.id !== 'GF') return '';
+  const reset = plan.nodes.find((nd) => nd.id === 'GF2');
+  if (!reset || reset.done) return '';
+  const [a, b] = [reset.slotA, reset.slotB].map((pid) => names[pid] || pid);
+  return ` The bracket resets: ${a} and ${b} play again in ${reset.id}.`;
+}
+
+// What a bracket match's result did for its winner, as the end of a message.
+function onwardText(plan, node, names) {
+  const to = onward(plan, node, node.winnerId);
+  return to ? ` ${names[node.winnerId]} goes on to ${to}.` : resetText(plan, node, names);
 }
 
 // A tournament as the connector shows it: its matches with names, the ready
@@ -696,8 +724,11 @@ function createTournamentService({
           (live ? `, conceding ${node.id} to ${names[opponent]}` : '') +
           ': every match left is a walkover.';
       } else {
-        text = `${name} forfeited ${node.id} of ${t.name}${live ? ', the live match' : ''}: ${names[opponent]} goes on${decided.nextWin && !move.done ? ` to ${decided.nextWin.node}` : ''}.`;
-        if (decided.nextLose) text += ` ${name} drops to ${decided.nextLose.node}.`;
+        const to = move.done ? null : onward(move.bracket, decided, opponent);
+        const drops = onward(move.bracket, decided, playerId);
+        text = `${name} forfeited ${node.id} of ${t.name}${live ? ', the live match' : ''}: ${names[opponent]} goes on${to ? ` to ${to}` : ''}.`;
+        if (drops) text += ` ${name} drops to ${drops}.`;
+        text += resetText(move.bracket, decided, names);
       }
       if (move.done) {
         text += champion ? ` ${names[champion]} wins ${t.name}.` : ` ${t.name} is over.`;
@@ -812,7 +843,7 @@ module.exports = {
   blockedMessage,
   notLive,
   stampReady,
-  onward,
+  onwardText,
   describe,
   TOURNAMENTS,
   WAIT_DAYS_DEFAULT,

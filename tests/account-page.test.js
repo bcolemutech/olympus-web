@@ -9,7 +9,11 @@
  *   - a password is changed after entering the old one, and is refused without it;
  *   - 11 characters, a mismatch and a breached password are refused, and change nothing;
  *   - a reset through /account/action sets a password, once;
- *   - the Grand Hall and every app's header link to the page.
+ *   - the Grand Hall and every app's header link to the page;
+ *   - an authenticator app (S-403 / #1056) is set up from the key and a code
+ *     from a test TOTP generator, asked for before a password change, and
+ *     removed, each after signing in again (helpers/totp-identity.js stands in
+ *     for Google's side: the emulator has no TOTP).
  *
  * Run: firebase emulators:exec --only auth,firestore,storage --project demo-olympus-rules-test "cd tests && npx jest account-page"
  */
@@ -18,6 +22,7 @@ const crypto = require('crypto');
 const fs = require('fs');
 const path = require('path');
 const { serveFixtures } = require('./helpers/fixture-server');
+const { standInTotp, totpCode } = require('./helpers/totp-identity');
 
 let chromium = null;
 try {
@@ -96,7 +101,7 @@ describe('links to the Account page', () => {
   }
 
   // Chrome with the config and the breach list stubbed; the SDK and pages are the real ones.
-  async function open(url) {
+  async function open(url, extra) {
     const context = await browser.newContext({ viewport: { width: 900, height: 900 } });
     const page = await context.newPage();
     const errors = [];
@@ -130,6 +135,7 @@ describe('links to the Account page', () => {
         body: lines.join('\r\n'),
       });
     });
+    if (extra) await extra(page);
     await page.goto(url);
     return { context, page, errors, asked };
   }
@@ -289,6 +295,248 @@ describe('links to the Account page', () => {
       expect(await label('short')).toBe('Too short');
       expect(await label('twelve words')).toBe('Okay');
       expect(await label('a rather longer pass phrase')).toBe('Strong');
+      await context.close();
+    });
+  });
+
+  describe('the authenticator app', () => {
+    const admin = async (body) => {
+      const res = await fetch(
+        `http://${AUTH_HOST}/identitytoolkit.googleapis.com/v1/projects/${PROJECT}/accounts:update`,
+        {
+          method: 'POST',
+          headers: { 'content-type': 'application/json', authorization: 'Bearer owner' },
+          body: JSON.stringify(body),
+        }
+      );
+      expect(res.ok).toBe(true);
+    };
+
+    // An account with a password, its address confirmed unless said otherwise,
+    // signed in on the Account page; `enrolled`: with an authenticator already.
+    async function start({ confirmed = true, enrolled = false } = {}) {
+      const email = await makeUser();
+      const { localId } = await (
+        await identity('accounts:signInWithPassword', { email, password: OLD })
+      ).json();
+      if (confirmed) await admin({ localId, emailVerified: true });
+      const totp = standInTotp();
+      const ctx = await open(`${origin}/account/action/index.html`, totp.route);
+      const { page } = ctx;
+      await page.waitForFunction(() => window.OlympusSignIn);
+      await page.evaluate(
+        async ({ email, password }) => {
+          const { signInWithEmailAndPassword } = await import('/vendor/firebase/firebase-auth.js');
+          await signInWithEmailAndPassword(await window.OlympusSignIn.ready, email, password);
+        },
+        { email, password: OLD }
+      );
+      const secret = enrolled ? totp.enrol(localId) : null;
+      await page.goto(`${origin}/account/index.html`);
+      await page.waitForSelector('#account:not(.hidden)');
+      return { ...ctx, email, localId, totp, secret };
+    }
+
+    async function signInAgain(page, password = OLD) {
+      await page.waitForSelector('#confirm-dialog[open]');
+      await page.fill('#confirm-password-again', password);
+      await page.click('#confirm-btn');
+    }
+    async function giveCode(page, code) {
+      await page.waitForSelector('#confirm-code-form:not(.hidden) [type="submit"]:enabled');
+      await page.fill('#confirm-code', code);
+      await page.click('#confirm-code-form [type="submit"]');
+    }
+    const notice = async (page) => {
+      await page.waitForSelector('#notice:not(.hidden)');
+      return page.textContent('#notice');
+    };
+    // A code the generator does not show now, nor in the windows either side.
+    const wrongCode = (secret) => {
+      const near = [-60000, -30000, 0, 30000, 60000].map((d) => totpCode(secret, Date.now() + d));
+      return ['000000', '111111', '222222', '333333', '444444', '555555'].find(
+        (c) => !near.includes(c)
+      );
+    };
+
+    test('the test generator agrees with RFC 6238', () => {
+      const rfc = 'GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ';
+      expect(totpCode(rfc, 59000)).toBe('287082');
+      expect(totpCode(rfc, 1111111109000)).toBe('081804');
+      expect(totpCode(rfc, 20000000000000)).toBe('353130');
+    });
+
+    test('is set up from the key shown and a first code; a wrong code is refused', async () => {
+      if (!browser) return;
+      const { context, page, errors, email, localId, totp } = await start();
+      await page.click('#totp-start');
+      await signInAgain(page);
+      await page.waitForSelector('#totp-setup:not(.hidden)');
+      expect(await page.locator('#totp-qr svg path').count()).toBe(1);
+      const secret = (await page.textContent('#totp-key')).replace(/\s/g, '');
+      const uri = new URL(await page.getAttribute('#totp-link', 'href'));
+      expect(uri.protocol).toBe('otpauth:');
+      expect(decodeURIComponent(uri.pathname)).toContain(`Olympus:${email}`);
+      expect(uri.searchParams.get('secret')).toBe(secret);
+      expect(uri.searchParams.get('issuer')).toBe('Olympus');
+
+      await page.fill('#totp-code', '12345');
+      await page.click('#totp-form [type="submit"]');
+      expect(await errorText(page)).toMatch(/6 digits/);
+      await page.fill('#totp-code', wrongCode(secret));
+      await page.click('#totp-form [type="submit"]');
+      await page.waitForFunction(() =>
+        /not right/.test(document.getElementById('error').textContent)
+      );
+      expect(totp.factorOf(localId)).toBeUndefined();
+
+      await page.fill('#totp-code', totpCode(secret));
+      await page.fill('#totp-name', 'My phone');
+      await page.click('#totp-form [type="submit"]');
+      expect(await notice(page)).toMatch(/set up/);
+      expect(totp.factorOf(localId)).toMatchObject({ secret, displayName: 'My phone' });
+      expect(await page.textContent('#how-list')).toContain('My phone');
+      expect(await page.isVisible('#totp-on')).toBe(true);
+      // The key is not left in the page.
+      expect(await page.textContent('#totp-setup')).not.toContain(secret.slice(0, 4));
+      expect(errors).toEqual([]);
+
+      await page.reload();
+      await page.waitForSelector('#totp-on:not(.hidden)');
+      expect(await page.textContent('#totp-name-shown')).toBe('My phone');
+      await context.close();
+    });
+
+    test('an admin is told what it opens, and opens it with a code (S-406)', async () => {
+      if (!browser) return;
+      const { context, page, errors, localId, totp } = await start();
+      expect(await page.isVisible('#strong-card')).toBe(false); // not an admin
+      await admin({ localId, customAttributes: JSON.stringify({ admin: true }) });
+      await page.evaluate(() => window.OlympusSignIn.getIdToken(true));
+      await page.reload();
+      await page.waitForSelector('#strong-card:not(.hidden)');
+      expect(await page.textContent('#strong-how')).toMatch(/Add a passkey or an authenticator/);
+      expect(await page.isVisible('#strong-btn')).toBe(false);
+
+      await page.click('#totp-start');
+      await signInAgain(page);
+      await page.waitForSelector('#totp-setup:not(.hidden)');
+      const key = (await page.textContent('#totp-key')).replace(/\s/g, '');
+      await page.fill('#totp-code', totpCode(key));
+      await page.click('#totp-form [type="submit"]');
+      // Set up, it still has to be used.
+      await page.waitForSelector('#strong-btn:not(.hidden)');
+      expect(await page.textContent('#strong-how')).toMatch(/Sign in again with its code/);
+      await page.click('#strong-btn');
+      await signInAgain(page);
+      await giveCode(page, totpCode(totp.factorOf(localId).secret));
+      await page.waitForSelector('#strong-card', { state: 'hidden' });
+      expect(await notice(page)).toMatch(/admin tools are open/);
+      expect(errors).toEqual([]);
+      await context.close();
+    });
+
+    test('is not set up without signing in again', async () => {
+      if (!browser) return;
+      const { context, page, totp } = await start();
+      await page.click('#totp-start');
+      await signInAgain(page, 'not the password at all');
+      await page.waitForSelector('#confirm-error:not(.hidden)');
+      expect(await page.textContent('#confirm-error')).toMatch(/not right/);
+      await page.keyboard.press('Escape');
+      await page.waitForSelector('#confirm-dialog', { state: 'hidden' });
+      await page.waitForSelector('#totp-start:enabled');
+      expect(await page.isVisible('#totp-setup')).toBe(false);
+      expect(totp.calls).toEqual([]);
+      await context.close();
+    });
+
+    test('asks for the address to be confirmed first', async () => {
+      if (!browser) return;
+      const { context, page, email, localId, totp } = await start({ confirmed: false });
+      await page.click('#totp-start');
+      await page.waitForSelector('#totp-verify:not(.hidden)');
+      await page.click('#totp-verify-send');
+      expect(await notice(page)).toContain(email);
+      await page.click('#totp-verify-done');
+      expect(await errorText(page)).toMatch(/not confirmed yet/);
+      expect(totp.calls).toEqual([]);
+      await admin({ localId, emailVerified: true });
+      await page.click('#totp-verify-done');
+      await signInAgain(page);
+      await page.waitForSelector('#totp-setup:not(.hidden)');
+      await context.close();
+    });
+
+    test('says so while the project has not turned it on', async () => {
+      if (!browser) return;
+      const { context, page, totp } = await start();
+      totp.options.on = false;
+      await page.click('#totp-start');
+      await signInAgain(page);
+      expect(await errorText(page)).toMatch(/not turned on/);
+      await context.close();
+    });
+
+    test('is removed after the password and a code; a wrong code removes nothing', async () => {
+      if (!browser) return;
+      const { context, page, errors, localId, totp, secret } = await start({ enrolled: true });
+      await page.click('#totp-remove');
+      await signInAgain(page);
+      await giveCode(page, wrongCode(secret));
+      await page.waitForSelector('#confirm-error:not(.hidden)');
+      expect(await page.textContent('#confirm-error')).toMatch(/not right/);
+      expect(totp.factorOf(localId)).toBeDefined();
+      await giveCode(page, totpCode(secret));
+      expect(await notice(page)).toMatch(/removed/);
+      expect(totp.factorOf(localId)).toBeUndefined();
+      expect(await page.isVisible('#totp-off')).toBe(true);
+      expect(await page.textContent('#how-list')).not.toContain('My phone');
+      expect(errors).toEqual([]);
+      await context.close();
+    });
+
+    test('giving up at the code removes nothing, and it can be tried again', async () => {
+      if (!browser) return;
+      const { context, page, localId, totp, secret } = await start({ enrolled: true });
+      await page.click('#totp-remove');
+      await signInAgain(page);
+      await page.waitForSelector('#confirm-code-form:not(.hidden)');
+      await page.click('#confirm-cancel');
+      await page.waitForSelector('#totp-remove:enabled');
+      expect(totp.factorOf(localId)).toBeDefined();
+      await page.click('#totp-remove');
+      await signInAgain(page);
+      await giveCode(page, totpCode(secret));
+      expect(await notice(page)).toMatch(/removed/);
+      await context.close();
+    });
+
+    test('says it is removed when Google ends the session with it', async () => {
+      if (!browser) return;
+      const { context, page, totp, secret } = await start({ enrolled: true });
+      totp.options.endSessionOnRemove = true;
+      await page.click('#totp-remove');
+      await signInAgain(page);
+      await giveCode(page, totpCode(secret));
+      expect(await notice(page)).toMatch(/removed\. Sign in again/);
+      expect(await page.isVisible('#totp-remove')).toBe(false);
+      await context.close();
+    });
+
+    test('its code is asked for before a password change', async () => {
+      if (!browser) return;
+      const { context, page, email, secret } = await start({ enrolled: true });
+      await submitChange(page, OLD, NEW);
+      await page.waitForSelector('#confirm-code-form:not(.hidden)');
+      expect(await page.isVisible('#confirm-first')).toBe(false);
+      await page.click('#confirm-cancel');
+      await page.waitForSelector('#password-btn:enabled');
+      expect(await canSignIn(email, NEW)).toBe(false);
+      await submitChange(page, OLD, NEW);
+      await giveCode(page, totpCode(secret));
+      expect(await notice(page)).toMatch(/changed/);
+      expect(await canSignIn(email, NEW)).toBe(true);
       await context.close();
     });
   });

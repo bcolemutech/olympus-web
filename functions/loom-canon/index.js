@@ -131,6 +131,7 @@ const ENTITY_COLLECTIONS = [
   'places',
   'battleMaps', // battle maps of places and points of interest (L-351; ./maps.js)
   'statBlocks', // named stat blocks characters and figures name (L-393; ./stat-blocks.js)
+  'items', // its catalog of items (L-771; ./items.js)
   'maps', // maps inside maps, any depth (L-901; ./levels.js)
 ];
 const LOADABLE_STATUSES = ['draft', 'published'];
@@ -215,6 +216,11 @@ async function readFirestoreWorld(db, worldId, meta) {
     // built-in types, and its laws (RU4), text, where no realm has its own.
     npcTypes: meta.npcTypes || {},
     laws: meta.laws || '',
+    // Its items (L-771; ./items.js): what a character can carry, { unit,
+    // limit }, or null where it isn't set, and item kinds of its own. The
+    // catalog is `items`; a new character's gear, `rules.startingItems`.
+    carry: meta.carry || null,
+    itemKinds: Array.isArray(meta.itemKinds) ? meta.itemKinds : [],
   };
   ENTITY_COLLECTIONS.forEach(function (name, i) {
     world[name] = {};

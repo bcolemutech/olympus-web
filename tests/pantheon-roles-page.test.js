@@ -77,7 +77,7 @@ function stub({ users }) {
     uid: 'olympus-admin',
     displayName: 'Admin',
     email: 'admin@example.com',
-    getIdTokenResult: () => Promise.resolve({ claims: { admin: true } }),
+    getIdTokenResult: () => Promise.resolve({ claims: { admin: true, passkey: true } }),
   };
   window.firebase = {
     auth: () => ({ onAuthStateChanged: (cb) => cb(user), signOut: () => Promise.resolve() }),

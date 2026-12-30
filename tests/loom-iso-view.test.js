@@ -462,14 +462,15 @@ describe('the isometric view (L-951)', () => {
       const endFloor = await page.evaluate(([p]) => window.Loom.battle.floorPoint(p), [end]);
       expect(Math.hypot(endFloor.x - target.x, endFloor.y - target.y)).toBeLessThan(0.5);
       // The goblin's turn: it steps west and strikes; its card over its token.
-      await page.evaluate(() =>
-        window.Loom.battle.playOut([
-          {
-            id: 'gob',
-            points: [{ x: 87.5, y: 27.5 }],
-            attack: { hit: true, damage: 3, card: { total: 15, difficulty: 12 } },
-          },
-        ])
+      await page.evaluate(
+        () =>
+          void window.Loom.battle.playOut([
+            {
+              id: 'gob',
+              points: [{ x: 87.5, y: 27.5 }],
+              attack: { hit: true, damage: 3, card: { total: 15, difficulty: 12 } },
+            },
+          ])
       );
       // Caught in the same page call that sees the card, since a card is shown
       // only while its attack plays and a slow machine can let it go in between.
@@ -492,6 +493,64 @@ describe('the isometric view (L-951)', () => {
       expect(Math.abs(card.x - token.x)).toBeLessThan(1);
       expect(card.y).toBeLessThan(token.y);
       await page.waitForFunction(() => !window.Loom.battle.playing(), null, { timeout: 20000 });
+      // One the map hadn't drawn yet, as in an ambush (L-778): over where it stood.
+      await page.evaluate(
+        () =>
+          void window.Loom.battle.playOut([
+            {
+              id: 'unseen',
+              name: 'The archer',
+              path: [],
+              from: { x: 17, y: 5 },
+              attack: { hit: true, damage: 7, card: { total: 15, difficulty: 14 } },
+            },
+          ])
+      );
+      const shot = await page.waitForFunction(
+        () => {
+          const [over] = window.Loom.battle.drawn().cards;
+          return over ? over.text : false;
+        },
+        null,
+        { timeout: 20000 }
+      );
+      expect(await shot.jsonValue()).toBe('15 vs 14 · hit 7');
+      // Drawn there while their turn plays, and named on the bar.
+      const seen = await page.evaluate(() => ({
+        ids: window.Loom.battle.tokens().map((k) => k.id),
+        playing: window.Loom.store.get().ui.playing,
+      }));
+      expect(seen.ids).toContain('unseen');
+      expect(seen.playing).toMatchObject({ name: 'The archer', card: '15 vs 14 · hit 7' });
+      await page.waitForFunction(() => !window.Loom.battle.playing(), null, { timeout: 20000 });
+      // Gone again after, the bar with it.
+      await frame();
+      const after = await page.evaluate(() => ({
+        ids: window.Loom.battle.tokens().map((k) => k.id),
+        playing: window.Loom.store.get().ui.playing,
+      }));
+      expect(after.ids).not.toContain('unseen');
+      expect(after.playing).toBeNull();
+      // At a pace to follow: a moment on each one's turn, then their card, one
+      // after another; Skip ends it at once.
+      const times = await page.evaluate(async () => {
+        const shots = [1, 2].map(() => ({
+          id: 'gob',
+          name: 'Goblin',
+          path: [],
+          attack: { hit: false, card: { name: 'Club', total: 5, difficulty: 12 } },
+        }));
+        const t0 = performance.now();
+        await window.Loom.battle.playOut(shots);
+        const whole = performance.now() - t0;
+        const t1 = performance.now();
+        const skipped = window.Loom.battle.playOut(shots);
+        window.Loom.battle.skipPlayback();
+        await skipped;
+        return { whole, skipped: performance.now() - t1 };
+      });
+      expect(times.whole).toBeGreaterThan(4900);
+      expect(times.skipped).toBeLessThan(500);
       expect(page.errors).toEqual([]);
       await page.close();
     }

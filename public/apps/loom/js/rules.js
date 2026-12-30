@@ -79,7 +79,7 @@
           ${ap.costs.map(function (c) {
             return html`<tr key=${c.id}>
               <th scope="row">${c.name}</th>
-              <td>${c.ap} AP</td>
+              <td>${c.ap === 'never' ? 'Not possible' : c.ap + ' AP'}</td>
             </tr>`;
           })}
         </tbody>

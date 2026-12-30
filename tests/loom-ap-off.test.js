@@ -14,6 +14,7 @@
 
 const { BUILT_IN, validateSystem } = require('../functions/loom-canon/systems');
 const sheets = require('../functions/loom-canon/sheets');
+const { ATTACKS } = require('./helpers/weapons');
 const apRules = require('../functions/loom-canon/ap');
 const { planStep } = require('../functions/loom-turn/steps');
 const { evaluate, ACTED } = require('../functions/loom-turn/adjudicate');
@@ -76,12 +77,14 @@ describe.each([
     expect(clean.warnings).toEqual([]);
     expect(apRules.isOff(clean.system)).toBe(true);
     s.sheet.ap = '20';
+    s.modules.combat.attacks = copyOf(ATTACKS[id]);
     s.modules.combat.attacks[0].ap = 7;
     const warned = validateSystem(s);
     expect(warned.errors).toEqual([]);
     expect(warned.warnings).toEqual([
       'sheet.ap is kept but unused: AP is off (ap: false).',
       'modules.combat.attacks[0].ap is kept but unused: AP is off (ap: false).',
+      expect.stringMatching(/^modules\.combat\.attacks is retired \(L-777\)/),
     ]);
     // The combat module's turn rule: read with AP off, warned about with it on.
     s.modules.combat.turn = { actions: 2, reactions: 1 };

@@ -28,6 +28,7 @@ function look(world, save, dice, search) {
     dice,
     inSight: () => sight.inSight(map, maps.viewerOf(world, save), doors),
     search,
+    world,
   });
 }
 

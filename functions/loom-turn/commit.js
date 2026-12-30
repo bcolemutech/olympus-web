@@ -2,7 +2,7 @@
 
 const { FieldValue } = require('firebase-admin/firestore');
 const { makeTurn, applyStateMutations } = require('../loom-models');
-const { quarantineEntities } = require('./soft-canon');
+const { quarantineEntities, recordSoftItems } = require('./soft-canon');
 const { shouldRegenerateSummary, maybeRegenerateSummary } = require('./summary');
 const { doorStatesOf } = require('./steps');
 const { look } = require('./seen');
@@ -10,6 +10,7 @@ const { lookInTown } = require('./town-seen');
 const visits = require('./visits');
 const speakers = require('./speakers');
 const people = require('./people');
+const story = require('./item-changes');
 const clock = require('../loom-canon/clock');
 const frames = require('../loom-canon/frames');
 const effects = require('../loom-canon/effects');
@@ -18,10 +19,22 @@ const earning = require('../loom-modules/advancement/earn');
 const advancement = require('../loom-modules/advancement');
 const levelUp = require('../loom-modules/advancement/level-up');
 const using = require('../loom-modules/advancement/use');
+const { gear } = require('../loom-modules/items');
 
 // Verbs whose rolls are not the player's own doing: saves, initiative,
 // rests, the rounds of a fight.
 const NOT_USES = /^(hazard|fight|end-turn|rest|wait|move)$/;
+
+// The fall as the page is told of it: { outcome, fate?, place?, mapId?, to? }.
+function fallenForPage({ outcome, fate, place, at, to }) {
+  return {
+    outcome,
+    ...(fate ? { fate } : {}),
+    ...(place ? { place } : {}),
+    ...(at ? { mapId: at.mapId } : {}),
+    ...(to ? { to } : {}),
+  };
+}
 
 /**
  * What a turn's resolution counts toward improving by use (L-844; US2): the
@@ -89,8 +102,11 @@ function usesOf(proposedAction, resolution, inFight) {
  *   talkingTo?: string,      — the character the player talks to (L-731)
  *   typeChanges?: [{ characterId, typeId, setAside, reason }], — NARRATE's
  *                            types set aside or restored (L-752; TY6)
+ *   itemChanges?: object[],  — NARRATE's things given and taken (L-776;
+ *                            ./item-changes.js)
  *   present?: string[],      — who was present for NARRATE, the only people
- *                            whose types it may change
+ *                            whose types it may change, or who may hand over
+ *                            a one-of-a-kind thing of theirs
  * }} params
  * @returns {Promise<{ narration: string, stateSummary: string, suggestedActions: string[] }>}
  */
@@ -112,6 +128,7 @@ async function commitTurn(params) {
     moment = null,
     talkingTo = null,
     typeChanges = [],
+    itemChanges = [],
     present = [],
   } = params;
   // Spoken lines (L-731), checked against the narration they mark.
@@ -151,6 +168,8 @@ async function commitTurn(params) {
     const mapBefore = save.mapId;
     const doorsBefore = { ...doorStatesOf(save, mapBefore) };
     applyStateMutations(save, saveMutations);
+    // What was shot this turn, gone from their things (L-777).
+    Object.assign(save.character || {}, gear.settle(save.character));
     applyStateMutations(
       save,
       discovered.map((id) => ({ op: 'add', path: 'discovered', value: id }))
@@ -274,9 +293,23 @@ async function commitTurn(params) {
     const typesChecked = people.checkTypeChanges(canonWorld, typeChanges, present);
     people.applyTypeChanges(save, typesChecked.accepted, turnIndex);
 
+    // Things the GM gave and took (L-776; inventory RI14), each checked and
+    // applied where the save now stands; what it refused is recorded too.
+    const given = here
+      ? story.apply(here, save, itemChanges, {
+          present,
+          ruled: Boolean(resolution.item),
+          // What a fall leaves behind lies where they fell, not where they
+          // were carried to and woke (L-778).
+          fell: (resolution.fallen && resolution.fallen.at) || null,
+        })
+      : { accepted: [], refused: [], lines: [], invented: [] };
+
     const recorded = Object.assign(
       {},
       resolution,
+      given.accepted.length ? { itemChanges: given.accepted } : {},
+      given.refused.length ? { itemsRefused: given.refused } : {},
       typesChecked.accepted.length ? { typeChanges: typesChecked.accepted } : {},
       awards.length ? { awards } : {},
       rises.length ? { rises } : {}
@@ -310,6 +343,8 @@ async function commitTurn(params) {
       inventedEntities: inventedEntities || [],
       worldState,
     });
+    // Soft items made up, for the world's work list (L-776; inventory §4.5).
+    recordSoftItems({ transaction, db, worldId, items: given.invented });
 
     transaction.set(saveRef.collection('loom_turns').doc(), turn);
     transaction.set(saveRef, Object.assign({}, save, { updatedAt: FieldValue.serverTimestamp() }));
@@ -334,6 +369,9 @@ async function commitTurn(params) {
         ...(resolution.roll ? { roll: resolution.roll } : {}),
         // Everyone else's turns, to play out on the map (L-828; combat UI3).
         ...(resolution.playback ? { turns: resolution.playback } : {}),
+        // The player's fall and what came of it, for its own moment on the
+        // page before anything else is shown (L-778).
+        ...(resolution.fallen ? { fallen: fallenForPage(resolution.fallen) } : {}),
         // A level to take, offered at a long rest (L-843; the GM's suggestion
         // is added after, ./index.js).
         ...(offer ? { levelUp: offer } : {}),
@@ -341,6 +379,8 @@ async function commitTurn(params) {
         ...(rises.length ? { rises } : {}),
         // Experience earned, for the journal (L-842; shown by L-845).
         ...(awards.length ? { awards } : {}),
+        // Things the story gave and took, in words, for the journal (L-776).
+        ...(given.lines.length ? { itemLines: given.lines } : {}),
         // The AP kept for reactions and what's left of it, for the turn bar (L-837).
         ...(resolution.held ? { held: resolution.held } : {}),
         // The time once the turn is done, for the map's clock (L-376).

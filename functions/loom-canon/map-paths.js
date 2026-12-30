@@ -30,6 +30,13 @@
   //                 `move`), rounded up once for the whole move, plus each
   //                 closed door on the way (`door`), which the walk opens and
   //                 stops at. Conditions' prices come in through the prices.
+  //   Climbing (HT2; planning/npc-types.md §4.9, L-758)  a wall or an object
+  //                 that stands at most CLIMB_HEIGHT high (a counter, a
+  //                 table, a rail) is climbed over, when the prices have a
+  //                 `climb`: paid once for each on the way, on top of the
+  //                 length. A path goes round when that costs less. Nobody
+  //                 stops on one: a move that can't pay to get over it stops
+  //                 before it. With no `climb`, or 'never', it blocks.
   //   Where a save stands  a point in feet; a square from before reads as
   //                 its centre (centreOf), and the square a point is in is
   //                 squareOf.
@@ -64,6 +71,8 @@
     typeof module === 'object' && module.exports
       ? require('./map-geometry')
       : window.Loom.mapGeometry;
+  var catalog =
+    typeof module === 'object' && module.exports ? require('./materials') : window.Loom.materials;
 
   var FEET = 5; // a square
   var STEP = 1.25; // the fine grid: a quarter of a square
@@ -75,6 +84,8 @@
   // ledge's edge); a drop of FALL or more is a fall.
   var STEP_UP = 2.5;
   var FALL = 10;
+  // The highest thing that can be climbed over (L-758; HT2).
+  var CLIMB_HEIGHT = 4;
 
   // Each size's width and the height of its eyes above the floor (L-923;
   // DA2: a wall or object hides what's beyond it when its top reaches the
@@ -260,6 +271,113 @@
     };
   }
 
+  // ── Low things (L-758) ──────────────────────────────────────────────
+
+  /**
+   * Whether a wall or an object is low enough to climb over: at most
+   * CLIMB_HEIGHT high, by its own `height`, or an object's kind's. A wall
+   * with no height is a full one.
+   */
+  function climbable(item, isObject) {
+    var kind = isObject && catalog.objectKind(item.kind);
+    var h = typeof item.height === 'number' ? item.height : kind ? kind.height : null;
+    return typeof h === 'number' && h <= CLIMB_HEIGHT;
+  }
+
+  /** What a low thing is called when it is climbed: its name, or its kind's. */
+  function lowName(item, isObject) {
+    if (item.name) return item.name;
+    var kind = isObject && catalog.objectKind(item.kind);
+    return kind ? 'the ' + kind.name.toLowerCase() : 'the low wall';
+  }
+
+  // Whether a ring has ground inside it: a point more than a square from its
+  // edge. One without is a thing (a counter, a table); one with is a fence
+  // round a yard, whose inside is walked.
+  function hasGround(line) {
+    var xs = line.map(function (p) {
+      return p[0];
+    });
+    var ys = line.map(function (p) {
+      return p[1];
+    });
+    var x1 = Math.max.apply(null, xs) - FEET;
+    var y1 = Math.max.apply(null, ys) - FEET;
+    for (var y = Math.min.apply(null, ys) + FEET + STEP; y < y1; y += STEP) {
+      for (var x = Math.min.apply(null, xs) + FEET + STEP; x < x1; x += STEP) {
+        var p = { x: x, y: y };
+        if (!inRings(p, [line])) continue;
+        var near = Infinity;
+        for (var i = 1; i < line.length && near > FEET; i++) {
+          var a = { x: line[i - 1][0], y: line[i - 1][1] };
+          near = Math.min(near, pointToSegment(p, a, { x: line[i][0], y: line[i][1] }));
+        }
+        if (near > FEET + EPS) return true;
+      }
+    }
+    return false;
+  }
+
+  // The rings a low wall fills (a counter or a table drawn as its outline): a
+  // closed run with no door or window in it, and no ground inside; or an
+  // obstacle from before geometry (`layer-…`), a block of squares whatever
+  // its size (L-928).
+  function filledRings(c, wall) {
+    var id = String(wall.item.id);
+    if (
+      c.openings.some(function (op) {
+        return op.wall && op.wall === id;
+      })
+    ) {
+      return [];
+    }
+    return wall.lines.filter(function (line) {
+      var a = line[0];
+      var b = line[line.length - 1];
+      if (line.length < 4 || Math.abs(a[0] - b[0]) > 1e-6 || Math.abs(a[1] - b[1]) > 1e-6) {
+        return false;
+      }
+      return id.indexOf('layer-') === 0 || !hasGround(line);
+    });
+  }
+
+  // A low thing as the planner climbs it: its edges, the rings it fills and
+  // its box.
+  function lowThing(item, segments, rings, isObject) {
+    var box = [Infinity, Infinity, -Infinity, -Infinity];
+    segments.forEach(function (s) {
+      box[0] = Math.min(box[0], s.a.x, s.b.x);
+      box[1] = Math.min(box[1], s.a.y, s.b.y);
+      box[2] = Math.max(box[2], s.a.x, s.b.x);
+      box[3] = Math.max(box[3], s.a.y, s.b.y);
+    });
+    return {
+      id: item.id,
+      name: lowName(item, isObject),
+      segments: segments,
+      rings: rings,
+      box: box,
+    };
+  }
+
+  // How far a point is from a low thing (0 on it), and a straight step.
+  function pointToLow(p, low) {
+    if (low.rings.length && inRings(p, low.rings)) return 0;
+    var best = Infinity;
+    for (var i = 0; i < low.segments.length; i++) {
+      best = Math.min(best, pointToSegment(p, low.segments[i].a, low.segments[i].b));
+    }
+    return best;
+  }
+  function stepToLow(a, b, low) {
+    if (low.rings.length && (inRings(a, low.rings) || inRings(b, low.rings))) return 0;
+    var best = Infinity;
+    for (var i = 0; i < low.segments.length && best > 0; i++) {
+      best = Math.min(best, segmentToSegment(a, b, low.segments[i].a, low.segments[i].b));
+    }
+    return best;
+  }
+
   // ── The planner ─────────────────────────────────────────────────────
 
   function pricesOf(prices) {
@@ -270,7 +388,9 @@
       var c = typeof p.door === 'function' ? p.door(item) : p.door;
       return typeof c === 'number' && c >= 0 ? c : 1;
     };
-    return { move: move, difficult: difficult, door: door };
+    // None, null (Infinity through JSON) or 'never': nothing is climbed.
+    var climb = typeof p.climb === 'number' && p.climb >= 0 ? p.climb : Infinity;
+    return { move: move, difficult: difficult, door: door, climb: climb };
   }
 
   /**
@@ -278,8 +398,9 @@
    * with. Options:
    *   width    the character's width in feet (widthOf(size)); medium by default
    *   states   the save's doors, by id ('open', 'closed', 'locked')
-   *   prices   the character's AP prices: { move, difficult, door } (door a
-   *            number or a function of the door), with its conditions in them
+   *   prices   the character's AP prices: { move, difficult, door, climb }
+   *            (door a number or a function of the door; with no `climb`,
+   *            low things block, L-758), with its conditions in them
    *   blocked  (square) → true for a square never walked into: one the save
    *            hasn't seen, an exit that isn't where it's going. The squares
    *            a move starts and ends in are always allowed.
@@ -304,19 +425,34 @@
     // What blocks movement: walls and windows, locked doors, objects that
     // block and ground that can't be crossed, and the map's edge. A closed
     // door doesn't: it is opened on the way.
+    // Low things (L-758) block standing, like the rest (`walls`), but not a
+    // step (`hard` has the rest alone): climbing over one has a price.
     var walls = buckets();
+    var climbing = prices.climb < Infinity;
+    var hard = climbing ? buckets() : walls;
+    var lows = [];
+    var lowsNear = buckets();
     var blockers = [];
-    var addSegment = function (a, b) {
+    var addSegment = function (a, b, low) {
       var s = { a: { x: a[0], y: a[1] }, b: { x: b[0], y: b[1] } };
-      blockers.push(s);
-      walls.add(
-        s,
+      var box = [
         Math.min(s.a.x, s.b.x),
         Math.min(s.a.y, s.b.y),
         Math.max(s.a.x, s.b.x),
-        Math.max(s.a.y, s.b.y)
-      );
+        Math.max(s.a.y, s.b.y),
+      ];
+      blockers.push(s);
+      walls.add(s, box[0], box[1], box[2], box[3]);
+      // Its own copy: the buckets mark what they've visited on it.
+      if (climbing && !low) hard.add({ a: s.a, b: s.b }, box[0], box[1], box[2], box[3]);
+      return s;
     };
+    var addLow = function (low) {
+      if (!low.segments.length) return;
+      lows.push(low);
+      lowsNear.add(low, low.box[0], low.box[1], low.box[2], low.box[3]);
+    };
+    var lowWalls = {};
     var doors = [];
     geo.edges(c, states).forEach(function (e) {
       if (e.kind === 'door') {
@@ -325,19 +461,43 @@
         else doors.push({ a: { x: e.a[0], y: e.a[1] }, b: { x: e.b[0], y: e.b[1] }, item: e.item });
         return;
       }
-      if (e.blocksMove) addSegment(e.a, e.b);
+      if (!e.blocksMove) return;
+      var low = climbing && e.kind === 'wall' && climbable(e.item, false);
+      var s = addSegment(e.a, e.b, low);
+      if (!low) return;
+      if (!lowWalls[e.item.id]) lowWalls[e.item.id] = [];
+      lowWalls[e.item.id].push(s);
     });
-    var solids = [];
+    var solids = []; // what can't be stood in
+    var hardSolids = climbing ? [] : solids; // nor climbed over
+    var addSolid = function (rings, low) {
+      var segments = [];
+      solids.push(rings);
+      if (climbing && !low) hardSolids.push(rings);
+      rings.forEach(function (ring) {
+        for (var i = 0; i < ring.length; i++) {
+          segments.push(addSegment(ring[i], ring[(i + 1) % ring.length], low));
+        }
+      });
+      return segments;
+    };
+    c.walls.forEach(function (wall) {
+      var segments = lowWalls[wall.item.id];
+      if (!segments) return;
+      var rings = filledRings(c, wall);
+      rings.forEach(function (ring) {
+        solids.push([ring]);
+      });
+      addLow(lowThing(wall.item, segments, rings, false));
+    });
     c.objects.forEach(function (ob) {
-      if (geo.objectBlocksMove(ob.item)) solids.push(ob.rings);
+      if (!geo.objectBlocksMove(ob.item)) return;
+      var low = climbing && climbable(ob.item, true);
+      var segments = addSolid(ob.rings, low);
+      if (low) addLow(lowThing(ob.item, segments, ob.rings, true));
     });
     c.ground.forEach(function (g) {
-      if (g.item.cost === 'never') solids.push(g.rings);
-    });
-    solids.forEach(function (rings) {
-      rings.forEach(function (ring) {
-        for (var i = 0; i < ring.length; i++) addSegment(ring[i], ring[(i + 1) % ring.length]);
-      });
+      if (g.item.cost === 'never') addSolid(g.rings, false);
     });
     addSegment([0, 0], [W, 0]);
     addSegment([W, 0], [W, H]);
@@ -462,10 +622,10 @@
 
     // How far p is from the nearest thing in the way, up to `upTo`; and that
     // thing's nearest point.
-    var nearest = function (p, upTo) {
+    var nearest = function (p, upTo, from) {
       var best = upTo;
       var at = null;
-      walls.near(p.x - upTo, p.y - upTo, p.x + upTo, p.y + upTo, function (s) {
+      (from || walls).near(p.x - upTo, p.y - upTo, p.x + upTo, p.y + upTo, function (s) {
         var q = closest(p, s.a, s.b);
         var d = dist(p, q);
         if (d < best) {
@@ -475,17 +635,24 @@
       });
       return { distance: best, at: at };
     };
-    var insideSolid = function (p) {
-      for (var i = 0; i < solids.length; i++) if (inRings(p, solids[i])) return true;
+    var insideOf = function (list, p) {
+      for (var i = 0; i < list.length; i++) if (inRings(p, list[i])) return true;
       return false;
+    };
+    var insideSolid = function (p) {
+      return insideOf(solids, p);
+    };
+    var insideHard = function (p) {
+      return insideOf(hardSolids, p);
     };
 
     // A point's room, up to a step more than the character needs: 0 where
     // it can't be stood on at all.
-    var roomAt = function (p) {
+    // With `over` (L-758), its room on top of what's low.
+    var roomAt = function (p, over) {
       if (p.x < 0 || p.y < 0 || p.x > W || p.y > H) return 0;
-      if (squareBlocked(p) || insideSolid(p)) return 0;
-      return nearest(p, r + STEP).distance;
+      if (squareBlocked(p) || (over ? insideHard(p) : insideSolid(p))) return 0;
+      return nearest(p, r + STEP, over ? hard : walls).distance;
     };
 
     /** Whether the character stands at p: clear of everything by its half width. */
@@ -497,17 +664,75 @@
       return nearest(p, need).distance >= need - EPS;
     };
 
-    /** How far p is from anything in the way (up to the map's size). */
+    /** How far p is from anything that can't be climbed (up to the map's size). */
     plan.clearance = function (p) {
-      if (insideSolid(p)) return 0;
-      return nearest(p, Math.max(W, H)).distance;
+      if (insideHard(p)) return 0;
+      return nearest(p, Math.max(W, H), hard).distance;
     };
 
-    /** Whether the character moves straight from a to b, `rr` clear (its half width). */
+    // How near a low thing the character may be without climbing it: its half
+    // width, or for one starting squeezed beside it, where it stands now.
+    var lowRoom = function (low, from) {
+      return from ? Math.min(r, pointToLow(from, low)) - 1e-6 : r - EPS;
+    };
+
+    /**
+     * The low things a straight step from a to b climbs (L-758), each paid
+     * for once: those it comes onto, not those it's on already. `first` for a
+     * step from where the character stands. [{ id, name, … }]
+     */
+    plan.climbs = function (a, b, first) {
+      var out = [];
+      if (!lows.length) return out;
+      lowsNear.near(
+        Math.min(a.x, b.x) - r,
+        Math.min(a.y, b.y) - r,
+        Math.max(a.x, b.x) + r,
+        Math.max(a.y, b.y) + r,
+        function (low) {
+          var on = pointToLow(a, low);
+          if (first ? on === 0 : on < r - EPS) return;
+          if (
+            stepToLow(a, b, low) < lowRoom(low, first ? a : null) ||
+            (first && pointToLow(b, low) < r - EPS)
+          ) {
+            out.push(low);
+          }
+        }
+      );
+      return out;
+    };
+
+    /** Whether a step from a to b touches a low thing (`from` as lowRoom's). */
+    plan.touches = function (low, a, b, from) {
+      return stepToLow(a, b, low) < lowRoom(low, from);
+    };
+
+    /** Whether the character is on something low at p (`from` where it started, on its first leg). */
+    plan.on = function (p, from) {
+      var on = false;
+      if (!lows.length) return on;
+      lowsNear.near(p.x - r, p.y - r, p.x + r, p.y + r, function (low) {
+        var d = pointToLow(p, low);
+        if (d === 0 || d < lowRoom(low, from)) on = true;
+        return !on;
+      });
+      return on;
+    };
+
+    /** What a straight step's climbs cost, in AP. */
+    plan.climbCost = function (a, b, first) {
+      return lows.length ? plan.climbs(a, b, first).length * prices.climb : 0;
+    };
+
+    /**
+     * Whether the character moves straight from a to b, `rr` clear (its half
+     * width) of all that can't be climbed.
+     */
     plan.clear = function (a, b, rr) {
       var need = rr === undefined ? r : rr;
       var ok = true;
-      walls.near(
+      hard.near(
         Math.min(a.x, b.x) - need,
         Math.min(a.y, b.y) - need,
         Math.max(a.x, b.x) + need,
@@ -521,7 +746,7 @@
         }
       );
       if (!ok) return false;
-      if (insideSolid(a) || insideSolid(b)) return false;
+      if (insideHard(a) || insideHard(b)) return false;
       if (ledgeBlocks(a, b)) return false;
       if (blockedSquare) {
         var len = dist(a, b);
@@ -577,9 +802,9 @@
       return w;
     };
 
-    /** A straight move's cost for planning: its weight, and each closed door's AP. */
-    plan.cost = function (a, b) {
-      var w = plan.weight(a, b);
+    /** A straight move's cost for planning: its weight, its climbs' and each closed door's AP. */
+    plan.cost = function (a, b, first) {
+      var w = plan.weight(a, b) + plan.climbCost(a, b, first);
       plan.doorsOn(a, b).forEach(function (d) {
         w += prices.door(d.item);
       });
@@ -622,6 +847,13 @@
           if (room >= r - EPS) found = p;
         }
       }
+      // Nowhere to stand clear of it all: on top of something low (L-758),
+      // on the way over it.
+      var over = false;
+      if (!found && lows.length && roomAt(home, true) >= r - EPS) {
+        found = home;
+        over = true;
+      }
       nodes[key] = found
         ? {
             x: found.x,
@@ -631,7 +863,8 @@
             id: key,
             // Its room, up to a step more than it needs: a short hop between
             // two points with room to spare needs no other check.
-            room: room,
+            room: over ? 0 : room,
+            over: over,
           }
         : null;
       return nodes[key];
@@ -820,7 +1053,7 @@
     for (var j = j0; j <= j0 + FEET / STEP; j++) {
       for (var i = i0; i <= i0 + FEET / STEP; i++) {
         var n = plan.node(i, j);
-        if (!n) continue;
+        if (!n || n.over) continue;
         var sq = squareOf(n);
         if (sq.x !== cell.x || sq.y !== cell.y) continue;
         if (!best || dist(n, centre) < dist(best, centre) - EPS) best = n;
@@ -831,8 +1064,9 @@
 
   /**
    * The cheapest way from `from` to `to` (points in feet): { points, weight,
-   * feet, ap, doors: [{ id, at }] } (`at` the index of the leg it is on), or
-   * null when there's none. `ap` is the whole way's: its weight rounded up
+   * feet, ap, doors: [{ id, at }], climbs: [{ id, name, at }] } (`at` the
+   * index of the leg it is on), or null when there's none. `weight` has what
+   * is climbed in it (L-758). `ap` is the whole way's: its weight rounded up
    * once, and each closed door's AP.
    */
   function pathTo(plan, from, to) {
@@ -849,7 +1083,12 @@
     if (rs < 0) return done(null);
     // Straight there when that is the cheapest there could be: nothing in
     // the way, one price all over, no door.
-    if (!plan.priced && plan.clear(start, goal, rs) && !plan.doorsOn(start, goal).length) {
+    if (
+      !plan.priced &&
+      plan.clear(start, goal, rs) &&
+      !plan.doorsOn(start, goal).length &&
+      !plan.climbs(start, goal, true).length
+    ) {
       return done(describe(plan, [start, goal]));
     }
     var minRate = Math.min(plan.prices.move, plan.prices.difficult);
@@ -901,14 +1140,14 @@
           var pp = where[parent];
           var clearFromParent = parent === 'start' ? plan.clear(pp, n, rs) : plan.clear(pp, n);
           if (clearFromParent) {
-            var direct = best[parent] + plan.cost(pp, n);
+            var direct = best[parent] + plan.cost(pp, n, parent === 'start');
             if (direct < Infinity) {
               total = direct;
               from = parent;
             }
           }
         }
-        var step = plan.cost(cur.p, n);
+        var step = plan.cost(cur.p, n, cur.id === 'start');
         if (step < Infinity && best[cur.id] + step < total - EPS) {
           total = best[cur.id] + step;
           from = cur.id;
@@ -944,7 +1183,7 @@
         if (!(best[i] < Infinity)) continue;
         var through = i === j - 1;
         if (!through && !plan.clear(points[i], points[j], i === 0 ? rs : plan.radius)) continue;
-        var c = best[i] + plan.cost(points[i], points[j]);
+        var c = best[i] + plan.cost(points[i], points[j], i === 0);
         if (c < best[j] - 1e-9) {
           best[j] = c;
           from[j] = i;
@@ -961,8 +1200,13 @@
     var feet = 0;
     var doorAp = 0;
     var doors = [];
+    var climbs = [];
     for (var i = 1; i < points.length; i++) {
       weight += plan.weight(points[i - 1], points[i]);
+      plan.climbs(points[i - 1], points[i], i === 1).forEach(function (low) {
+        climbs.push({ id: low.id, name: low.name, at: i - 1 });
+        weight += plan.prices.climb;
+      });
       feet += dist(points[i - 1], points[i]);
       plan.doorsOn(points[i - 1], points[i]).forEach(function (d) {
         doors.push({ id: d.item.id, at: i - 1 });
@@ -975,6 +1219,7 @@
       feet: feet,
       ap: apFor(weight) + doorAp,
       doors: doors,
+      climbs: climbs,
     };
   }
 
@@ -982,8 +1227,10 @@
 
   /**
    * A path as the stations a walk passes, a fine-grid step apart: [{ x, y,
-   * weight, square, door? }], the first where it starts; `weight` so far,
-   * `door` a closed door passed just before reaching it.
+   * weight, square, door?, climbs?, on? }], the first where it starts;
+   * `weight` so far, `door` a closed door passed just before reaching it,
+   * `climbs` the low things climbed onto there, [{ id, name }], and `on` true
+   * while on top of one, where it can't stop (L-758).
    */
   function stations(plan, path) {
     var pts = path.points;
@@ -995,6 +1242,8 @@
       var len = dist(a, b);
       var n = Math.max(1, Math.ceil(len / STEP - EPS));
       var doorsHere = plan.doorsOn(a, b);
+      var climbs = plan.climbs(a, b, i === 1);
+      var began = i === 1 ? a : null;
       var prevT = 0;
       var prevP = a;
       for (var k = 1; k <= n; k++) {
@@ -1008,6 +1257,21 @@
             station.door = doorsHere[d].item;
           station.doorAt = { a: doorsHere[d].a, b: doorsHere[d].b };
         }
+        // Each paid for as it's come onto (its last chance the leg's end).
+        var onto = climbs.filter(function (low) {
+          return k === n || plan.touches(low, prevP, p, began);
+        });
+        if (onto.length) {
+          climbs = climbs.filter(function (low) {
+            return onto.indexOf(low) < 0;
+          });
+          weight += onto.length * plan.prices.climb;
+          station.weight = weight;
+          station.climbs = onto.map(function (low) {
+            return { id: low.id, name: low.name };
+          });
+        }
+        if (plan.on(p, k === n ? null : began)) station.on = true;
         out.push(station);
         prevT = t;
         prevP = p;
@@ -1018,13 +1282,16 @@
 
   /**
    * How far a move gets with `ap` to spend (Infinity: AP off): { walked,
-   * spent, opened?, reached } — `walked` the stations stepped to (not the
+   * spent, opened?, climbed, reached } — `walked` the stations stepped to (not the
    * start), `spent` its AP (the weight walked rounded up once, and a door
    * opened), `opened` the id of a closed door it opened, from the first
    * station within 5 ft of it (beside it), and stopped at,
-   * `reached` whether it got to the end. Options:
+   * `climbed` the low things it got over, [{ id, name }] (L-758), and
+   * `reached` whether it got to the end. It never ends on top of something
+   * low: short of the AP to get over, it stops before it. Options:
    *   stop(station, before)  true to stop on it (someone comes into view, a
-   *                          hazard is entered)
+   *                          hazard is entered); on top of something low, the
+   *                          walk stops once it's over it
    *   stand(station)         false where it can't end (someone stands there):
    *                          a walk ending there backs off
    *   arriveIn               a square: a walk that stops in it (out of AP a
@@ -1045,12 +1312,13 @@
     if (doorAt > 0) {
       var span = list[doorAt].doorAt;
       for (var j = 0; j < doorAt; j++) {
-        if (pointToSegment(list[j], span.a, span.b) <= FEET + EPS) {
+        if (!list[j].on && pointToSegment(list[j], span.a, span.b) <= FEET + EPS) {
           openFrom = j;
           break;
         }
       }
     }
+    var stopping = false;
     for (var i = 1; i < list.length; i++) {
       var st = list[i];
       if (doorAt > 0 && i > openFrom) {
@@ -1065,10 +1333,14 @@
       }
       if (apFor(st.weight) > budget) break;
       walked.push(st);
-      if (o.stop && o.stop(st, list[i - 1])) break;
+      if (o.stop && o.stop(st, list[i - 1])) stopping = true;
+      if (stopping && !st.on) break;
     }
-    if (o.stand && walked.length && !o.stand(walked[walked.length - 1])) {
-      while (walked.length && !o.stand(walked[walked.length - 1])) walked.pop();
+    var stands = function (st) {
+      return !st.on && (!o.stand || o.stand(st));
+    };
+    if (walked.length && !stands(walked[walked.length - 1])) {
+      while (walked.length && !stands(walked[walked.length - 1])) walked.pop();
       opened = null;
       doorAp = 0;
     }
@@ -1084,6 +1356,9 @@
       walked: walked,
       spent: budget === Infinity ? 0 : spent,
       opened: inGoal ? null : opened,
+      climbed: walked.reduce(function (all, st) {
+        return st.climbs ? all.concat(st.climbs) : all;
+      }, []),
       reached: Boolean(last) && (last === end || inGoal),
     };
   }
@@ -1178,6 +1453,7 @@
       prices: prices && {
         move: prices.move,
         difficult: prices.difficult,
+        climb: prices.climb,
         door: function (door) {
           var own = prices.doors && prices.doors[door.id];
           return typeof own === 'number' ? own : prices.door;
@@ -1195,15 +1471,18 @@
   /**
    * A path cut short before the first station `before(station)` says not to
    * reach (walking up to someone: never into their square): the path to the
-   * station before it, described afresh; the path itself when none does;
-   * null when even the first step would.
+   * station before it (the last not on top of something low, L-758),
+   * described afresh; the path itself when none does; null when even the
+   * first step would.
    */
   function cutBefore(plan, path, before) {
     var list = stations(plan, path);
     for (var k = 1; k < list.length; k++) {
       if (!before(list[k])) continue;
-      if (k === 1) return null;
-      var end = list[k - 1];
+      var back = k - 1;
+      while (back > 0 && list[back].on) back--;
+      if (back < 1) return null;
+      var end = list[back];
       var points = path.points.slice(0, end.leg + 1);
       var last = points[points.length - 1];
       if (dist(last, end) > EPS) points.push({ x: end.x, y: end.y });
@@ -1267,12 +1546,13 @@
           var pp = where[parent];
           var clearFrom = parent === 'start' ? plan.clear(pp, n, rs) : plan.clear(pp, n);
           if (clearFrom && !plan.doorsOn(pp, n).length) {
-            total = best[parent] + plan.weight(pp, n);
+            total = best[parent] + plan.weight(pp, n) + plan.climbCost(pp, n, parent === 'start');
             from2 = parent;
           }
         }
         if (!plan.doorsOn(cur.p, n).length) {
-          var step = best[cur.id] + plan.weight(cur.p, n);
+          var step =
+            best[cur.id] + plan.weight(cur.p, n) + plan.climbCost(cur.p, n, cur.id === 'start');
           if (step < total - EPS) {
             total = step;
             from2 = cur.id;
@@ -1354,7 +1634,8 @@
    * fit, a walk reaches, as wide as `options.width` (medium by default).
    * Doors as `options.open(door)` says (by default any not locked: a closed
    * one opens); never on through an exit, since stepping on one leaves: an
-   * exit is reached, not walked through. For builders' checks and placing
+   * exit is reached, not walked through. Low things aren't climbed over
+   * unless `options.climb` (L-758). For builders' checks and placing
    * people; with no limit on AP.
    */
   function squaresReached(map, starts, options) {
@@ -1368,7 +1649,11 @@
     (map.exits || []).forEach(function (e) {
       exits[e.x + ',' + e.y] = true;
     });
-    var plan = planner(map, { width: o.width, states: states });
+    var plan = planner(map, {
+      width: o.width,
+      states: states,
+      prices: o.climb ? { climb: 0 } : undefined,
+    });
     var seen = {};
     var visited = {};
     var queue = [];
@@ -1475,6 +1760,7 @@
     eyeOf: eyeOf,
     STEP_UP: STEP_UP,
     FALL: FALL,
+    CLIMB_HEIGHT: CLIMB_HEIGHT,
     floorAt: floorAt,
     centreOf: centreOf,
     squareOf: squareOf,

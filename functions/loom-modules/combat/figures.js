@@ -25,6 +25,8 @@
  *     types?     what they are (L-751; ../../loom-canon/npc-types.js): the
  *                world's type ids, at most 4
  *     rules?     how they act beyond their types, for the game master
+ *     carries?   what each of them carries (L-773; ../items/placed.js), over
+ *                their stat block's
  *     cells      the squares they stand on, one each
  *
  * A named character's role, posture and leader are on their canon record
@@ -35,6 +37,7 @@
  * as hurt, `down`, and now `cell` (where they have moved to) and `gone` (left
  * the map: 'fled'). withFigures gives the world as a save sees it: its map's
  * figures standing among the characters, and everyone where the save has them.
+ * Someone it turned keeps the side canon gave them as `canonSide` (L-774).
  */
 
 const maps = require('../../loom-canon/maps');
@@ -44,6 +47,7 @@ const wary = require('./wary');
 const statBlocks = require('../../loom-canon/stat-blocks');
 const tokens = require('../../loom-canon/tokens');
 const npcTypes = require('../../loom-canon/npc-types');
+const placed = require('../items/placed');
 
 const ROLES = ['brute', 'skirmisher', 'archer', 'guard', 'caster', 'leader'];
 const POSTURES = ['cowardly', 'cautious', 'steady', 'bold', 'reckless'];
@@ -70,6 +74,8 @@ function instancesOf(system, group, world = null) {
   const sheet = sheets.sheetFromStatBlock(system, statBlocks.blockOf(world, group) || {});
   // Their picture (L-931): the group's own, else its stat block's.
   const token = tokens.tokenOf(group, world);
+  // What each carries (L-773), the same way.
+  const carries = placed.carriesOf(world, group);
   return cells.map((cell, i) => ({
     id: figureId(group, i + 1),
     name: cells.length > 1 ? `${group.name} ${i + 1}` : group.name,
@@ -84,6 +90,7 @@ function instancesOf(system, group, world = null) {
     ...(token ? { token } : {}),
     ...(Array.isArray(group.types) && group.types.length ? { types: [...group.types] } : {}),
     ...(group.rules ? { rules: group.rules } : {}),
+    ...(carries.length ? { carries: copyOf(carries) } : {}),
     sheet: copyOf(sheet),
   }));
 }
@@ -193,6 +200,10 @@ function validateFigures(world, system, map, list) {
     errors.push(...wary.validateAgainst(system, map, g, at));
     // What they are (L-751), from the world's types.
     errors.push(...npcTypes.checkPerson(world || {}, g, at));
+    // What each carries (L-773), from the world's catalog.
+    if (g.carries !== undefined) {
+      errors.push(...placed.checkThings(world, g.carries, `${at}.carries`));
+    }
     if (typeof g.statBlock === 'string') {
       // One of the world's named stat blocks (L-393), with any overrides.
       errors.push(...statBlocks.validateOverrides(g.overrides, `${at}.overrides`));
@@ -246,6 +257,15 @@ function spawnedOn(save, mapId) {
 }
 
 /**
+ * Whose side canon has someone on, whatever this save has turned them to
+ * (L-774): what was `side` before withFigures changed it, wary read as the
+ * system has it; null for nobody's.
+ */
+function canonSideOf(system, character) {
+  return 'canonSide' in character ? character.canonSide : wary.sideIn(system, character, null);
+}
+
+/**
  * The world as a save sees it (L-824): the figures on the map it stands on,
  * standing at its place as characters do (with their side, role, posture and
  * sheet), and every fighter where the save has them: moved (`cell`), or gone
@@ -273,8 +293,8 @@ function withFigures(world, save) {
       sides[c.id] === wary.WARY && side === wary.WARY && !c.challenge
         ? npcTypes.lawChallengeOf(world, c)
         : null;
-    if (challenge) return { ...c, side, challenge };
-    return side && side !== c.side ? { ...c, side } : c;
+    if (challenge) return { ...c, side, canonSide: canonSideOf(system, c), challenge };
+    return side && side !== c.side ? { ...c, side, canonSide: canonSideOf(system, c) } : c;
   };
   const place = (c) => {
     const s = states[c.id];
@@ -324,5 +344,6 @@ module.exports = {
   validateFigures,
   placeAuto,
   spawnedOn,
+  canonSideOf,
   withFigures,
 };

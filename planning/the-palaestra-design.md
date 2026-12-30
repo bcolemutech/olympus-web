@@ -1,6 +1,6 @@
 # The Palaestra — Design Document v0.1
 
-**Status:** P-100 Foundations shipped (P-101, P-102); P-200 The first league shipped 2026-12-07 (P-201 players and invites, P-202 leagues and pairings, P-203 the rating engine, P-204 races, P-205 matches, P-206 standings, home and profiles, P-207 the connector; P-208 checked by hand over the connector); P-300 At the table shipped 2026-12-16, refreshed 2026-12-10 (MA1–MA7) (P-301 who breaks first, P-302 the live scorer, P-303 the games editor, P-304 bad Wi-Fi, P-305 checked by hand; #1014–#1018). P-400 The rolling round-robin shipped 2026-12-18, refreshed 2026-12-16 (CY1–CY7, D7–D12) (P-401 cycles and due pairings, P-402 forfeits and the sweep, P-403 the audit log, P-404 testing the epic by hand; #1028–#1031). Gap sheet answered 2026-12-02 and open questions 2026-12-03 (§0). P-500 Tournaments refreshed 2026-12-19 (TO5–TO11, D13–D20), its stories P-501 to P-505 filed (§16); in progress: P-501 brackets, P-502 running a tournament, P-503 withdrawals and corrections and P-504 the bracket view and setup built (#1080–#1083). Epics P-100 to P-500 filed 2026-12-03 (#951–#955).
+**Status:** P-100 Foundations shipped (P-101, P-102); P-200 The first league shipped 2026-12-07 (P-201 players and invites, P-202 leagues and pairings, P-203 the rating engine, P-204 races, P-205 matches, P-206 standings, home and profiles, P-207 the connector; P-208 checked by hand over the connector); P-300 At the table shipped 2026-12-16, refreshed 2026-12-10 (MA1–MA7) (P-301 who breaks first, P-302 the live scorer, P-303 the games editor, P-304 bad Wi-Fi, P-305 checked by hand; #1014–#1018). P-400 The rolling round-robin shipped 2026-12-18, refreshed 2026-12-16 (CY1–CY7, D7–D12) (P-401 cycles and due pairings, P-402 forfeits and the sweep, P-403 the audit log, P-404 testing the epic by hand; #1028–#1031). Gap sheet answered 2026-12-02 and open questions 2026-12-03 (§0). P-500 Tournaments shipped 2026-12-23, refreshed 2026-12-19 (TO5–TO11, D13–D20) (P-501 brackets, P-502 running a tournament, P-503 withdrawals and corrections, P-504 the bracket view and setup, P-505 checked by hand over the connector, not in the app; #1080–#1084). Epics P-100 to P-500 filed 2026-12-03 (#951–#955).
 **Project:** Olympus (`olympus-dfa00`)
 **Phase:** The Palaestra, its own app and phase, prefix **P-**, label `palaestra`, milestone #28 The Palaestra.
 **App:** `public/apps/palaestra/`, opened by a `palaestra` claim. **MCP connector:** `/mcp/palaestra`.
@@ -66,8 +66,8 @@ The Palaestra runs handicapped pool leagues: everyone plays everyone on a rollin
 - **LG11** — A player leaving a league: their **unplayed pairings are waived, played results kept**. They leave the standings table and can be added back. (Q6)
 - **PL6** — A **platform `roles` claim** map (`{ palaestra: 'admin' }`), set by a new `setUserAppRole` callable in The Pantheon. (Q8)
 - **PL7** — **Palaestra admins invite**: `palaestraInvitePlayer` takes an email on a player record, makes the login as `inviteUser` does (Firebase's password-setup email) with the `palaestra` app only, and links the record; an existing Olympus user is given the app and linked. League admins may invite players in their leagues.
-- **PL8** — **No notifications in v1**; overdue pairings and tournament matches show in the app. Email or push is Idea #966. (Q7)
-- **PL9** — **Pool Powerups stays separate**; a side game in the live scorer is Idea #967. (Q9)
+- **PL8** — **No notifications**; overdue pairings and tournament matches show in the app. Email or push reminders were decided against 2026-12-26 (#966, closed). (Q7)
+- **PL9** — **Pool Powerups stays separate**; a side game in the live scorer was decided against 2026-12-26 (#967, closed). (Q9)
 - **PL10** — **The connector grows with each epic**: P-200 ships it with players, leagues, matches and standings; P-300 to P-500 add their tools. The P-600 epic is dropped.
 - **PL11** — **App admins only** may connect the connector; league admins use the app.
 
@@ -165,7 +165,7 @@ P-500's refresh, before its stories were filed. §8 said how a tournament is set
 
 - Reporting to FargoRate or APA, or importing their ratings. Seeds can be typed in by hand.
 - Team play, money, or payouts.
-- Notifications. Deferred (PL8, Idea #966).
+- Notifications. Decided against (PL8, #966).
 
 ---
 
@@ -306,7 +306,7 @@ The game type is per match. Ratings are shared across game types.
 
 **Built (P-303):** `palaestraEditGames` (`functions/palaestra/matches.js`), the editor screen (`public/apps/palaestra/js/games.js`) and the connector's `edit_games`. The racks are replaced whole, each checked as scoring one is (so a rack's flags and breaker can't be wrong the editor's way either), and held to the race: no rack after someone reaches their target, and a final match must still end with exactly one player at theirs, its score, winner and ratings following. Players use it while the match is live and the admins once final (MA5, LG4). The edit names the `gamesVersion` it was opened at and is `aborted` if it moved, and the page says so and opens the racks again; a rack left as it was keeps its own record (who scored it and when). `palaestraEditMatch` and `edit_match` refuse a match with racks and point to the editor. The editor needs a connection (MA7): nothing is queued.
 
-**Built (P-304):** `public/apps/palaestra/js/outbox.js`, and a `requestId` on `palaestraRecordResult` (kept as `recordRequestId`), so every call the scorer makes is idempotent: a rack and the finish by their request ID, an undo by its rack number. The scorer's racks, undos and finish are queued on the phone in `localStorage`, survive a reload, and are sent one at a time in order while there is a connection; a network failure is retried with backoff and never dropped, and any other refusal drops that call and the later ones for the same match with a notice in the server's words (kept for the match if no screen heard it). Queued racks show as scored, dimmed and dashed, with what waits said in words. A small sign at the top right says `Syncing (n)` or `Offline`. The page asks for Firestore's offline persistence (tabs in sync) before any read, and keeps the token's claims so a reload offline still opens the app. Start, the games editor, Void, Quick result and Edit score need a connection and say so (MA7). There is no service worker, so a reload with no connection at all shows the browser's offline page; the queue is kept and goes on the next load.
+**Built (P-304):** `public/apps/palaestra/js/outbox.js`, and a `requestId` on `palaestraRecordResult` (kept as `recordRequestId`), so every call the scorer makes is idempotent: a rack and the finish by their request ID, an undo by its rack number and that rack's request ID (#1079). The scorer's racks, undos and finish are queued on the phone in `localStorage`, survive a reload, and are sent one at a time in order while there is a connection; a network failure is retried with backoff and never dropped, and any other refusal drops that call and the later ones for the same match with a notice in the server's words (kept for the match if no screen heard it). Queued racks show as scored, dimmed and dashed, with what waits said in words. A small sign at the top right says `Syncing (n)` or `Offline`. The page asks for Firestore's offline persistence (tabs in sync) before any read, and keeps the token's claims so a reload offline still opens the app. Start, the games editor, Void, Quick result and Edit score need a connection and say so (MA7). There is no service worker, so a reload with no connection at all shows the browser's offline page; the queue is kept and goes on the next load.
 
 ### 6.3 Match states
 
@@ -564,9 +564,9 @@ All answered; the decisions are in §0.
 4. **Seed calibration:** default seed 400; tiers unchanged (RA10).
 5. **Decay half-life:** 365 days, in config (RA9).
 6. **Leaving a league:** unplayed pairings waived, results kept (LG11).
-7. **Notifications:** none in v1 (PL8); Idea #966.
+7. **Notifications:** none (PL8); decided against 2026-12-26 (#966).
 8. **`roles` claim:** the platform `roles` map (PL6).
-9. **Pool Powerups:** left separate (PL9); Idea #967.
+9. **Pool Powerups:** left separate (PL9); a side game decided against 2026-12-26 (#967).
 
 ---
 

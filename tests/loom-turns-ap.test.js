@@ -16,6 +16,7 @@
 
 const { BUILT_IN } = require('../functions/loom-canon/systems');
 const sheets = require('../functions/loom-canon/sheets');
+const { armed } = require('./helpers/weapons');
 const { planStep, planDoor } = require('../functions/loom-turn/steps');
 const { evaluate } = require('../functions/loom-turn/adjudicate');
 const { nextTurnState, turnStateOf } = require('../functions/loom-models');
@@ -133,9 +134,10 @@ describe.each([
     expect(struck.outcome).not.toBe('blocked');
     expect(turnOf(struck).ap).toBe(10);
     // An attack with its own cost: 7.
-    const quick = copyOf(built);
-    quick.modules.combat.attacks[0].ap = 7;
-    expect(turnOf(attack(worldOf(quick), standing({ x: 2, y: 2 }, {}, quick))).ap).toBe(13);
+    const quick = standing({ x: 2, y: 2 });
+    quick.character.sheet = armed(built, quick.character.sheet);
+    quick.character.sheet.attacks[0].ap = 7;
+    expect(turnOf(attack(worldOf(), quick)).ap).toBe(13);
     // Short: refused with the cost and what's left, nothing spent.
     expect(attack(worldOf(), standing({ x: 2, y: 2 }, { ap: 6 }))).toEqual({
       outcome: 'blocked',

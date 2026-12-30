@@ -9,10 +9,13 @@
   //
   // - The panel, from the menu bar's Character button: the level, resources
   //   as tracks, attributes with their modifiers, skills with their ranks,
-  //   traits, conditions with what's left, attacks (L-822), derived values
-  //   and action points (L-832), experience toward the next level (L-845); a
+  //   traits, conditions with what's left, attacks (L-822), what the things
+  //   they wear change (`gear`, L-777), derived values and action points
+  //   (L-832), experience toward the next level (L-845); a
   //   sheet that no longer fits the world's rules says what
   //   (SY2). Escape or Close shuts it.
+  // - Its Rest (L-778; combat DF5): a short or long rest at a press, each
+  //   with its hours and what it gives; none in a fight, a long one once a day.
   // - The strip, always on the map (overlay.js hosts it): each resource as a
   //   small track, as many as fit, any conditions ("Poisoned · 2 turns"), and
   //   a mark when a level is ready (L-845).
@@ -312,6 +315,53 @@
     <//>`;
   }
 
+  // The rests (L-778; combat DF5): each with its hours and what it does,
+  // from the map's `rests` (combat/rests.js viewOf).
+  function Rests() {
+    var rests = ui.useStore(function (s) {
+      return s.map && !s.map.ended ? s.map.rests : null;
+    });
+    var fight = ui.useStore(function (s) {
+      return Boolean(s.map && s.map.fight);
+    });
+    var busy = ui.useStore(function (s) {
+      return s.ui.busy;
+    });
+    if (!rests || !rests.length) return null;
+    return html`<${Section} id="loom-character-rests" title="Rest">
+      <ul class="loom-character-rests">
+        ${rests.map(function (r) {
+          var said = 'loom-character-rest-' + r.kind + '-says';
+          return html`<li key=${r.kind}>
+            <button
+              class="app-btn"
+              type="button"
+              id=${'loom-character-rest-' + r.kind}
+              aria-describedby=${said}
+              disabled=${busy || fight || Boolean(r.from)}
+              onClick=${function () {
+                close();
+                Loom.play.rest(r.kind);
+              }}
+            >
+              ${r.kind === 'long' ? 'Long rest' : 'Short rest'}
+            </button>
+            <span class="loom-rules-note" id=${said}>
+              ${r.from
+                ? "You've had one today. Again from " + r.from + '.'
+                : [r.hours === 1 ? '1 hour' : r.hours + ' hours'].concat(r.gives).join(' · ')}
+            </span>
+          </li>`;
+        })}
+      </ul>
+      <p class="loom-rules-note">
+        ${fight
+          ? "You can't rest in the middle of a fight."
+          : 'Somewhere dangerous, something may come before you are done.'}
+      </p>
+    <//>`;
+  }
+
   function Character() {
     var open = ui.useStore(function (s) {
       return s.ui.character;
@@ -386,6 +436,7 @@
               return html`<${Track} key=${r.id} resource=${r} />`;
             })}
           <//>
+          <${Rests} />
           ${c.conditions.length > 0 &&
           html`<${Section} id="loom-character-conditions" title="Conditions">
             <ul class="loom-rules-list">
@@ -456,10 +507,27 @@
                   ? 'range ' + a.range.normal + '/' + a.range.long
                   : 'reach ' + a.reach;
                 var damage = a.damage + (a.type ? ' ' + a.type.toLowerCase() : '');
+                // What a wielded weapon uses up (L-777).
+                var uses = a.uses ? ' · ' + a.uses.name + ': ' + a.uses.left + ' left' : '';
                 return html`<li key=${a.id}>
                   ${a.name}<span>
-                    ${' · ' + reach + ' · ' + damage + (a.lethal ? '' : ' · knocks out')}</span
+                    ${' · ' +
+                    reach +
+                    ' · ' +
+                    damage +
+                    (a.lethal ? '' : ' · knocks out') +
+                    uses}</span
                   >
+                </li>`;
+              })}
+            </ul>
+          <//>`}
+          ${(c.gear || []).length > 0 &&
+          html`<${Section} id="loom-character-gear" title="From what you wear">
+            <ul class="loom-rules-list">
+              ${c.gear.map(function (g) {
+                return html`<li key=${g.id}>
+                  ${g.name}<span>${' · ' + g.changes.join(' · ')}</span>
                 </li>`;
               })}
             </ul>

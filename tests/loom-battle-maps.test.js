@@ -339,6 +339,7 @@ describe('a visit to the Gull & Anchor', () => {
       people: [{ id: 'chr_brannoch', name: 'Brannoch the Innkeeper' }],
       hazards: [], // none here (L-815)
       areas: [], // none here (#670)
+      items: [], // nothing lying about (L-773)
       hereArea: null,
       // Open ground, all in sight: 96 bits set, 12 bytes of 0xff (L-633).
       fog: {
@@ -1285,7 +1286,11 @@ describe('locked doors (L-626)', () => {
     const { saveId } = await newGame();
     await standAt(saveId, 'plc_1_tavern', 'bm_tavern', { x: 5, y: 3 });
     await remember(saveId, 'bm_tavern'); // the kitchen, seen before (L-635)
-    await db.collection('loom_saves').doc(saveId).update({ 'character.inventory': inventory });
+    // A list of names, as a save from before items has it (L-772).
+    await db
+      .collection('loom_saves')
+      .doc(saveId)
+      .update({ 'character.inventory': inventory, 'character.items': FieldValue.delete() });
     return saveId;
   };
   beforeAll(async () => {

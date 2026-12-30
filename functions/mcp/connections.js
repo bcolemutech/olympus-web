@@ -64,6 +64,18 @@ function createConnectionsService({ store, audit = noopAuditLog, now = () => Dat
       }
       return { revoked: true, grantId };
     },
+
+    // Ends a user's connections because an admin took access away (S-407): all
+    // of them, or those of `appIds`.
+    async revokeAll(uid, { appIds = null, reason = 'access_removed' } = {}) {
+      const grants = (await store.listGrantsForUser(uid)).filter(
+        (g) => !g.revoked && (!appIds || appIds.includes(g.appId))
+      );
+      for (const grant of grants) {
+        await store.revokeGrant(grant.grantId, reason, now());
+        await audit.record('grant_revoked', { ...grant, reason });
+      }
+    },
   };
 }
 

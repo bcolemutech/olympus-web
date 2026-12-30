@@ -35,11 +35,14 @@ const ground = require('../loom-canon/ground');
 const { planTownStep, walksTown, nearestWayOut } = require('./town-steps');
 const { UNKNOWN } = require('./town-found');
 const combat = require('../loom-modules/combat');
+const carried = require('../loom-modules/items/carried');
+const placed = require('../loom-modules/items/placed');
 const wilds = require('../loom-modules/wilds');
 const { namedTurn } = require('./named-turns');
 const depth = require('./depth');
 const wildJourneys = require('./wild-journeys');
 const law = require('./law');
+const itemActions = require('./item-actions');
 
 // A lock's difficulty when its door gives none (L-626).
 const DEFAULT_LOCK_DIFFICULTY = 15;
@@ -68,12 +71,27 @@ const SIGHT_ONLY =
 const PLAIN =
   /^(look|examine|inspect|study|read|watch|observe|peer|glance|listen|talk|speak|ask|tell|say|greet|chat|whisper|call|wave|nod)/;
 
-// Actions done at someone's side (#673): talking with them, and looking
-// closely at a thing. Out of a fight they need the player beside the target,
-// as anything physical does; in a fight, words carry (L-821: talking a foe
-// down) and only the physical needs reach.
-const CLOSE =
-  /^(talk|speak|ask|tell|say|greet|chat|whisper|question|haggle|bargain|examine|inspect|study|read)/;
+// Actions done at something's side (#673): looking closely at it, and a
+// whisper. Out of a fight they need the player beside the target, as anything
+// physical does; in a fight, words carry (L-821: talking a foe down) and only
+// the physical needs reach.
+const CLOSE = /^(whisper|examine|inspect|study|read)/;
+
+// Talking with someone (L-757; planning/npc-types.md §4.8): out of a fight it
+// needs them in sight and within TALK_RANGE squares, not beside, as their
+// custom actions do (./custom.js).
+const TALKING = /^(talk|speak|ask|tell|say|greet|chat|question|haggle|bargain)/;
+const TALK_RANGE = 6;
+
+/**
+ * Why the character can't act at all, or null: down (L-827), or stopped by a
+ * condition (L-815: Stunned).
+ */
+function cantAct(canonWorld, save) {
+  if (save.down) return DOWN;
+  const stopped = conditions.flagsOf(checks.systemOf(canonWorld), sheets.sheetOf(save)).noAction;
+  return stopped.length ? "You can't act: you're " + stopped.join(' and ') + '.' : null;
+}
 
 /** Whether an action needs no roll unless someone resists it (#673). */
 function needsNoRoll(verb) {
@@ -83,7 +101,18 @@ function needsNoRoll(verb) {
 /** Whether an action needs the player beside what it is aimed at (#673). */
 function needsBeside(verb, inFight) {
   const v = String(verb || '');
+  if (needsTalkRange(v, inFight)) return false;
   return !SIGHT_ONLY.test(v) || (!inFight && CLOSE.test(v));
+}
+
+/** Whether an action is talk that needs its target within TALK_RANGE (L-757). */
+function needsTalkRange(verb, inFight) {
+  return !inFight && TALKING.test(String(verb || ''));
+}
+
+/** The line for someone too far off to talk to. */
+function tooFarToTalk(name) {
+  return 'You need to be closer to ' + name + ' (within ' + TALK_RANGE + ' squares).';
 }
 
 /**
@@ -504,9 +533,17 @@ function evaluateMapMove(proposedAction, characterState, canonWorld, here, known
   const step = planStep(canonWorld, characterState, { cell: to }, known);
   if (step.refused) return blocked(step.refused);
   const spend = { target: 'save', op: 'set-flag', path: 'turn', value: step.turn };
+  // What it climbs over on the way (L-758), for NARRATE.
+  const climbed = step.climbLines || [];
   if (step.exit) {
     const left = leaveMapBy(exit, host, hostName, canonWorld, characterState);
-    return left.outcome === 'success' ? { ...left, mutations: [...left.mutations, spend] } : left;
+    return left.outcome === 'success'
+      ? {
+          ...left,
+          mutations: [...left.mutations, spend],
+          constraints: climbed.concat(left.constraints || []),
+        }
+      : left;
   }
   const name = exit
     ? exit.name
@@ -542,7 +579,7 @@ function evaluateMapMove(proposedAction, characterState, canonWorld, here, known
     return {
       outcome: out.hazard.outcome === 'resisted' ? 'success' : 'failure',
       mutations: mutations.concat(out.mutations),
-      constraints: out.constraints,
+      constraints: climbed.concat(out.constraints),
       ...(out.roll ? { roll: out.roll } : {}),
       hazard: out.hazard,
       walked,
@@ -554,7 +591,7 @@ function evaluateMapMove(proposedAction, characterState, canonWorld, here, known
     return {
       outcome: 'failure',
       mutations: mutations.concat(out.mutations),
-      constraints: out.constraints,
+      constraints: climbed.concat(out.constraints),
       fall: out.fall,
       walked,
     };
@@ -581,7 +618,7 @@ function evaluateMapMove(proposedAction, characterState, canonWorld, here, known
     outcome: 'success',
     mutations,
     // Anyone who came into view on the way (L-642).
-    constraints: [arrived].concat(step.seenLines || []),
+    constraints: climbed.concat([arrived], step.seenLines || []),
     walked,
   };
 }
@@ -1365,8 +1402,10 @@ function hurtBy(characterState, mutations) {
 
 // The turns everyone else played, for the Loom to play out on the map
 // (L-828; combat UI3): each fighter's walk, only the squares the player can
-// see once it's done, and their attack's roll as a card; and their token
-// picture (L-931), link and crop only.
+// see once it's done, and their attack's roll as a card, `felled` the blow
+// that brought the player down; where they stood (`from`), if that is in
+// sight, for one the page hadn't drawn yet, as in an ambush (L-778); and their
+// token picture (L-931), link and crop only.
 function playbackOf(turns, characterState, canonWorld, after) {
   if (!turns || !turns.length) return null;
   const system = checks.systemOf(canonWorld);
@@ -1382,6 +1421,7 @@ function playbackOf(turns, characterState, canonWorld, after) {
     id: t.id,
     name: t.name,
     ...(tokenFor(t.id) ? { token: tokenFor(t.id) } : {}),
+    ...(t.from && seen[t.from.x + ',' + t.from.y] ? { from: { x: t.from.x, y: t.from.y } } : {}),
     path: (t.path || [])
       .filter((step) => seen[step.x + ',' + step.y])
       .map((step) => ({ x: step.x, y: step.y })),
@@ -1391,6 +1431,7 @@ function playbackOf(turns, characterState, canonWorld, after) {
             target: t.attack.target,
             hit: t.attack.hit,
             ...(t.attack.damage ? { damage: t.attack.damage } : {}),
+            ...(t.attack.felled ? { felled: true } : {}),
             ...(t.attack.card
               ? {
                   card: {
@@ -1615,6 +1656,11 @@ function mapTarget(canonWorld, characterState, map, target) {
   if (object) {
     return { name: mapObjects.nameOf(object), squares: mapObjects.squaresOf(map, object) };
   }
+  // Something lying on the map (L-774): the square it lies on.
+  const lying = named('item:', placed.lyingOn(map, characterState));
+  if (lying) {
+    return { name: placed.nameOf(canonWorld, lying), squares: [placed.squareOf(map, lying)] };
+  }
   // Someone here (as the grid view lists them: at this place in town, or at
   // this point of interest), standing on a square.
   const person = (canonWorld.characters || {})[target];
@@ -1634,8 +1680,9 @@ function mapTarget(canonWorld, characterState, map, target) {
 // On a battle map (planning/the-loom-movement-and-vision.md §5; L-636 /
 // #459): an action aimed at something out of sight is turned down, and a
 // physical one at something out of reach (you must be on or beside its
-// square; a feature on an obstacle counts from beside it). Doors keep their
-// own reach rule (evaluateDoorAttempt). A line to say, or null.
+// square; a feature on an obstacle counts from beside it), or talk with
+// someone too far off (L-757). Doors keep their own reach rule
+// (evaluateDoorAttempt). A line to say, or null.
 function outOfSightOrReach(proposedAction, characterState, canonWorld) {
   const { map, cell } = maps.positionOf(canonWorld || {}, characterState);
   if (!map) return null;
@@ -1645,14 +1692,20 @@ function outOfSightOrReach(proposedAction, characterState, canonWorld) {
     doorStatesOf(characterState, map.id)
   );
   const seen = (square) => Boolean(inSight[square.x + ',' + square.y]);
-  const near = (square) => Math.max(Math.abs(square.x - cell.x), Math.abs(square.y - cell.y)) <= 1;
-  const physical = needsBeside(proposedAction.verb, Boolean(combat.play.fightOf(characterState)));
+  const within = (n) => (square) =>
+    Math.max(Math.abs(square.x - cell.x), Math.abs(square.y - cell.y)) <= n;
+  const inFight = Boolean(combat.play.fightOf(characterState));
+  const physical = needsBeside(proposedAction.verb, inFight);
+  const talking = needsTalkRange(proposedAction.verb, inFight);
   for (const target of proposedAction.targets || []) {
     const thing = mapTarget(canonWorld, characterState, map, target);
     if (!thing) continue;
     if (!thing.squares.some(seen)) return thing.person ? NOBODY_SEEN : NOT_SEEN;
-    if (physical && !thing.door && !thing.squares.some(near)) {
+    if (physical && !thing.door && !thing.squares.some(within(1))) {
       return 'You need to be beside ' + thing.name + '.';
+    }
+    if (talking && !thing.door && !thing.squares.some(within(TALK_RANGE))) {
+      return tooFarToTalk(thing.name);
     }
   }
   return null;
@@ -1660,7 +1713,7 @@ function outOfSightOrReach(proposedAction, characterState, canonWorld) {
 
 // What an action costs in action points (L-832; planning/action-points.md
 // §4.2), by what it is: looking is free; a few words 2; handling an object
-// 5; a door 2 and a lock 5; Dodge, Withdraw and an attack their own;
+// 5, but picking things up 1 each (L-778); a door 2 and a lock 5; Dodge, Withdraw and an attack their own;
 // anything else typed by its tier (L-835: minor, standard or major). A feature's or a
 // door's own `ap` and `long` count for what's done to it.
 const LOOKING = /^(look|examine|inspect|study|read|watch|observe|peer|glance|listen)/;
@@ -1670,9 +1723,27 @@ const SPEAKING =
   /^(talk|speak|ask|tell|say|greet|chat|whisper|call|shout|wave|signal|point|nod|hail|answer)/;
 const HANDLING =
   /^(take|pick|grab|get|give|hand|drop|throw|pass|use|eat|drink|pull|push|lift|carry|light|turn|press|open|close|shut)/;
+const TAKING = /^(take|pick|grab|get|gather|collect|loot|scoop)/;
 function spendOf(proposedAction, characterState, canonWorld, map) {
   const verb = String(proposedAction.verb || '').toLowerCase();
   const params = proposedAction.params || {};
+  // Picking up, putting in, searching the fallen (L-774; ./item-actions.js)
+  // and using something up, at its own cost (L-777).
+  if (verb === 'item') {
+    const action = itemActions.read({ ...params, verb: 'item' });
+    const using = action && action.act === 'use';
+    const { priced } = using ? itemActions.plan(canonWorld, characterState, action) : {};
+    return priced || itemActions.priceOf(action);
+  }
+  // Typed at what lies on the ground (L-778): as picked up from the menu.
+  const aimed = proposedAction.targets || [];
+  if (
+    TAKING.test(verb) &&
+    aimed.length &&
+    aimed.every((t) => typeof t === 'string' && t.startsWith('item:'))
+  ) {
+    return itemActions.takingPrice(aimed.length);
+  }
   const named = (prefix, list) => {
     const t = (proposedAction.targets || []).find(
       (x) => typeof x === 'string' && x.indexOf(prefix) === 0
@@ -1682,13 +1753,13 @@ function spendOf(proposedAction, characterState, canonWorld, map) {
   const door = map && named('door:', mapDoors.doorsOf(map));
   if (door) {
     const state = mapDoors.stateOf(door, doorStatesOf(characterState, map.id));
-    const picking = state === 'locked' && !hasKey(characterState, door);
+    const picking = state === 'locked' && !hasKey(canonWorld, characterState, door);
     return picking
       ? { spend: 'lock', what: 'picking the lock', long: door.long, name: door.name }
       : { spend: 'door', what: 'a door', own: door.ap, name: door.name };
   }
   const object = map && named('object:', mapObjects.allOf(map));
-  if (object) return objectSpend(object, proposedAction, characterState, map);
+  if (object) return objectSpend(object, proposedAction, characterState, map, canonWorld);
   const feature = map && named('feature:', map.features);
   const long = params.long || (feature && feature.long);
   // Searching the area for what is hidden (L-927): a standard action.
@@ -1711,11 +1782,12 @@ function spendOf(proposedAction, characterState, canonWorld, map) {
   return { spend: 'tier', tier: params.tier, what: 'that', long };
 }
 
-// The cost of a spend for this character (their traits and conditions).
-function costFor(characterState, canonWorld, spend, own, tier) {
+// The cost of a spend for this character (their traits and conditions), as
+// many `times` as it is paid for.
+function costFor(characterState, canonWorld, spend, own, tier, times = 1) {
   const system = checks.systemOf(canonWorld);
   if (spend === 'tier') return apRules.tierCost(system, tier);
-  return apRules.pricesOf(system, sheets.sheetOf(characterState)).of(spend, own);
+  return times * apRules.pricesOf(system, sheets.sheetOf(characterState)).of(spend, own);
 }
 
 /**
@@ -1750,7 +1822,7 @@ function payFor(characterState, canonWorld, map, priced, key) {
     }
     return { turn: { ...rest, ap: turn.ap - more, long: null }, dropped: going ? null : under };
   }
-  const cost = costFor(characterState, canonWorld, priced.spend, own, priced.tier);
+  const cost = costFor(characterState, canonWorld, priced.spend, own, priced.tier, priced.times);
   if (turn.ap < cost) return { refused: apRules.shortLine(priced.what, cost, turn.ap) };
   return { turn: { ...rest, ap: turn.ap - cost, long: null }, dropped: under || null };
 }
@@ -1821,7 +1893,8 @@ function priceOf(proposedAction, characterState, canonWorld) {
       canonWorld,
       priced.spend,
       Number.isInteger(priced.own) ? priced.own : undefined,
-      priced.tier
+      priced.tier,
+      priced.times
     ),
   };
 }
@@ -1845,13 +1918,14 @@ function evaluateAction(proposedAction, characterState, dice, canonWorld) {
   const inFight = combat.play.fightOf(characterState);
   const { map } = maps.positionOf(canonWorld || {}, characterState);
   // A condition that stops acting (L-815: Stunned) turns it down, unused.
-  const stopped = conditions.flagsOf(
-    checks.systemOf(canonWorld),
-    sheets.sheetOf(characterState)
-  ).noAction;
-  if (stopped.length) {
-    return { ...blocked("You can't act: you're " + stopped.join(' and ') + '.'), plain: true };
-  }
+  const stopped = cantAct(canonWorld, characterState);
+  if (stopped) return { ...blocked(stopped), plain: true };
+  // What is done with items (L-774): the rules' own, unnarrated unless seen
+  // to be a crime. Checked again, since a typed action's verb and params are
+  // the model's: anything else called that is narrated as any other.
+  const handled =
+    proposedAction.verb === 'item' && itemActions.read({ ...proposedAction.params, verb: 'item' });
+  if (handled) return itemActions.resolve(canonWorld, characterState, handled, { dice });
   // Dodge, Withdraw and Ready (L-823; TN5): the rules' own, unnarrated;
   // Use something beside you, narrated. Each its cost (L-832).
   const tactic = combatAction(proposedAction, characterState, canonWorld, inFight);
@@ -2123,6 +2197,9 @@ function combatAction(proposedAction, characterState, canonWorld, inFight) {
     params.attack
   );
   if (pick.refused) return blocked(pick.refused);
+  // Nothing to shoot (L-777): not readied.
+  const ammo = combat.strike.spendAmmo(system, sheets.sheetOf(characterState) || {}, pick.attack);
+  if (ammo.refused) return blocked(ammo.refused);
   const target = (proposedAction.targets || []).find((t) => f.combatants[t] && t !== 'player');
   me.readied = { attack: pick.attack.id, ...(target ? { target } : {}) };
   const who = target ? ' for ' + f.combatants[target].name : '';
@@ -2191,7 +2268,7 @@ function fightFrom(proposedAction, resolution, characterState, canonWorld) {
 // What an action at an object costs (L-926; L-832): picking a lock its lock
 // price (a long action where the object says so), anything else the price of
 // handling an object or its own, the object's or its action's.
-function objectSpend(object, proposedAction, characterState, map) {
+function objectSpend(object, proposedAction, characterState, map, canonWorld) {
   const name = mapObjects.nameOf(object);
   const what = mapObjects.intent(object, proposedAction);
   const state = mapObjects.stateOf(object, objectStatesOf(characterState, map.id));
@@ -2207,7 +2284,12 @@ function objectSpend(object, proposedAction, characterState, map) {
   }
   // Only an explicit unlock (picking or forcing) works at the lock; opening a
   // locked object without its key is turned down (evaluateObjectAttempt).
-  if (what && what.act === 'unlock' && state === 'locked' && !hasKey(characterState, object)) {
+  if (
+    what &&
+    what.act === 'unlock' &&
+    state === 'locked' &&
+    !hasKey(canonWorld, characterState, object)
+  ) {
     return { spend: 'lock', what: 'picking the lock', long: object.long, name };
   }
   return { spend: 'object', what: 'handling ' + name, own: object.ap, name };
@@ -2286,7 +2368,14 @@ function evaluateObjectAttempt(proposedAction, objectId, characterState, dice, c
     };
   }
   const state = mapObjects.stateOf(object, objectStatesOf(characterState, map.id));
-  const holds = mapObjects.contentsOf(object);
+  // Its author's words, and the items in it as this save has them (L-773).
+  const holds = placed.tells(
+    canonWorld,
+    characterState,
+    map,
+    object,
+    mapObjects.contentsOf(object)
+  );
   const told = holds ? 'It holds ' + holds + '.' : 'It is empty.';
   const searching = what.act === 'search' || mapObjects.searches(object);
   if (state === 'open') {
@@ -2307,15 +2396,15 @@ function evaluateObjectAttempt(proposedAction, objectId, characterState, dice, c
   if (state === 'closed') return opened('You ' + (searching ? 'search ' : 'open ') + name + '.');
   // Locked: its key opens it; without, only unlocking it (picking or forcing)
   // is tried, the rest turned down.
-  if (!hasKey(characterState, object) && what.act !== 'unlock') {
+  if (!hasKey(canonWorld, characterState, object) && what.act !== 'unlock') {
     return blocked(Name + ' is locked.');
   }
-  if (hasKey(characterState, object)) {
+  if (hasKey(canonWorld, characterState, object)) {
     return opened(
       'You unlock ' +
         name +
         ' with ' +
-        mapObjects.keyOf(object) +
+        carried.keyName(canonWorld, mapObjects.keyOf(object)) +
         ' and ' +
         (searching ? 'search it.' : 'open it.')
     );
@@ -2401,11 +2490,17 @@ function evaluateDoorAttempt(proposedAction, doorId, characterState, dice, canon
       constraints: [name.charAt(0).toUpperCase() + name.slice(1) + " isn't locked."],
     };
   }
-  if (hasKey(characterState, door)) {
+  if (hasKey(canonWorld, characterState, door)) {
     return {
       outcome: 'success',
       mutations: [set('open')],
-      constraints: ['You unlock ' + name + ' with ' + mapDoors.keyOf(door) + ' and open it.'],
+      constraints: [
+        'You unlock ' +
+          name +
+          ' with ' +
+          carried.keyName(canonWorld, mapDoors.keyOf(door)) +
+          ' and open it.',
+      ],
     };
   }
   // The lock's difficulty wins over any proposed (DC3), placed on the
@@ -2557,7 +2652,7 @@ function eventsOf(proposedAction, resolution, characterState, canonWorld) {
 // one, those turned hostile join it.
 function afterEvents(resolution, characterState, canonWorld, events, dice, choose = null) {
   if (!events.length) return resolution;
-  const after = stateAfter(resolution, characterState);
+  const after = stateAfter(resolution, characterState, canonWorld);
   return afterTurned(
     resolution,
     after,
@@ -2569,13 +2664,14 @@ function afterEvents(resolution, characterState, canonWorld, events, dice, choos
 }
 
 // The save as the resolution leaves it, for what follows in the same turn.
-function stateAfter(resolution, characterState) {
+function stateAfter(resolution, characterState, canonWorld) {
   const after = JSON.parse(JSON.stringify(characterState));
-  applyStateMutations(
-    after,
-    resolution.mutations.filter((m) => m.target === 'save')
-  );
-  return after;
+  const changes = resolution.mutations.filter((m) => m.target === 'save');
+  applyStateMutations(after, changes);
+  // What they wear and wield counts as it now is (L-777).
+  return changes.some((m) => m.path === 'character.items')
+    ? sheets.withAp(after, checks.systemOf(canonWorld), canonWorld)
+    : after;
 }
 
 // Those turned (wary.react's list) put on the resolution: their sides, a
@@ -2625,7 +2721,7 @@ function afterTurned(resolution, after, canonWorld, turned, dice, choose = null)
 function afterCrime(proposedAction, resolution, characterState, canonWorld, dice, choose = null) {
   const crime = law.crimeOf(proposedAction, resolution, canonWorld);
   if (!crime) return resolution;
-  const after = stateAfter(resolution, characterState);
+  const after = stateAfter(resolution, characterState, canonWorld);
   const seen = combat.figures.withFigures(canonWorld, after);
   const responded = law.respond(seen, after, crime);
   if (!responded) return resolution;
@@ -2777,6 +2873,9 @@ function evaluate(
       : {}),
     // A custom action used (L-743) and its rule, for the GM.
     ...(resolution.custom ? { custom: Object.freeze({ ...resolution.custom }) } : {}),
+    // What was done with an item (L-774), so that the GM telling it doesn't do
+    // it again (L-776).
+    ...(resolution.item ? { item: Object.freeze({ act: resolution.item.act }) } : {}),
     // A rest taken (L-827), for the GM.
     ...(resolution.rest ? { rest: Object.freeze({ ...resolution.rest }) } : {}),
     // The time it took and the dawns and dusks on the way (L-373), for the GM (L-375).
@@ -2874,8 +2973,13 @@ module.exports = {
   adjudicateAction,
   setOutWalk,
   needsBeside,
+  needsTalkRange,
+  tooFarToTalk,
+  TALK_RANGE,
   needsNoRoll,
   mapTarget,
+  cantAct,
+  payFor,
   rollDie,
   DEFAULT_DIFFICULTY_CLASS,
   DEFAULT_LOCK_DIFFICULTY,

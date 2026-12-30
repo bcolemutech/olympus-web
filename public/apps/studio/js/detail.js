@@ -116,6 +116,7 @@
       battleMap: 'battleMaps',
       character: 'characters',
       statBlock: 'statBlocks',
+      item: 'items',
     }[use.target];
     if (!collection) {
       node.textContent = world + ' · ' + target + ' · ' + use.id;

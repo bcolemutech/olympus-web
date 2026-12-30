@@ -39,12 +39,16 @@ const SHAPE =
   'A system is an object: id (lowercase letters, digits and dashes), name, credits ' +
   '([{ source, licence, url? }]: openly licensed text only, credited), words ({ health: ' +
   '"Hull" }: names the Loom shows), sheet, checks, creation, advancement ({ experience?: { curve, foe, story, quest, grants, skillMax }, use?: { threshold, skills, attacks, maxRank } }: how characters grow), ' +
-  'modules ({ combat?, wilds? }: each module’s settings; copy a built-in to see them. ' +
+  'modules ({ combat?, wilds?, items? }: each module’s settings; copy a built-in to see them. ' +
   'wilds, off-road travel: { pace (distance units an hour at speed 1), dayHours (the ' +
   'travel day if left out), eventChance (0–0.95), routeChance (0–1: the share of it kept on a route), discover (distance), navigation: { check: ' +
   '{ skill } | { attribute }, dc (a rung), harder (danger above 1 a rung harder), lost?: ' +
-  '{ [degree]: share of the day } } or null }, or false: no off-road travel) and gmNotes ' +
-  '(tone and pacing for the narrator). ' +
+  '{ [degree]: share of the day } } or null }, or false: no off-road travel; ' +
+  'items: { slots: [{ id, name, hand?, count? }] } where things are worn, ten places when left ' +
+  'out, or false: nothing is worn; the items themselves are each world’s, add_items) and gmNotes ' +
+  '(tone and pacing for the narrator). A player strikes with their sheet’s own attacks, then ' +
+  'the weapons they wield (the world’s items and its startingItems), then combat.unarmed; ' +
+  'combat.attacks is retired: accepted with a warning, never read. ' +
   'sheet: attributes [{ id, name, min, max, modifier }] and resources [{ id, name, max }] ' +
   '(at least one of each), level { min, max }, ap (a formula: action points a turn, from ' +
   'attributes, skill ranks and level; 20 if left out; one pool pays for moving, every ' +
@@ -55,7 +59,7 @@ const SHAPE =
   'it by), conditions [{ id, name, modifiers?, costs?, ap?, standUp? }] (ap: the pool it sets, 0 for Stunned; costs "never" for what it stops, as moving for Restrained; standUp: ended by standing up, as Prone), derived [{ id, name, formula }]. ' +
   'ap: { costs?, tiers?, keepLimit? }: costs { ' +
   apRules.SPENDS.map((k) => `${k}: ${apRules.COSTS[k]}`).join(', ') +
-  ' } (the defaults; change any), tiers { minor: 3, standard: 10, major: 20 } for typed ' +
+  ' } (the defaults; change any; climb, for each thing at most 4 ft high climbed over, may be "never"), tiers { minor: 3, standard: 10, major: 20 } for typed ' +
   'actions, keepLimit the most kept off your turn (null: none). An attack, a map feature ' +
   'or a door can have its own ap. ap: false switches AP off: no pool, free steps on a grid, ' +
   'one action a turn, and combat on its own turn rule (modules.combat.turn: { actions, ' +

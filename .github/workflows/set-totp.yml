@@ -1,0 +1,36 @@
+name: Set Authenticator Apps
+
+# Show or turn on authenticator apps (TOTP) as a second step in Identity
+# Platform (S-403). Needs the Identity Platform upgrade first
+# (docs/reference/security-owner-steps.md).
+
+on:
+  workflow_dispatch:
+    inputs:
+      action:
+        description: "What to do"
+        required: true
+        type: choice
+        options:
+          - show
+          - set
+
+permissions:
+  contents: read
+
+jobs:
+  set_totp:
+    runs-on: ubuntu-latest
+    environment: production
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install script dependencies
+        run: npm install --prefix scripts
+
+      - name: Show or turn on authenticator apps
+        env:
+          FIREBASE_SERVICE_ACCOUNT: ${{ secrets.FIREBASE_SERVICE_ACCOUNT_OLYMPUS_DFA00 }}
+          APPLY: ${{ inputs.action == 'set' && 'yes' || 'no' }}
+        run: node scripts/set-totp.js | tee -a "$GITHUB_STEP_SUMMARY"

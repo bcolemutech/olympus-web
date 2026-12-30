@@ -139,9 +139,48 @@ async function quarantineEntities(params) {
   });
 }
 
+// An item's record never shares an id with an entity's: no name has "__".
+const softItemDocId = (worldId, normalizedName) => worldId + '__item__' + normalizedName;
+
+/**
+ * Records the soft items the GM made up this turn (planning/inventory.md
+ * §4.5; L-776 / #1110) in the same pool, `type: 'item'`: one per name, with how
+ * often it has been given and what it was like the last time, for the
+ * Cartographer's work list to offer for the world's catalog. Nothing in play
+ * reads them. Writes only, so it goes among the transaction's writes.
+ *
+ * @param {{ transaction: FirebaseFirestore.Transaction, db: FirebaseFirestore.Firestore,
+ *           worldId: string, items: { name, kind, value, weight, description }[] }} params
+ */
+function recordSoftItems({ transaction, db, worldId, items }) {
+  const byName = new Map();
+  for (const { name, ...like } of items || []) {
+    const normalizedName = normalizeEntityName(name);
+    if (!normalizedName) continue;
+    const times = ((byName.get(normalizedName) || {}).times || 0) + 1;
+    byName.set(normalizedName, { name, like, times });
+  }
+  for (const [normalizedName, { name, like, times }] of byName) {
+    transaction.set(
+      db.collection('loom_softcanon').doc(softItemDocId(worldId, normalizedName)),
+      {
+        worldId,
+        type: 'item',
+        name,
+        normalizedName,
+        item: like,
+        referenceCount: FieldValue.increment(times),
+        lastMentionedAt: FieldValue.serverTimestamp(),
+      },
+      { merge: true }
+    );
+  }
+}
+
 module.exports = {
   PROMOTION_REFERENCE_COUNT,
   normalizeEntityName,
   softCanonDocId,
   quarantineEntities,
+  recordSoftItems,
 };

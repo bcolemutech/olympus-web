@@ -7,7 +7,8 @@
   // geometry by the painter (L-924), isometric (L-951), over a floor
   // painting if it has one (L-955); or, when its own art is a whole top-down
   // painting (L-961, AW1), flat, as that painting, with its doors marked by
-  // their state for this save; entries, exits and features; the people in
+  // their state for this save; entries, exits and features; what lies there
+  // to pick up (L-773), as gold diamonds, once its square is seen; the people in
   // sight (L-642) and you, as tokens (A6).
   //
   // - The fog (L-634, A3): from loomGetMap's `fog` (L-633), squares never
@@ -92,6 +93,7 @@
     exit: 0xef5350,
     exitLabel: 0xffab91,
     feature: 0xffb74d,
+    item: 0xffd54f, // something lying there (L-773)
     dark: 0x0a0e1a,
     reach: 0xffb74d,
     path: 0xffb74d,
@@ -110,7 +112,12 @@
     turn: 0xfff59d, // the ring round the one whose turn is playing out (L-932)
     area: 0x9fa8da, // an area's tint, edge and name (#670)
   };
-  var CARD_MS = 1100; // how long a foe's card shows over its token (L-828)
+  // Everyone else's turns, at a pace to follow (L-828; slower since L-778):
+  // a moment on whose turn it is, their walk a square at a time, then their
+  // card. Skip, or Faster, for who has seen enough.
+  var CARD_MS = 1800; // how long a foe's card shows over its token
+  var BEAT_MS = 700; // on the one about to act, before they do
+  var FOE_STEP_MS = 200; // a square of their walk
   var FOG_DIM = 0.6; // seen before, out of sight now
   var FOG_SCALE = 4; // fog texture pixels a square, before it is stretched
   var FOG_BLUR = 3; // px of that texture: the feathered edge, about ¾ of a square
@@ -138,10 +145,10 @@
     wallsLow: null, // the walls-low button (L-953): null until read from the device
     fadeAt: 0, // when the walls last faded for what is behind them
     fadeTimer: 0, // the throttled check waiting, for the pointer
-    preview: null, // the move to the selected cell: { path, walked, rest, stop, end, short, cost, feet, turns } or { none }
+    preview: null, // the move to the selected cell: { path, walked, rest, stop, end, short, cost, feet, turns, doors, climbs } or { none }
     pending: null, // a move sent: { mapId, points } in feet, for the walk when it lands
     anim: null, // the token's walk: { cells, t0 }
-    playback: null, // everyone else's turns playing out (L-828): { steps, t0, end }
+    playback: null, // everyone else's turns playing out (L-828): { steps, t0, end, done }
     version: 0, // bumped when what is drawn changes
     built: null, // what the drawing was last built for
     nodes: null, // the PixiJS objects
@@ -191,6 +198,20 @@
       if (hit && (!best || area.squares.length < best.squares.length)) best = area;
     });
     return best;
+  }
+
+  // What lies on a cell to pick up (L-773), of what the server sent.
+  function itemsAt(cell) {
+    return (battle.data.items || []).filter(function (item) {
+      return same(item, cell);
+    });
+  }
+
+  // Things by name, with how many: "Brass Key", "Arrow × 20".
+  function itemNames(items) {
+    return items.map(function (item) {
+      return item.name + (item.qty > 1 ? ' × ' + item.qty : '');
+    });
   }
 
   // Who stands on a cell, of the people in sight (L-642), or null.
@@ -478,6 +499,7 @@
     battle.fog = null;
     battle.known = null;
     if (!d || !d.fog) return;
+    var lifted = d.lifted || {};
     var seen = unpacked(d.fog.seen);
     battle.known = seen;
     var inSight = unpacked(d.fog.inSight);
@@ -487,7 +509,9 @@
       var x0 = 0;
       for (var x = 0; x <= d.width; x++) {
         var i = y * d.width + x;
-        var here = x === d.width ? null : !seen(i) ? 'dark' : !inSight(i) ? 'dim' : null;
+        // (Lifted where someone unseen till now struck from, L-778.)
+        var clear = x === d.width || lifted[x + ',' + y];
+        var here = clear ? null : !seen(i) ? 'dark' : !inSight(i) ? 'dim' : null;
         if (here === level) continue;
         if (level) runs[level].push({ y: y, x0: x0, x1: x - 1 });
         level = here;
@@ -680,10 +704,19 @@
       doors: move.path.doors.map(function (door) {
         return doorName(door.id);
       }),
+      // What it climbs over, each named once (L-758).
+      climbs: move.path.climbs
+        .map(function (low) {
+          return low.name;
+        })
+        .filter(function (name, i, all) {
+          return all.indexOf(name) === i;
+        }),
     };
   }
 
   function reset() {
+    skipPlayback();
     setData(null);
   }
 
@@ -1297,6 +1330,19 @@
         .stroke({ width: 1.5 * px, color: COLOURS.dark, alpha: faded(f) });
     });
 
+    // What lies there to pick up (L-773): a small gold diamond where each is
+    // (a square on the isometric floor, which its turning makes a diamond).
+    (d.items || []).forEach(function (item) {
+      var c = spot(item.point);
+      var r = Math.max(4 * px, CELL * 0.17);
+      var corners = iso
+        ? [c.x - r, c.y - r, c.x + r, c.y - r, c.x + r, c.y + r, c.x - r, c.y + r]
+        : [c.x, c.y - r, c.x + r, c.y, c.x, c.y + r, c.x - r, c.y];
+      g.poly(corners)
+        .fill({ color: COLOURS.item, alpha: faded(item) })
+        .stroke({ width: 1.5 * px, color: COLOURS.dark, alpha: faded(item) });
+    });
+
     // People in sight (L-642), as tokens (A6).
     var people = {};
     (d.people || []).forEach(function (person) {
@@ -1366,6 +1412,20 @@
     });
     d.features.forEach(function (f) {
       label(f, f.name);
+    });
+    // One name a square for what lies there (L-773), unless a feature's or
+    // someone's is there: its card still says.
+    var named = {};
+    (d.items || []).forEach(function (item) {
+      var where = item.x + ',' + item.y;
+      if (named[where] || at(item).feature || personAt(item)) return;
+      named[where] = true;
+      var there = itemsAt(item);
+      label(
+        { x: item.x, y: item.y },
+        there.length > 1 ? there.length + ' things' : itemNames(there)[0],
+        COLOURS.item
+      );
     });
     // A hazard's name under its middle square in sight (L-815).
     (d.hazards || []).forEach(function (hazard) {
@@ -1973,6 +2033,8 @@
       );
     }
     if (o.contents) lines.push('It holds ' + o.contents + '.');
+    // The items in it (L-773), sent once it is open.
+    if ((o.items || []).length) lines.push('In it: ' + itemNames(o.items).join(', ') + '.');
     return {
       art: Loom.mapPaint.cardUrl(item, battle.data.objectKinds || null, battle.data.artSet || null),
       text: o.description || '',
@@ -2014,7 +2076,18 @@
 
   // What a square is: its title and facts, for the menu and the card; the
   // area it's in, if any (#670), after its square.
+  // What a square is, with what lies there (L-773).
   function describe(cell) {
+    var about = aboutSquare(cell);
+    var lying = itemsAt(cell);
+    if (lying.length) {
+      about.facts =
+        (about.facts ? about.facts + ' · ' : '') + 'Lying there: ' + itemNames(lying).join(', ');
+    }
+    return about;
+  }
+
+  function aboutSquare(cell) {
     var there = at(cell);
     var person = personAt(cell);
     var area = areaAt(cell);
@@ -2067,6 +2140,8 @@
       turn: battle.turn,
       combat: m.combat || null,
       fight: m.fight || null,
+      // What they carry (L-774), for what is done with it.
+      carrying: m.carrying || null,
       subdue: Boolean(current.ui && current.ui.subdue),
       // Prone or the like (L-834): standing up, for its cost.
       lying: ((character && character.conditions) || []).some(function (c) {
@@ -2083,7 +2158,11 @@
   function squareThing(cell) {
     var d = battle.data;
     var seen = known(cell);
-    if (same(cell, d.here)) return { kind: 'self', cell: cell, here: d.here, seen: seen };
+    // What lies there, to pick up (L-774).
+    var lying = itemsAt(cell);
+    if (same(cell, d.here)) {
+      return { kind: 'self', cell: cell, here: d.here, seen: seen, lying: lying };
+    }
     var base = {
       cell: cell,
       here: d.here,
@@ -2091,6 +2170,7 @@
       preview: battle.preview,
       seen: seen,
       mapId: d.id,
+      lying: lying,
     };
     var person = personAt(cell);
     if (person) {
@@ -2150,6 +2230,48 @@
     return { thing: squareThing(cell), title: about.title, subtitle: about.facts || undefined };
   }
 
+  /**
+   * What is open within reach, for the Inventory panel (L-775): containers
+   * standing open and people down and searched, each `{ key, name, items,
+   * thing }`, `key` as the server is told it and `thing` as the registry sees
+   * it.
+   */
+  function nearby() {
+    var d = battle.data;
+    if (!d || !d.here) return [];
+    var boxes = (d.objects || [])
+      .filter(function (o) {
+        // Emptied, it still takes things: as the menu's Put something in.
+        var item = o.state === 'open' && objectItem(o.id);
+        return item && besideObject(item);
+      })
+      .map(function (o) {
+        var item = objectItem(o.id);
+        return {
+          key: 'object:' + o.id,
+          name: o.name,
+          items: o.items || [],
+          thing: { kind: 'object', object: o, item: item, beside: true },
+        };
+      });
+    var fallen = (d.people || [])
+      .filter(function (p) {
+        return p.items && distance(p, d.here) <= 1;
+      })
+      .map(function (p) {
+        return {
+          key: 'person:' + p.id,
+          name: p.name,
+          items: p.items,
+          thing: Object.assign({ bands: {} }, squareThing({ x: p.x, y: p.y }), {
+            kind: 'person',
+            person: p,
+          }),
+        };
+      });
+    return boxes.concat(fallen);
+  }
+
   function openMenuFor(point, picked, ctx) {
     engine.openMenu(point, {
       title: picked.title,
@@ -2178,8 +2300,9 @@
   /**
    * A double-click (CK1): the menu's first action, not the menu. On ground a
    * move, on a door opening or closing it, on an object its first action;
-   * out of reach, a walk to the nearest square it can be done from. Never an
-   * attack: on a foe, a move toward them. Where there's nothing it can do
+   * out of reach, a walk to the nearest square it can be done from (for
+   * someone too far off to talk to, one in range that sees them; L-757).
+   * Never an attack: on a foe, a move toward them. Where there's nothing it can do
    * (a turn under way, too few AP), the menu, saying why.
    */
   function doubleTap(point, view) {
@@ -2194,6 +2317,11 @@
       return;
     }
     if (first && approach(picked.thing, ctx)) return;
+    // Nowhere to talk to them from: beside them, if there's a way.
+    if (first && !first.entry.disabled) {
+      first.entry.onSelect();
+      return;
+    }
     openMenuFor(point, picked, ctx);
   }
 
@@ -2225,13 +2353,68 @@
     return spots;
   }
 
+  // Whether nothing that hides stands between two points, in feet: walls,
+  // shut doors and tall objects, by what is seen of the map. The server's
+  // sight (sight.js) sees round corners too, so it agrees wherever this does.
+  function clearSight(compiled, a, b) {
+    var p = [a.x, a.y];
+    var q = [b.x, b.y];
+    var geo = Loom.mapGeometry;
+    if (geo.hits(compiled, p, q, { sight: true }).length) return false;
+    return !compiled.objects.some(function (ob) {
+      var kind = Loom.materials.objectKind(ob.item.kind);
+      var hides =
+        typeof ob.item.blocksSight === 'boolean'
+          ? ob.item.blocksSight
+          : Boolean(kind && kind.blocksSight);
+      return (
+        hides &&
+        ob.rings.some(function (ring) {
+          return ring.some(function (r, i) {
+            return Boolean(geo.meet(p, q, r, ring[(i + 1) % ring.length]));
+          });
+        })
+      );
+    });
+  }
+
   /**
-   * Walks to the nearest square a thing can be used from (CK1): of those in
-   * the grid, seen and free, the one the shortest way leads to, moved to as a
-   * click's Move would (beyond this turn, the rest kept as the plan). False
-   * when no way leads to any.
+   * The square to talk to someone from (L-757): the cheapest to walk to,
+   * seen and free, within the talk range that sees them; null when no way
+   * leads to one. The server's is worked out the same (reach.js).
    */
-  function approach(thing, ctx) {
+  function talkSpot(thing) {
+    var d = battle.data;
+    var range = Loom.actions.TALK_RANGE;
+    var costTo = MP.costsFrom(planFor(null), hereFeet());
+    var compiled = Loom.mapGeometry.compile(MP.geometryOf(d));
+    var them = MP.centreOf(thing.cell);
+    var spots = [];
+    for (var y = Math.max(0, thing.cell.y - range); y <= thing.cell.y + range; y++) {
+      for (var x = Math.max(0, thing.cell.x - range); x <= thing.cell.x + range; x++) {
+        var c = { x: x, y: y };
+        if (x >= d.width || y >= d.height || !known(c) || personAt(c)) continue;
+        var cost = costTo(c);
+        if (cost) spots.push({ cell: c, spot: cost.spot, weight: cost.weight });
+      }
+    }
+    spots.sort(function (a, b) {
+      return (
+        a.weight - b.weight ||
+        distance(a.cell, d.here) - distance(b.cell, d.here) ||
+        a.cell.y - b.cell.y ||
+        a.cell.x - b.cell.x
+      );
+    });
+    for (var i = 0; i < spots.length; i++) {
+      if (clearSight(compiled, spots[i].spot, them)) return spots[i].cell;
+    }
+    return null;
+  }
+
+  // The square to use a door, an object or a feature from: of those in the
+  // grid, seen and free, the one the shortest way leads to, or null.
+  function useSpot(thing) {
     var d = battle.data;
     var best = null;
     spotsFor(thing).forEach(function (c) {
@@ -2241,16 +2424,32 @@
       if (!move || move.beside || !move.path || !same(move.goal, c)) return;
       if (!best || move.path.feet < best.feet) best = { cell: c, feet: move.path.feet };
     });
-    if (!best) return false;
+    return best && best.cell;
+  }
+
+  /**
+   * Walks to the nearest square a thing can be used from (CK1), or someone
+   * talked to from (L-757), moved to as a click's Move would (beyond this
+   * turn, the rest kept as the plan). False when no way leads to any.
+   */
+  function approach(thing, ctx) {
+    var cell = thing.kind === 'person' ? talkSpot(thing) : useSpot(thing);
+    if (!cell) return false;
+    var was = battle.selected;
     battle.selectedDoor = null;
     battle.selectedObject = null;
-    battle.selected = best.cell;
+    battle.selected = cell;
     computePreview();
     Loom.map.render();
-    var move = Loom.actions.entries(ctx, squareThing(best.cell)).filter(function (e) {
+    var move = Loom.actions.entries(ctx, squareThing(cell)).filter(function (e) {
       return e.id === 'battle.move';
     })[0];
-    if (!move || move.disabled) return false;
+    if (!move || move.disabled) {
+      battle.selected = was;
+      computePreview();
+      Loom.map.render();
+      return false;
+    }
     move.onSelect();
     return true;
   }
@@ -2279,13 +2478,20 @@
 
   /**
    * Plays out everyone else's turns on the map: one after another, each
-   * fighter's token walks its path, then its card shows over it. Starts from
-   * where the tokens stand now (before the map reloads). Faster, or reduced
-   * motion, skips it.
+   * fighter is ringed for a moment, their token walks its path, then its card
+   * shows over it. Each starts from where the turn says they stood (`from`,
+   * in sight; L-778), so it plays the same over the map from before the turn
+   * or after it; someone the map doesn't show, as in an ambush or gone since,
+   * is drawn there meanwhile. It waits for your own token's walk. Faster, or
+   * reduced motion, skips it.
+   *
+   * Resolves when it is over, or skipped, or at once when there is nothing to
+   * show.
    */
   function playOut(turns, faster) {
+    skipPlayback();
     var d = battle.data;
-    if (!d || faster || reducedMotion()) return;
+    if (!d || faster || reducedMotion()) return Promise.resolve();
     // Where each stands, in feet (L-922).
     var where = {};
     (d.people || []).forEach(function (p) {
@@ -2294,21 +2500,100 @@
     var steps = [];
     var t = 0;
     turns.forEach(function (turn) {
-      var from = where[turn.id];
       // The walk's points in feet; from before, its squares' centres.
       var path = turn.points || (turn.path || []).map(MP.centreOf);
-      if (!from && path.length) from = path[0];
+      var stood = where[turn.id];
+      var from = stood;
+      if (turn.from && !(stood && same(MP.squareOf(stood), turn.from))) {
+        from = MP.centreOf(turn.from);
+      } else if (!turn.from && path.length) from = path[0]; // come from out of sight
       if (!from) return;
+      if (!stood) appear(turn, MP.squareOf(from));
       var pts = [from].concat(path);
-      var walk = (lengthOf(pts) / MP.FEET) * STEP_MS;
+      var walk = (lengthOf(pts) / MP.FEET) * FOE_STEP_MS;
       var card = turn.attack && turn.attack.card ? cardText(turn) : null;
-      steps.push({ id: turn.id, pts: pts, t0: t, walk: walk, card: card });
-      t += walk + (card ? CARD_MS : 0);
+      // Nothing seen of it (they kept their guard up): no moment of its own.
+      if (!walk && !card) return;
+      steps.push({
+        id: turn.id,
+        pts: pts,
+        t0: t + BEAT_MS,
+        walk: walk,
+        card: card,
+        says: { name: turn.name || '', card: card, what: card ? turn.attack.card.name || '' : '' },
+      });
+      t += BEAT_MS + walk + (card ? CARD_MS : 0);
       where[turn.id] = pts[pts.length - 1];
     });
-    if (!steps.length) return;
-    battle.playback = { steps: steps, t0: now(), end: t, last: where };
-    window.requestAnimationFrame(playFrame);
+    if (!steps.length) return Promise.resolve();
+    var anim = battle.anim;
+    var walking = anim ? (lengthOf(anim.points) / MP.FEET) * STEP_MS : 0;
+    return new Promise(function (resolve) {
+      battle.playback = {
+        steps: steps,
+        t0: anim ? Math.max(now(), anim.t0 + walking) : now(),
+        end: t,
+        done: resolve,
+        at: -1,
+      };
+      changed();
+      window.requestAnimationFrame(playFrame);
+    });
+  }
+
+  /** Ends a playback where it stands: whoever waits on it goes on. */
+  function skipPlayback() {
+    var pb = battle.playback;
+    if (!pb) return;
+    battle.playback = null;
+    clearCards();
+    var d = battle.data;
+    if (d && d.lifted) {
+      // Those only drawn for it go again, and the fog comes back.
+      d.lifted = null;
+      d.people = d.people.filter(function (p) {
+        return !p.passing;
+      });
+      computeFog();
+    }
+    Loom.store.setUi({ playing: null });
+    changed();
+    Loom.map.render();
+    pb.done();
+  }
+
+  // Someone the map doesn't show (L-778): stood where they were, on a square
+  // lifted from the fog, while their turn plays out.
+  function appear(turn, square) {
+    var d = battle.data;
+    var foe = turn.attack && turn.attack.target === 'player';
+    d.people = (d.people || []).concat({
+      id: turn.id,
+      name: turn.name,
+      x: square.x,
+      y: square.y,
+      passing: true,
+      ...(foe ? { side: 'hostile' } : {}),
+      ...(turn.token ? { token: turn.token } : {}),
+    });
+    d.lifted = { ...(d.lifted || {}), [square.x + ',' + square.y]: true };
+    computeFog();
+    changed();
+  }
+
+  /**
+   * Stands the player where a turn's step left them (L-778), before the map
+   * loads again: a fall is played out where it happened, not where they woke.
+   */
+  function placeYou(cell, point) {
+    if (!battle.data || !cell) return;
+    battle.data.here = { x: cell.x, y: cell.y };
+    battle.data.herePoint = point || null;
+    walkIfMoved();
+    computeReach();
+    computePreview();
+    changed();
+    Loom.map.render();
   }
 
   // A foe's card over its token: the roll against what it needed, and the hit.
@@ -2325,15 +2610,35 @@
   function playFrame() {
     var pb = battle.playback;
     if (!pb) return;
-    if (now() - pb.t0 >= pb.end) {
-      battle.playback = null;
-      clearCards();
-      changed();
-      Loom.map.render();
+    var t = now() - pb.t0;
+    if (t >= pb.end) {
+      skipPlayback();
       return;
     }
+    if (t >= 0) tellPlayback(pb, t);
     engine.draw();
     window.requestAnimationFrame(playFrame);
+  }
+
+  // Says whose turn is playing, for the bar under the map (L-778), and keeps
+  // them in view: once as each turn begins, and once as its card shows.
+  function tellPlayback(pb, t) {
+    var i = pb.steps.length - 1;
+    while (i > 0 && t < pb.steps[i].t0 - BEAT_MS) i--;
+    var st = pb.steps[i];
+    var struck = Boolean(st.card) && t >= st.t0 + st.walk;
+    var at = i * 2 + (struck ? 1 : 0);
+    if (at === pb.at) return;
+    pb.at = at;
+    Loom.store.setUi({
+      playing: {
+        name: st.says.name,
+        what: st.says.what,
+        card: struck ? st.says.card : null,
+      },
+    });
+    if (Loom.map.keepInView)
+      Loom.map.keepInView(sceneOf(struck ? st.pts[st.pts.length - 1] : st.pts[0]));
   }
 
   // Where each token is now along the playback, and the card showing.
@@ -2365,7 +2670,7 @@
     // The one whose turn is playing is ringed (L-932).
     var playing = null;
     pb.steps.forEach(function (st) {
-      if (t >= st.t0 && t < st.t0 + st.walk + (st.card ? CARD_MS : 0)) playing = st.id;
+      if (t >= st.t0 - BEAT_MS && t < st.t0 + st.walk + (st.card ? CARD_MS : 0)) playing = st.id;
     });
     Object.keys(at).forEach(function (id) {
       var token = battle.tokens[id];
@@ -2618,6 +2923,8 @@
   });
 
   Loom.battle = {
+    actionCtx: actionCtx,
+    nearby: nearby,
     setData: setData,
     reset: reset,
     bounds: bounds,
@@ -2652,6 +2959,12 @@
     /** What the hover lights now (L-953), for tests: { hit } or { cell }, or null. */
     lit: function () {
       return battle.lit;
+    },
+    /** The names written on the map now, for tests (L-773). */
+    names: function () {
+      return ((battle.nodes && battle.nodes.labels.children) || []).map(function (text) {
+        return text.text;
+      });
     },
     /** What a suggestion lights now (L-744), for tests: { hit, cell? } or null. */
     suggested: function () {
@@ -2705,6 +3018,8 @@
     hover: hover,
     continuePlan: continuePlan,
     playOut: playOut,
+    skipPlayback: skipPlayback,
+    placeYou: placeYou,
     /** Whether everyone else's turns are playing out on the map now (L-828). */
     playing: function () {
       return Boolean(battle.playback);

@@ -6,6 +6,7 @@ const { interpretAction } = require('./interpret');
 const {
   adjudicateAction,
   setOutWalk,
+  cantAct,
   needsNoRoll,
   ACTED,
   rollDie,
@@ -31,6 +32,8 @@ const maps = require('../loom-canon/maps');
 const mapDoors = require('../loom-canon/doors');
 const mapObjects = require('../loom-canon/objects');
 const customs = require('./custom');
+const itemActions = require('./item-actions');
+const storyItems = require('./item-changes');
 const mapPaths = require('../loom-canon/map-paths');
 const { systemOf } = require('../loom-canon/checks');
 const { withAp } = require('../loom-canon/sheets');
@@ -39,6 +42,7 @@ const combat = require('../loom-modules/combat');
 const frames = require('../loom-canon/frames');
 const levelRules = require('../loom-modules/advancement/level-up');
 const levelUps = require('./level-up');
+const carried = require('../loom-modules/items/carried');
 const { tokenTurn } = require('./player-token');
 const { FieldValue } = require('firebase-admin/firestore');
 const noticing = require('./noticing');
@@ -75,7 +79,7 @@ async function intake(params) {
     throw new LoomTurnError('not-found', 'Save not found.');
   }
 
-  const stored = saveSnap.data();
+  let stored = saveSnap.data();
   if (stored.ownerUid !== uid) {
     throw new LoomTurnError('permission-denied', 'This is not your save.');
   }
@@ -94,6 +98,8 @@ async function intake(params) {
     }
     throw new LoomTurnError('not-found', 'Unknown world.');
   }
+  // Its items as they are from now on (L-772), written before anything reads them.
+  stored = await settleItems(saveRef, stored, loaded);
   // The world from where the save stands (L-903; ../loom-canon/frames.js):
   // the lowest region map on its path as the world map, the save's fields
   // read from `at`.
@@ -123,6 +129,25 @@ async function intake(params) {
   return { save, saveRef, worldState, worldStateRef, canonWorld, known, found };
 }
 
+// A save from before items (L-772) has its list of names turned into them, and
+// one begun before its world set any starting gear is given it, once: both on
+// its next turn, whatever that is, in a transaction of their own so that two
+// turns at once can't give it twice. Returns the save as it now is.
+async function settleItems(saveRef, stored, world) {
+  if (stored.ended || !carried.settle(world, stored)) return stored;
+  return saveRef.firestore.runTransaction(async (transaction) => {
+    const fresh = (await transaction.get(saveRef)).data();
+    const settled = carried.settle(world, fresh);
+    if (!settled) return fresh;
+    const { inventory, ...character } = fresh.character;
+    transaction.update(saveRef, {
+      ...Object.fromEntries(Object.entries(settled).map(([k, v]) => ['character.' + k, v])),
+      ...(inventory !== undefined ? { 'character.inventory': FieldValue.delete() } : {}),
+    });
+    return { ...fresh, character: { ...character, ...settled } };
+  });
+}
+
 /**
  * Runs the full §5 pipeline — INTAKE → INTERPRET → ADJUDICATE → NARRATE →
  * COMMIT — and returns the client-facing contract. The client never sees raw
@@ -149,6 +174,11 @@ async function intake(params) {
  * An attack chosen on the map (`action: { verb: 'attack', target, attack?,
  * subdue? }`; L-822) needs no model to read it; an attack in a fight that
  * neither starts nor ends it is the rules' lines and roll card, unnarrated.
+ * What is done with items (`action: { verb: 'item', act, … }`; L-774) needs no
+ * model either: the player's own things are moved as a step is, and picking
+ * up, putting in a chest and searching the fallen are the rules' lines, told
+ * by the GM only when the law answers a theft (./item-actions.js); out of
+ * reach, the walk there is offered first, as for a typed action.
  * A step that ends in sight of a hostile, out of a fight, starts one, narrated
  * (`action: { verb: 'fight' }`; L-821), the step's lines first; an End turn
  * that ends a fight is narrated too. Opening or
@@ -233,6 +263,12 @@ async function runTurnPipeline(params) {
     return takeLevel({ saveRef, canonWorld }, action.choices);
   }
 
+  // Dropping, wearing, wielding and stowing the player's own things (L-774):
+  // the rules alone, at once.
+  if (action && action.verb === 'item' && itemActions.isOwn(action.act)) {
+    return moveOwnThings({ db, saveRef, canonWorld }, action);
+  }
+
   // "What's here?" on a battle map (#672), and Look at anything on any map
   // (L-742): free, unrecorded.
   if (action && action.verb === 'look') {
@@ -294,6 +330,8 @@ async function runTurnPipeline(params) {
       moment: told ? told.moment : null,
       // Types set aside or restored (L-752), for those present.
       typeChanges: told ? told.typeChanges : [],
+      // Things given and taken in the story (L-776).
+      itemChanges: told ? told.itemChanges : [],
       present: told ? told.present : [],
     });
   }
@@ -629,6 +667,12 @@ async function runTurnPipeline(params) {
       targets: [String(action.target || '')],
       params: { actionId: String(action.actionId || '') },
     };
+  } else if (action && action.verb === 'item') {
+    // Picking up, putting in a chest, or searching the fallen (L-774), from
+    // the menu: no model reads it (./item-actions.js).
+    const { verb, ...params } = action;
+    actionText = itemActions.saysOf(canonWorld, save, params);
+    proposedAction = { verb, targets: itemActions.targetsOf(params), params };
   } else if (action && action.verb === 'object') {
     // An object's action chosen from its menu (L-926): no model reads it.
     const here = maps.positionOf(canonWorld, save).map;
@@ -699,6 +743,11 @@ async function runTurnPipeline(params) {
       asked,
     });
   }
+  // A typed "drink the potion" is the menu's Use (L-777): the rules', whose
+  // numbers count.
+  if (!action || action.verb === 'suggested') {
+    proposedAction = itemActions.typed(canonWorld, save, proposedAction) || proposedAction;
+  }
   // A typed look at something on the battle map (#672) is "What's here?";
   // at something not seen, it goes on as before ("You don't see that here.").
   const looked = lookTargetOf(canonWorld, save, proposedAction);
@@ -720,9 +769,16 @@ async function runTurnPipeline(params) {
   // Out of reach, or one of the GM's suggestions (#673): what it would do
   // is shown first, for the player to confirm, and nothing is spent yet.
   const suggested = Boolean(action && action.verb === 'suggested');
-  if (!params.confirmed && (suggested || !action)) {
+  // An item chosen on the map that only wants walking to (L-774).
+  const farItem =
+    Boolean(action && action.verb === 'item') &&
+    !cantAct(canonWorld, save) &&
+    Boolean(itemActions.plan(canonWorld, save, proposedAction.params).outOfReach);
+  if (!params.confirmed && (suggested || farItem || !action)) {
     const plan = reachPlan(canonWorld, save, proposedAction, known);
-    if (plan && plan.refused && suggested) return { ...refusal(save, plan.refused), refused: true };
+    if (plan && plan.refused && (suggested || farItem)) {
+      return { ...refusal(save, plan.refused), refused: true };
+    }
     if (suggested || (plan && !plan.refused)) {
       return previewTurn(
         { save, saveRef, canonWorld },
@@ -784,7 +840,7 @@ async function runTurnPipeline(params) {
   // A turn the rules wrote whole (L-822: an attack in a fight that neither
   // starts nor ends it; EN5): its lines and roll card, not narrated.
   if (resolution.ruled) {
-    return commitTurn({
+    const answer = await commitTurn({
       db,
       saveRef,
       worldStateRef,
@@ -798,6 +854,8 @@ async function runTurnPipeline(params) {
       inventedEntities: [],
       suggestedActions: [],
     });
+    // The page's panels tell the rules' words from the story's (L-775).
+    return { ...answer, ruled: true };
   }
   const told = await narrateResolution({
     actionText,
@@ -832,6 +890,8 @@ async function runTurnPipeline(params) {
     talkingTo: told.talkingTo || null,
     // Types set aside or restored (L-752), for those present.
     typeChanges: told.typeChanges || [],
+    // Things given and taken in the story (L-776).
+    itemChanges: told.itemChanges || [],
     present: told.present || [],
   });
   return withSuggestion(answer, { saveRef, canonWorld });
@@ -905,10 +965,22 @@ async function takeLevel({ saveRef, canonWorld }, choices) {
  * 2026-10-22), and the rules apply it (../loom-modules/combat/down.js). Any
  * other resolution comes back as it is; the record keeps the fate, not the
  * sheet it was worked from.
+ *
+ * Whatever became of them, `fallen` gets where they fell (L-778): `place`, its
+ * name, and `at` { mapId, point }, where what the story has them leave behind
+ * lies; and with a fate that carried them off, `to`, the place they woke.
  */
 function withFate(canonWorld, save, resolution, told) {
   const fallen = resolution && resolution.fallen;
-  if (!fallen || fallen.outcome !== 'fate') return resolution;
+  if (!fallen) return resolution;
+  const lay = fallen.outcome === 'fate' ? storyItems.after(save, resolution) : save;
+  const { map, point } = maps.positionOf(canonWorld, lay);
+  const host = maps.hostOf(canonWorld, lay) || map;
+  const where = {
+    ...(host && host.name ? { place: host.name } : {}),
+    ...(map ? { at: { mapId: map.id, point: [point.x, point.y] } } : {}),
+  };
+  if (fallen.outcome !== 'fate') return { ...resolution, fallen: { ...fallen, ...where } };
   const fate = combat.down.fateMutations(canonWorld, save, told && told.fate, {
     sheet: fallen.sheet,
     hours: fallen.hours,
@@ -917,7 +989,7 @@ function withFate(canonWorld, save, resolution, told) {
     ...resolution,
     mutations: resolution.mutations.concat(fate.mutations),
     constraints: resolution.constraints.concat([fate.line]),
-    fallen: { outcome: 'fate', fate: fate.fate },
+    fallen: { outcome: 'fate', fate: fate.fate, ...where, ...(fate.to ? { to: fate.to } : {}) },
   };
 }
 
@@ -931,6 +1003,40 @@ function townTargetOf(action, canonWorld, save) {
   const place = action.target && (canonWorld.places || {})[action.target];
   if (place && place.locationId === save.location) return { placeId: place.id };
   return null;
+}
+
+/**
+ * Moves the player's own things (L-774; ./item-actions.js): worn, wielded,
+ * stowed or dropped, by the rules alone. Like a step it is worked out from the
+ * save as it is now, in a transaction, so that two at once can't move the
+ * same thing twice, answers with plain lines and isn't a turn of the record.
+ */
+async function moveOwnThings({ db, saveRef, canonWorld }, action) {
+  return db.runTransaction(async (transaction) => {
+    const fresh = withAp((await transaction.get(saveRef)).data(), systemOf(canonWorld), canonWorld);
+    const stopped = cantAct(canonWorld, fresh);
+    if (stopped) return { ...stay(fresh, stopped), refused: true };
+    const done = itemActions.resolve(canonWorld, fresh, action);
+    if (done.outcome === 'blocked') return { ...stay(fresh, done.constraints[0]), refused: true };
+    transaction.update(saveRef, {
+      ...Object.fromEntries(done.mutations.map((m) => [m.path, m.value])),
+      updatedAt: FieldValue.serverTimestamp(),
+    });
+    const spent = done.mutations.find((m) => m.path === 'turn');
+    return stay(spent ? { ...fresh, turn: spent.value } : fresh, done.constraints.join(' '));
+  });
+}
+
+// A plain answer from where the save stands on its map, if on one.
+function stay(save, line) {
+  const { ap, plan } = turnStateOf(save);
+  return {
+    narration: line,
+    stateSummary: save.recentSummary || '',
+    suggestedActions: [],
+    time: clock.timeView(clock.timeOf(save)),
+    step: { cell: save.cell || null, point: save.gridPoint || null, ap, plan, lines: [line] },
+  };
 }
 
 // A plain answer that changes nothing.
@@ -1030,7 +1136,7 @@ const MOVING = /^(move|go|travel|walk)$/;
 // "A roll: Wisdom, Medium", "No roll", or null (a move).
 function rollWords(canonWorld, proposedAction) {
   const verb = proposedAction.verb;
-  if (MOVING.test(verb) || /^look/.test(verb)) return null;
+  if (MOVING.test(verb) || /^(look|item)/.test(verb)) return null;
   const check = (proposedAction.params || {}).check || null;
   if (needsNoRoll(verb) && (proposedAction.params || {}).plausibility !== 'improbable') {
     return 'No roll';
@@ -1076,8 +1182,10 @@ async function previewTurn({ save, saveRef, canonWorld }, actionText, proposedAc
     lines.push(
       'Walk ' +
         far(walk) +
-        ' to ' +
+        // Into range to talk (L-757), else beside it.
+        (walk.toward ? ' toward ' : ' to ') +
         walk.name +
+        (walk.climbs ? ', climbing over ' + walk.climbs : '') + // (L-758)
         (walk.thisTurn
           ? '.'
           : inFight
@@ -1118,6 +1226,31 @@ async function previewTurn({ save, saveRef, canonWorld }, actionText, proposedAc
   };
 }
 
+// Whether a turn played on the way to something else (L-778) must be answered
+// itself, whole: a fight broke out or others struck, a hazard or a fall. Its
+// roll and the others' turns are lost if only its lines are kept.
+function toldWhole(answer) {
+  const step = answer.step || {};
+  return Boolean(
+    step.fight || step.hazard || Number.isFinite(step.fall) || (answer.turns || []).length
+  );
+}
+
+// Ends a turn on the way to something else: `{ answer, lines, stop }`, its
+// lines only when it changed the player's health or the like (L-778: a poison
+// at work is never silent), `stop` when it did more than that.
+async function endTurnOnTheWay(params, saveRef) {
+  const held = (save) => JSON.stringify(((save.character || {}).sheet || {}).resources || {});
+  const before = (await saveRef.get()).data();
+  const answer = await runTurnPipeline({ ...params, action: { verb: 'end-turn' } });
+  const after = (await saveRef.get()).data();
+  return {
+    answer,
+    lines: held(before) !== held(after) && answer.narration ? [answer.narration] : [],
+    stop: toldWhole(answer) || Boolean(after.fight || after.down || after.ended),
+  };
+}
+
 // The most walks Do it takes to get there (#673): a town place, then its map.
 const CONFIRM_HOPS = 3;
 // And the most turns a walk on a map goes on into, out of a fight.
@@ -1128,7 +1261,9 @@ const CONFIRM_TURNS = 10;
  * played. The walk is a move like any other (in a fight it stops at this
  * turn's movement; out of one it goes on turn after turn); if it's stopped
  * short (someone comes into view, a fight starts, a hazard, a refusal), the
- * action isn't played and the journal says why.
+ * action isn't played and the journal says why. What stopped it is answered
+ * whole (L-778): a fight that broke out with its roll and every blow struck
+ * before the player's turn, never only that they stopped.
  */
 async function confirmTurn(params, { save, saveRef, canonWorld }, pending) {
   if (!pending) return { ...refusal(save, 'There is nothing waiting to be done.'), refused: true };
@@ -1141,28 +1276,46 @@ async function confirmTurn(params, { save, saveRef, canonWorld }, pending) {
     suggestedActions: [],
     time: clock.timeView(clock.timeOf(save)),
   });
+  // Cut short by a turn told whole: its answer, after the walk so far; short
+  // of `name`, or there with the action not done.
+  const cutShort = (answer, name) =>
+    withNarration(
+      answer,
+      lines
+        .concat([
+          name
+            ? 'You stop short of ' + name + '.'
+            : "You don't get to " + pending.actionText.replace(/[.!?\s]+$/, '') + '.',
+          answer.narration,
+        ])
+        .filter(Boolean)
+        .join(' ')
+    );
   for (let hop = 0; walk && hop < CONFIRM_HOPS; hop++) {
     if (walk.kind === 'map') {
       let next = { verb: 'move', cell: walk.cell };
       for (let t = 0; t < CONFIRM_TURNS; t++) {
         const step = await runTurnPipeline({ ...params, action: next });
+        const there = (c) => Boolean(c) && c.x === walk.cell.x && c.y === walk.cell.y;
+        if (toldWhole(step)) return cutShort(step, !there((step.step || {}).cell) && walk.name);
         lines.push(
           ...((step.step && step.step.lines) || [step.narration]).filter(
             (l) => l && l !== OUT_OF_MOVEMENT && l !== OUT_OF_AP
           )
         );
         const now = (await saveRef.get()).data();
-        if (now.cell && now.cell.x === walk.cell.x && now.cell.y === walk.cell.y) break;
+        if (there(now.cell)) break;
         const plan = turnStateOf(now).plan;
         const onIt = plan && plan.layer === 'battleMap';
-        const fightStarted = Boolean(now.fight) && !combat.play.fightOf(save);
-        if (step.refused || !onIt || fightStarted || now.mapId !== save.mapId) {
+        if (step.refused || !onIt || now.mapId !== save.mapId) {
           return stoppedShort('You stop short of ' + walk.name + '.');
         }
         if (combat.play.fightOf(save)) {
           return stoppedShort('The rest of the way to ' + walk.name + ' is kept for next turn.');
         }
-        await runTurnPipeline({ ...params, action: { verb: 'end-turn' } });
+        const ended = await endTurnOnTheWay(params, saveRef);
+        if (ended.stop) return cutShort(ended.answer, walk.name);
+        lines.push(...ended.lines);
         next = { verb: 'continue' };
       }
     } else {
@@ -1171,6 +1324,7 @@ async function confirmTurn(params, { save, saveRef, canonWorld }, pending) {
         canonWorld && walksTown(canonWorld, fresh)
           ? await walkThere(params, { placeId: walk.placeId })
           : await runTurnPipeline({ ...params, action: { verb: 'move', target: walk.placeId } });
+      if (toldWhole(answer)) return cutShort(answer, null);
       if (answer.narration) lines.push(answer.narration);
       const now = (await saveRef.get()).data();
       if (now.placeId !== walk.placeId) return stoppedShort('You stop short of ' + walk.name + '.');
@@ -1284,6 +1438,7 @@ async function lookTurn(params, context, target, typed) {
     save,
     saveRef,
     known,
+    looking: true,
   });
   return plain(told.narration);
 }
@@ -1299,14 +1454,17 @@ const WALK_THERE_TURNS = 20;
  * this turn, it starts from the next (#671).
  */
 async function walkThere(params, target) {
+  const saveRef = params.db.collection('loom_saves').doc(params.saveId);
   const lines = [];
+  // What the turns ended on the way did to the player (L-778).
+  const hurt = [];
   let turns = 0;
   let answer = null;
   let next = target;
   for (; turns < WALK_THERE_TURNS; turns++) {
     answer = await townStep(params, next);
     if (answer.refused && turns === 0 && answer.step.lines[0] === OUT_OF_MOVEMENT) {
-      await runTurnPipeline({ ...params, action: { verb: 'end-turn' } });
+      hurt.push(...(await endTurnOnTheWay(params, saveRef)).lines);
       continue;
     }
     lines.push(...answer.step.lines.filter((line) => line !== OUT_OF_MOVEMENT));
@@ -1315,15 +1473,20 @@ async function walkThere(params, target) {
     if (answer.refused || answer.step.entered || answer.step.left || !walking || ap > 0) {
       break;
     }
-    await runTurnPipeline({ ...params, action: { verb: 'end-turn' } });
+    hurt.push(...(await endTurnOnTheWay(params, saveRef)).lines);
     next = { plan: true };
   }
   return {
     ...withNarration(
       answer,
-      answer.step.entered || answer.step.left
-        ? answer.narration
-        : lines.join(' ') || answer.narration
+      hurt
+        .concat(
+          answer.step.entered || answer.step.left
+            ? answer.narration
+            : lines.join(' ') || answer.narration
+        )
+        .filter(Boolean)
+        .join(' ')
     ),
     step: { ...answer.step, turns: turns + 1 },
   };

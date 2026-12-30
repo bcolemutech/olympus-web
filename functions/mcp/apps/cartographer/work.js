@@ -16,6 +16,7 @@ const {
 } = require('../../../loom-canon/grading');
 const maps = require('../../../loom-canon/maps');
 const layerGeometry = require('../../../loom-canon/layer-geometry');
+const { nameKey } = require('../../../loom-canon/items');
 const positions = require('../../../loom-canon/positions');
 const ground = require('../../../loom-canon/ground');
 const { hopsFrom, usersOf } = require('./views');
@@ -51,11 +52,15 @@ const { hopsFrom, usersOf } = require('./views');
 // position (L-683): a requirement, not a grade, so publishing refuses the
 // world until each has one. Each comes with the default the tools suggest.
 //
+// `softItems`, beside it, lists what the GM has made up and given out in play
+// (L-776), for the catalog.
+//
 // Grades are computed on every call (functions/loom-canon/grading.js), so an
 // edit shows on the next one.
 
 const TIERS = ['frontier', 'closed', 'score'];
 const GROUP_SHOWN = 10;
+const SOFT_SHOWN = 20;
 
 // Items list their needs by name; each need on a page is explained once.
 const HOW_TO = {
@@ -124,6 +129,18 @@ const HOW_TO = {
     '(place_figures). A settlement wants its named people to span several types, a town ' +
     'its guards and merchants, a city its priests and crafters too; `lacking` names what it ' +
     'still wants. A place’s kind suggests one: a tavern’s keeper is an innkeeper.',
+  items:
+    'Fill the world with things to find (L-773): first its catalog (add_items; update_world ' +
+    'startingItems gives a new character their gear), then items lying on a battle map ' +
+    '(set_map_items) or in its containers (set_objects, container.items). A point of interest ' +
+    'or a place in town wants some on its own map. What no longer fits the world’s system is ' +
+    'put right with update_item (list_items misfits: true).',
+  itemArt:
+    'Give the catalog’s items pictures: studio_generate, then studio_assign (target item). ' +
+    '`lacking` names those with none.',
+  carries:
+    'Say what people have on them (L-773): update_character with carries, or carries on the ' +
+    'stat block they name (set_stat_block), which reaches everyone who names it.',
   tokens:
     'Give each stat block placed on a battle map a token picture: set_token (target ' +
     'statBlock); `lacking` names them. Make them with studio_generate (from a stat block).',
@@ -486,9 +503,48 @@ function scoreGroups(
     );
 }
 
+/**
+ * The soft items the GM has given out in play that the catalog hasn't got
+ * (planning/inventory.md §4.5; L-776), most often given first, or null. One
+ * leaves the list once the catalog has an item of its name, retired or not.
+ */
+function softItemsOf(world, given) {
+  const known = new Set(Object.values(world.items || {}).map((i) => nameKey(i.name)));
+  const list = given
+    .filter((s) => !known.has(nameKey(s.name)))
+    .sort((a, b) => b.times - a.times || a.name.localeCompare(b.name));
+  if (!list.length) return null;
+  return {
+    total: list.length,
+    tool: 'add_items',
+    note:
+      'Made up by the game master and handed out in play, with no numbers of their own. Add ' +
+      'the ones worth keeping to the catalog; what players already carry stays as it is.',
+    items: list.slice(0, SOFT_SHOWN).map(({ name, kind, value, weight, description, times }) => ({
+      name,
+      kind,
+      value,
+      weight,
+      ...(description ? { description } : {}),
+      times,
+    })),
+  };
+}
+
 function workList(
   world,
-  { kind, grade, band, need, near, limit, offset, entityLimit = GROUP_SHOWN, entityOffset = 0 }
+  {
+    kind,
+    grade,
+    band,
+    need,
+    near,
+    limit,
+    offset,
+    entityLimit = GROUP_SHOWN,
+    entityOffset = 0,
+    softItems = [],
+  }
 ) {
   const start = (world.rules || {}).startingLocationId;
   const usable = (id) => Boolean(id && world.locations[id] && !world.locations[id].retired);
@@ -546,6 +602,8 @@ function workList(
   if (offset + page.length < matching.length) result.nextOffset = offset + page.length;
   const unplaced = unplacedOf(world);
   if (unplaced) result.unplaced = unplaced;
+  const soft = softItemsOf(world, softItems);
+  if (soft) result.softItems = soft;
   return result;
 }
 

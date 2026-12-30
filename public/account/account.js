@@ -1,4 +1,6 @@
 // The Account page (S-402): who you are, how you sign in, and a new password.
+// The authenticator app (S-403) is in ./authenticator.js, passkeys (S-404) in
+// ./passkeys.js, and what an admin still needs (S-406) in ./strong.js.
 // It signs in through the shared module (/js/sign-in.js), on the vendored
 // modular SDK, and checks a new password with /js/password.js.
 
@@ -6,8 +8,11 @@ import {
   EmailAuthProvider,
   reauthenticateWithCredential,
   updatePassword,
-  multiFactor,
 } from '/vendor/firebase/firebase-auth.js';
+import { attachAuthenticator, authenticatorOf } from './authenticator.js';
+import { attachPasskeys } from './passkeys.js';
+import { attachStrong } from './strong.js';
+import { confirmCode } from './confirm.js';
 
 const $ = (id) => document.getElementById(id);
 
@@ -22,6 +27,8 @@ function show(box, text) {
   if (!box) return;
   $(box).textContent = text;
   $(box).classList.remove('hidden');
+  // The message is under the last card, which may be off the screen.
+  $(box).scrollIntoView({ block: 'nearest' });
 }
 
 // What went wrong, in words for the person at the form.
@@ -44,15 +51,16 @@ function failure(error) {
   }
 }
 
-function listHowYouSignIn(user) {
+function listHowYouSignIn(user, passkeys) {
   const items = [];
   for (const info of user.providerData) {
     const [name, about] = PROVIDERS[info.providerId] || [info.providerId, ''];
     items.push([name, about]);
   }
-  for (const factor of multiFactor(user).enrolledFactors) {
-    items.push([factor.displayName || 'Second step', 'A second step after your password']);
-  }
+  if (passkeys.length) items.push(['Passkeys', passkeys.join(', ')]);
+  const factor = authenticatorOf(user);
+  if (factor)
+    items.push([factor.displayName || 'Authenticator app', 'A code, as a second step every time']);
   const list = $('how-list');
   list.textContent = '';
   for (const [name, about] of items) {
@@ -75,12 +83,39 @@ async function main() {
     window.location.href = '/';
     return;
   }
+  // Confirming with a passkey starts a new session, with a new user object: ask
+  // for the one of now rather than keep this one.
+  const auth = await OlympusSignIn.ready;
+  const me = () => auth.currentUser;
+  let passkeys = [];
+
+  const strong = attachStrong(me, { show });
+  function changed() {
+    listHowYouSignIn(me(), passkeys);
+    strong.update(passkeys).catch((error) => console.error('Strong sign-in:', error));
+  }
 
   $('acct-email').textContent = user.email || user.uid;
-  listHowYouSignIn(user);
+  changed();
   const hasPassword = user.providerData.some((p) => p.providerId === 'password');
   $('password-card').classList.toggle('hidden', !hasPassword);
   $('no-password-card').classList.toggle('hidden', hasPassword);
+  attachPasskeys(me, {
+    show,
+    changed(names) {
+      passkeys = names;
+      changed();
+    },
+  });
+  attachAuthenticator(me, {
+    show,
+    changed,
+    signedOut(text) {
+      show('notice', text);
+      for (const card of document.querySelectorAll('.acct-card')) card.classList.add('hidden');
+      $('signout-btn').textContent = 'Sign in';
+    },
+  });
   $('account').classList.remove('hidden');
 
   OlympusPassword.attachMeter($('new-password'), $('new-meter'), $('new-meter-label'));
@@ -117,7 +152,14 @@ async function main() {
       }
       // Signing in again proves it is you at the keyboard, and it is what
       // Firebase asks for before it changes a password.
-      await reauthenticateWithCredential(user, EmailAuthProvider.credential(user.email, current));
+      const user = me();
+      try {
+        await reauthenticateWithCredential(user, EmailAuthProvider.credential(user.email, current));
+      } catch (error) {
+        if (!OlympusSignIn.needsSecondStep(error)) throw error;
+        if (!(await confirmCode(error, 'Your authenticator app’s code, to change your password.')))
+          return;
+      }
       await updatePassword(user, next);
       $('password-form').reset();
       $('new-meter').setAttribute('data-score', '0');

@@ -55,19 +55,24 @@ function oauthHandlers() {
     const { getAuth } = require('firebase-admin/auth');
     const { createAuthorizeHandler } = require('./oauth/authorize');
     const { createTokenHandler } = require('./oauth/token');
+    const { isStrongSession } = require('../admin/strong');
     const { createRegisterHandler } = require('./oauth/register');
     const { createRevokeHandler } = require('./oauth/revoke');
 
     const { store, audit, rateLimiter } = services();
     const verifyIdToken = async (idToken) => {
-      const decoded = await getAuth().verifyIdToken(idToken);
-      return { uid: decoded.uid, sub: decoded.sub, apps: decoded.apps, roles: decoded.roles };
+      // Revocation checked: an ended session can't connect an assistant (S-407).
+      const decoded = await getAuth().verifyIdToken(idToken, true);
+      const { uid, sub, apps, roles } = decoded;
+      return { uid, sub, apps, roles, strong: isStrongSession(decoded) };
     };
     // Current app entitlements for a uid, re-checked on refresh so a revoked
     // claim stops working within the access-token TTL. An app that asks more
     // than its claim (the Palaestra's role, P-207) is left out unless met.
     const getEntitlements = async (uid) => {
-      const claims = (await getAuth().getUser(uid)).customClaims || {};
+      const user = await getAuth().getUser(uid);
+      if (user.disabled) return [];
+      const claims = user.customClaims || {};
       const apps = Array.isArray(claims.apps) ? claims.apps : [];
       return apps.filter((appId) => !registry.refusal(appId, claims));
     };
@@ -77,6 +82,7 @@ function oauthHandlers() {
         verifyIdToken,
         isKnownApp: (appId) => registry.has(appId),
         refusal: (appId, claims) => registry.refusal(appId, claims),
+        needsStrongSession: (appId) => registry.needsStrongSession(appId),
         audit,
         rateLimiter,
       }),

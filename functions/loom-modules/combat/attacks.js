@@ -2,8 +2,8 @@
 
 /**
  * Attacks (planning/combat.md §3 AT4, AT5, DF4, §4.4; L-822 / #654): what a
- * fighter can strike with, on their sheet or stat block until L-770 moves
- * attacks onto weapons.
+ * fighter can strike with, on their sheet or stat block, or for a player by
+ * the weapons they wield (L-777; ../items/gear.js).
  *
  *   Attack
  *     id, name
@@ -14,6 +14,8 @@
  *     type             one of the system's damage types (combat's damageTypes)
  *     lethal           whether 0 kills (true, the default) or knocks out (DF4)
  *     ammo?            a resource it spends one of, and can't fire without
+ *     uses?            { id, name }, not set on the attack: the item a wielded
+ *                      weapon's shot uses up (L-777)
  *     ap?              what it costs in action points, in place of the
  *                      system's attack cost (L-831; a dagger 7, a greataxe 14)
  *     onHit?           an effect put on whoever it hits (L-815: { condition,
@@ -26,9 +28,10 @@
  *                      from the attacker towards it (cone, line); everyone
  *                      caught is rolled against
  *
- * Whose attacks: a sheet's own `attacks`; a player character's sheet without
- * any has the system's starting attacks (combat's `attacks`); and every
- * fighter has the system's unarmed attack unless they list one of that id.
+ * Whose attacks (RI1): a sheet's own `attacks`, then what the weapons a
+ * player wields give; and every fighter has the system's unarmed attack unless
+ * they list one of that id. A system's starting attacks (combat's `attacks`)
+ * are retired (L-777): still accepted, no longer read.
  *
  * Pure: formulas are checked by the formula language (../../loom-canon/
  * formula.js), effects and areas by their own modules (required where used,
@@ -181,7 +184,7 @@ function validateAttack(system, attack, where = 'attack') {
   return errors;
 }
 
-/** What's wrong with a list of attacks (a sheet's, or the system's starting ones). */
+/** What's wrong with a list of attacks (a sheet's, or a system's retired starting ones). */
 function validateAttacks(system, list, where = 'attacks') {
   if (!Array.isArray(list)) return [`${where} must be a list.`];
   const errors = [];
@@ -196,16 +199,16 @@ function validateAttacks(system, list, where = 'attacks') {
 }
 
 /**
- * A fighter's attacks (AT4): their sheet's own, or, for a player character
- * (`player`) whose sheet lists none, the system's starting attacks; with the
- * system's unarmed attack unless one of its id is listed. Each with `lethal`
- * filled in, and its `rank` from the sheet's `attackRanks` (L-841: 0 when
- * not listed), read as `rank` in its formulas.
+ * A fighter's attacks (AT4; RI1): their sheet's own, then their wielded
+ * weapons' (L-777), with the system's unarmed attack unless one of its id is
+ * listed. Each with `lethal` filled in, and its `rank` from the sheet's
+ * `attackRanks` (L-841: 0 when not listed), read as `rank` in its formulas.
  */
-function attacksOf(system, sheet, { player = false } = {}) {
-  const own = sheet && Array.isArray(sheet.attacks) ? sheet.attacks : null;
-  const starting = Array.isArray(combatOf(system).attacks) ? combatOf(system).attacks : [];
-  const list = (own || (player ? starting : [])).slice();
+function attacksOf(system, sheet) {
+  const list = sheet && Array.isArray(sheet.attacks) ? sheet.attacks.slice() : [];
+  for (const a of (sheet && sheet.gear && sheet.gear.attacks) || []) {
+    if (!list.some((x) => x.id === a.id)) list.push(a);
+  }
   const unarmed = unarmedOf(system);
   if (!list.some((a) => a.id === unarmed.id)) list.push(unarmed);
   const ranks = (sheet && sheet.attackRanks) || {};
@@ -217,8 +220,8 @@ function attacksOf(system, sheet, { player = false } = {}) {
 }
 
 /** One of a fighter's attacks by id, or their first (the unarmed one last). */
-function attackOf(system, sheet, id, options) {
-  const list = attacksOf(system, sheet, options);
+function attackOf(system, sheet, id) {
+  const list = attacksOf(system, sheet);
   return (id ? list.find((a) => a.id === id) : list[0]) || null;
 }
 

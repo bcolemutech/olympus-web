@@ -38,7 +38,7 @@ npm run format
 
 ### Applications
 
-- **The Grand Hall** — `public/index.html`: Central launcher and auth portal; its gate and the MCP consent page share one sign-in, `public/js/sign-in.js`, on the modular Firebase SDK vendored in `public/vendor/firebase/` (S-401; the apps keep the compat SDK; owner steps in [`docs/reference/security-owner-steps.md`](docs/reference/security-owner-steps.md)); the Account page at `/account/` and the email action page at `/account/action` (S-402, `public/account/`, `public/js/password.js`: 12-character policy, breach check; [`docs/reference/account.md`](docs/reference/account.md))
+- **The Grand Hall** — `public/index.html`: Central launcher and auth portal; its gate and the MCP consent page share one sign-in, `public/js/sign-in.js`, on the modular Firebase SDK vendored in `public/vendor/firebase/` (S-401; the apps keep the compat SDK; owner steps in [`docs/reference/security-owner-steps.md`](docs/reference/security-owner-steps.md)); the Account page at `/account/` and the email action page at `/account/action` (S-402, `public/account/`, `public/js/password.js`: 12-character policy, breach check; authenticator app as a second step from S-403, `authenticator.js`; passkeys from S-404, `public/js/passkeys.js`, on bcoletech.com only; [`docs/reference/account.md`](docs/reference/account.md))
 - **The Symposium** — `public/apps/symposium/`: Cocktail inventory management
 - **The Pantheon** — `public/apps/admin/`: Admin panel for user management
 - **JSX Runner** — `public/apps/jsx-runner/`: Dynamic React applet executor
@@ -57,7 +57,7 @@ npm run format
 
 - **Vanilla JavaScript** — IIFE namespace pattern (no bundler, no build step)
 - **React 18.3.1** — CDN via unpkg.com (used in JSX Runner applets only)
-- **Preact 10.29.8 + htm 3.1.1** — CDN via unpkg.com, no build: the Loom's play view (components in `window.Loom`, one store; `ui.js`, `shell.js`, `journal.js`, `character.js`, `creation.js`, `token-picker.js`, `levelup.js`, `map.js`, `rules.js`, `badges.js`; look in `loom.css`, accents in `theme.js`). Details: [`docs/reference/loom-client.md`](docs/reference/loom-client.md)
+- **Preact 10.29.8 + htm 3.1.1** — CDN via unpkg.com, no build: the Loom's play view (components in `window.Loom`, one store; `ui.js`, `shell.js`, `journal.js`, `character.js`, `inventory.js`, `creation.js`, `token-picker.js`, `levelup.js`, `map.js`, `rules.js`, `badges.js`, `fall.js`; look in `loom.css`, accents in `theme.js`). Details: [`docs/reference/loom-client.md`](docs/reference/loom-client.md)
 - **PixiJS 8.21.0** — CDN via unpkg.com: the Loom's map engine (`engine.js`; `world.js`, `town.js`, `battle.js`, `draw.js`), every map drawn from its geometry by one painter, `paint.js`, in three-quarter view (L-941–L-946); every map's click menu and double-click from one registry of actions, `actions.js` (L-741). Details: [`docs/reference/loom-client.md`](docs/reference/loom-client.md)
 - **Babel Standalone 7.26.10** — In-browser JSX transpilation (JSX Runner only)
 - **Firebase SDK v12.9** — CDN, compat mode (`firebase/compat/app`, etc.)
@@ -78,7 +78,7 @@ npm run format
 - **ESLint 9** — `eslint.config.js` with separate configs per zone
 - **Prettier 3** — `.prettierrc`, semi:true, singleQuote:true, printWidth:100
 - **Jest 29** — Rules, Cloud Functions, Loom, Cartographer and MCP tests against the Firestore and Storage emulators; headless Chrome through Playwright for the painter, the object menu and the art swatches (`UPDATE_PAINT=1` remakes the painter's screenshot)
-- **GitHub Actions** — 12 workflows for CI, preview deploys, production deploys and admin tasks
+- **GitHub Actions** — 13 workflows for CI, preview deploys, production deploys and admin tasks
 
 ---
 
@@ -109,8 +109,10 @@ olympus-web/
 │   ├── loom-turn/                 # Turn pipeline: intake → interpret → adjudicate → narrate → commit
 │   ├── loom-models.js             # Loom save and turn document shapes
 │   ├── loom-modules/              # Game-system modules (Phase 9): combat/ (settings, fights, attacks, strikes, play), wilds/ (off-road travel's settings, navigation, events)
+│   ├── admin/                     # The Pantheon on the server: the audit, ended sessions, factors (S-407)
 │   ├── cartographer/              # Azgaar parse → map → load, import and publish service
 │   ├── palaestra/                 # The Palaestra on the server: config.js, shared with the page (P-102)
+│   ├── passkeys/                  # Passkeys: adding one and signing in with it, by WebAuthn (S-404)
 │   ├── muse/                      # The Muse on the server: the page's plans (shared), versions, store and search (M-105, M-106)
 │   └── mcp/                       # MCP host, OAuth server, registry, apps/ (scriptorium, cartographer, muse, palaestra)
 ├── tests/                         # Jest suites (rules, Loom, Cartographer, MCP) + fixtures/
@@ -178,6 +180,7 @@ Access is controlled via Firebase custom claims. Users have an `apps[]` array an
 - `hasAdmin()` — checks `request.auth.token.admin == true`
 - `hasApp('symposium')` — checks if `'symposium'` is in the user's apps claim
 - `hasRole('palaestra', 'admin')` — checks the `roles` claim, a map of app to role (P-101); pair it with `hasApp`
+- `strongSession()` — signed in with a passkey or a second step (S-406). **Anything an admin role allows needs it too**: in rules, in callables (`requireAdmin`, or `isStrongSession` in `functions/admin/strong.js`) and on pages (`public/js/strong-session.js`)
 
 The Cloud Functions in `functions/index.js` manage these claims via `setAdminRole`, `removeAdminRole`, `manageAccess` and `setUserAppRole` (roles, from The Pantheon; the roles each app allows are in `functions/app-roles.js`).
 
@@ -227,18 +230,20 @@ npm run deploy            # Deploy hosting only (production)
 - `palaestra_leagues/{id}` (+ `standings`, `pairings`), `palaestra_matches/{id}`, `palaestra_tournaments/{id}` — Members (`memberUids`), admins (`admins`) and app admins, read only. Leagues, their standings and pairings, matches and tournaments
 - `palaestra_audit/{id}` — App admins, and a league's admins for its entries (`leagueId`), read only. The Palaestra's change log
 - `palaestra_meta/ratings` — Deny (server only). The rating recompute's turn-taking: requests, pending history, its lease (P-203)
-- `loom_worlds/{worldId}` — `hasApp('cartographer')`; `hasApp('loom')` for published only. Worlds (with a `brief`, L-711; NPC types and laws, L-751), Cartographer drafts and published, with subcollections (`locations`, `factions`, `regions`, `characters`, `lore`, `places`, `battleMaps`, `statBlocks`, `maps`); maps' geometry, materials, art sets, decor, usable objects, hidden things and spawns
-- `loom_saves/{saveId}` (+ `loom_turns`) — Owner with `hasApp('loom')`, read only. Game saves and turn history: clock, character sheet, where it stands (`at`; in the wilds, a point), a journey across country, turn and AP, fight, figures, secrets, spawns, level offers, types set aside (L-752)
+- `loom_worlds/{worldId}` — `hasApp('cartographer')`; `hasApp('loom')` for published only. Worlds (with a `brief`, L-711; NPC types and laws, L-751), Cartographer drafts and published, with subcollections (`locations`, `factions`, `regions`, `characters`, `lore`, `places`, `battleMaps`, `statBlocks`, `items` (its catalog, L-771), `maps`); maps' geometry, materials, art sets, decor, usable objects, items, hidden things and spawns
+- `loom_saves/{saveId}` (+ `loom_turns`) — Owner with `hasApp('loom')`, read only. Game saves and turn history: clock, character sheet, what they carry (`character.items`, L-772), what they've taken and left (`mapItems`, `carried`, L-773) and whom they've searched (`searched`, L-774), where it stands (`at`; in the wilds, a point), a journey across country, turn and AP, fight, figures, secrets, spawns, level offers, types set aside (L-752)
 - `loom_world_state/{worldId}` — `hasApp('loom')`, read only. Shared world state
 - `loom_creation_rolls/{rollId}` — Deny (server only). Scores rolled for a new character (L-812): the player, the world and the values, used once by `loomCreateSave`
 - `loom_systems/{systemId}` — Deny (server only). Game systems as data (L-801, `functions/loom-canon/systems.js`), written over MCP; built-ins `d20-fantasy` and `pool-scifi`
-- `loom_softcanon/{entityId}` — `hasApp('loom')`, read only. Play-invented entities
+- `loom_softcanon/{entityId}` — `hasApp('loom')`, read only. Play-invented entities, and soft items the GM made up (`type: 'item'`, for the work list, L-776)
 - `studio_images/{imageId}` — `hasApp('cartographer')` or `hasApp('muse')`, read only. The image studio's library: one record per image, with its kind, labels, versions and link; a version bigger than a screen also has a copy at most 2048 px long, served by its screen link (files in Storage at `studio/{imageId}/`)
 - `studio_jobs/{jobId}` — `hasApp('cartographer')` or `hasApp('muse')`, read only. The image studio's jobs (make or edit an image): request, state, result, cost or error; busy 429s retried up to 5 tries (L-396)
 - `studio_styles/{styleId}` — `hasApp('cartographer')` or `hasApp('muse')`, read only. The image studio's named styles: a name, prompt text and up to 3 reference images, named in a generation or edit; a world's default is `world.studio.styleId`
 - `studio_costs/{entryId}`, `studio_costs_month/{yyyy-mm}` — Deny (server only). The image studio's costs: one entry per charged job, and each month's totals by day, model and who (read through `studioCosts`)
 - `muse_projects/{projectId}` — Owner with `hasApp('muse')`, read and write (the page writes directly, shapes checked by the rules; M-101). The Muse's projects: title, short, Markdown summary, cover, custom fields per type; `elements` (characters, factions, locations, objects, concepts, events and epochs) and their `index`, written together in one batch (the rules check each against the other; M-102); `relationships`, `versions` (the last 50 of a project, element, class or schematic, never updated; M-105; the connector keeps one, by `mcp`, before each of its writes, M-106); `classifications` and `classes` (trees per element type, at most 6 deep; an element's `classes` on its index line; M-201); `schematics` (pictures of locations and objects with up to 200 numbered points each, linking to elements; M-202); `calendar` on the project (months, weekdays, seasons, eras over one running count of years, a date pattern; dates `{ year, month?, day?, hour?, minute?, circa? }`; M-301, `calendar.js`); `lanes` on the project (the timeline's rows, optionally linked to an element) and, on an event or epoch, `when` (a date or a range), `significance`, `lane` and `partOf`, with each element's `timeline` (what it puts there, copied to its index line; a relationship has a `when` too; M-302, `timeline.js`); `manuscripts` (title, sneak peek, acts, and `contents`: each live chapter's act, place, title, status and words) and `chapters` (text, notes, words, mentions), a chapter written with its line (M-501); `bookmarks` and `days` (a day's words, start kept; the project's `timeZone`; M-503); later subcollections added by their stories
 - `scriptorium_notes/{id}` — Deny (server only). Scriptorium notes, via MCP (`list_notes` pages titles and dates without bodies by a cursor; `get_note` reads one; L-397)
+- `auth_passkeys/{id}`, `auth_challenges/{id}` — Deny (server only). Passkeys (public key, counter, name, last used) and the single-use challenges they answer (S-404)
+- `admin_audit/{id}` — Admins, read only. The Pantheon's change log (S-407)
 - `mcp_*` (`oauth_clients`, `oauth_codes`, `oauth_tokens`, `oauth_grants`, `audit`, `rate_limits`) — Deny (server only). MCP OAuth state, audit log, rate limits
 
 Full descriptions: [`docs/reference/firestore.md`](docs/reference/firestore.md).
@@ -258,11 +263,12 @@ Functions v2, all exported from `functions/index.js`. Everything is a Callable e
 - `manageAccess` — Admin only. Add/remove app from user's claims
 - `setUserAppRole` — Admin only. Set or remove a user's role in one app (the `roles` claim; P-101)
 - `setUserDisabled` — Admin only. Enable/disable a user
+- `resetUserFactors` — Admin only. For a locked-out user: removes their authenticator and passkeys, ends their sessions, emails a link to set a password (S-407). Admin changes are recorded in `admin_audit`; taking access away ends the user's sessions, which every callable checks (`functions/admin/`)
 - `loomCreateSave` / `loomDeleteSave` — `loom` claim (own saves). Start or delete a game; a new game's character is made from the player's choices by the world's system's method (`creation`, checked by `functions/loom-canon/creation.js`), or is the world's premade one (`rules.startingSheet`)
 - `loomCreationRules` — `loom` claim. How a new character is made in a world, for the new-game form: the method and its settings, each score's modifier, the skills and traits to choose; or that it's premade; and the world's player portraits (L-933)
 - `loomUploadToken` — `loom` claim (own saves). A player's own picture for their token (L-933): checked, squared at its crop to 512 px WebP with no metadata, stored at `loom_tokens/{uid}/{saveId}.webp` for its owner only
 - `loomRollCharacter` — `loom` claim. Rolls a new character's scores with the server's dice, for a system that makes characters by rolling; kept in `loom_creation_rolls` for `loomCreateSave` to use once
-- `loomPlayTurn` — `loom` claim (own saves). Runs one turn of the Loom pipeline: typed actions, moves, objects, searching, fights and reactions, rests, levelling up, travel at any depth and across country in day legs, with events on the way (L-363, L-364), Look at anything and Enter a place's map (L-742), custom actions on people, places and features (L-743), guards who see a crime challenging or fighting (L-753), asking people things by their types (L-754)
+- `loomPlayTurn` — `loom` claim (own saves). Runs one turn of the Loom pipeline: typed actions, moves, objects, searching, fights and reactions, rests, levelling up, travel at any depth and across country in day legs, with events on the way (L-363, L-364), Look at anything and Enter a place's map (L-742), custom actions on people, places and features (L-743), guards who see a crime challenging or fighting (L-753), asking people things by their types (L-754), picking up, wearing, stowing and dropping things and searching the fallen (L-774), the GM giving and taking things by changes COMMIT checks (L-776), using a consumable, with worn and wielded things counting in rolls and fights (L-777)
 - `loomWorldRatings` — `loom` claim. Each published world's band (Playable, Rich, Vivid or Legendary) for the Loom's world list; the band's name only
 - `loomGetMap` — `loom` claim (own saves). What a save may see: its map and places, routes and journeys, time, turn and prices, sheet, fight, level offer, and on a battle map its geometry as far as seen
 - `cartographerImport` — `cartographer` claim. Uploaded Azgaar map → draft world
@@ -288,6 +294,7 @@ Functions v2, all exported from `functions/index.js`. Everything is a Callable e
 - `museSearch` — `muse` claim (own projects). Full-text search of a project, for the page's "Search all text"; the connector's `search` code (M-106)
 - `museImportImage` — `muse` claim. An image by its https link into the studio's library, for the chapter editor; the connectors' `studio_import` code (M-502, `functions/studio/import.js`)
 - `museExport` / `museExportExpire` — `muse` claim (own projects); the queue. A project as a zip of linked Markdown pages and its photos in Storage, with a link that lasts an hour, then deleted (M-403; `functions/muse/exporter.js`, `export.js`, `zip.js`)
+- `passkeyRegisterBegin` / `passkeyRegisterFinish` / `passkeySignInBegin` / `passkeySignInFinish` / `passkeyList` / `passkeyRename` / `passkeyRemove` — Signed-in user (own passkeys; adding and removing after a recent sign-in); signing in is open to anyone, limited by address. Passkeys checked with WebAuthn; a sign-in returns a custom token with `passkey: true` (S-404; `functions/passkeys/service.js`)
 - `mcpServer` — OAuth bearer token per connector. MCP connectors (Scriptorium, Cartographer, Muse, Palaestra) and the OAuth server; a connector may ask more than its claim (`requires`, checked at consent, refresh and every request: the Palaestra's admin role, P-207)
 
 Full descriptions: [`docs/reference/cloud-functions.md`](docs/reference/cloud-functions.md).
@@ -309,6 +316,7 @@ Functions preserve existing custom claims when modifying them (merge pattern, no
 - `migrate-map-levels.yml` — Manual dispatch. Write every world's world map, towns, town places and battle maps into maps and places (L-902; `scripts/migrate-map-levels.js`): a dry run reports what it would write, then apply with confirm "migrate"; running it again writes nothing
 - `convert-map-layers.yml` — Manual dispatch. Store battle maps' walls, doors and obstacles as geometry and delete the layers (L-928): dry run, then apply
 - `set-password-policy.yml` — Manual dispatch. Show or set Identity Platform's password policy (S-402; `scripts/set-password-policy.js`)
+- `set-totp.yml` — Manual dispatch. Show or turn on authenticator apps in Identity Platform (S-403; `scripts/set-totp.js`)
 - `studio-generate.yml` — Manual dispatch. Make images with the real model by hand: one image, or the big-map trial; spends money, so it asks for confirm "spend"
 
 **Required secret:** `FIREBASE_SERVICE_ACCOUNT_OLYMPUS_DFA00`

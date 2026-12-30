@@ -41,10 +41,13 @@ const COSTS = Object.freeze({
   move: 1, // a square of movement, diagonals the same
   difficult: 2, // a square of difficult ground
   door: 2, // opening or closing a door
+  climb: 4, // climbing over something low on the way: a counter, a table (L-758)
   speak: 2, // a few words, or starting a conversation
   standUp: 5, // standing up from prone
   lock: 5, // trying a lock
-  object: 5, // picking up, handing over or using an object
+  object: 5, // handing over, putting away or using an object, or searching the fallen
+  take: 1, // picking up or taking a thing, a stack as one; five at most are paid for (L-778)
+  equip: 3, // drawing, swapping or putting away what you wield or wear, in a fight (L-774)
   withdraw: 5,
   defend: 5, // a defending reaction
   dodge: 8,
@@ -70,10 +73,13 @@ const SPEND_NAMES = Object.freeze({
   move: 'A square',
   difficult: 'A square of difficult ground',
   door: 'Opening or closing a door',
+  climb: 'Climbing over something low',
   speak: 'A few words',
   standUp: 'Standing up',
   lock: 'Trying a lock',
   object: 'Handling or using an object',
+  take: 'Picking up a thing (several at once: five at most are paid for)',
+  equip: 'Changing what you wield or wear, in a fight',
   withdraw: 'Withdraw',
   defend: 'A defending reaction',
   dodge: 'Dodge',
@@ -169,8 +175,13 @@ function check(system, { errors, warnings = [] }) {
       for (const [spend, value] of Object.entries(ap.costs)) {
         if (!SPENDS.includes(spend)) {
           errors.push(`ap.costs: "${spend}" isn't something AP pays for (${SPENDS.join(', ')}).`);
+        } else if (spend === 'climb' && value === NEVER) {
+          continue; // nothing low is climbed in this system (L-758)
         } else if (!whole(value)) {
-          errors.push(`ap.costs.${spend} must be a whole number from 0 to ${MAX_COST}.`);
+          errors.push(
+            `ap.costs.${spend} must be a whole number from 0 to ${MAX_COST}` +
+              (spend === 'climb' ? ', or "never" to switch climbing off.' : '.')
+          );
         }
       }
     }
@@ -336,6 +347,7 @@ function bringsOf(system, sheet, conditionsHeld) {
 function costOf(system, sheet, spend, { own, conditionsHeld } = {}) {
   let cost = Number.isInteger(own) ? own : settingsOf(system).costs[spend];
   if (cost === undefined) return null;
+  if (cost === NEVER) return Infinity; // the system's own word: no trait changes it
   const overrides = bringsOf(system, sheet, conditionsHeld)
     .map((costs) => costs[spend])
     .filter((v) => v !== undefined);
@@ -354,8 +366,8 @@ function costOf(system, sheet, spend, { own, conditionsHeld } = {}) {
 
 /**
  * A character's prices (L-832): `of(spend, own)` what a spend costs them,
- * with their traits and current conditions; `move`, `difficult` and
- * `door(door)` (its own `ap` first) for the paths on a battle map
+ * with their traits and current conditions; `move`, `difficult`, `climb`
+ * (something low on the way, L-758) and `door(door)` (its own `ap` first) for the paths on a battle map
  * (layers.pathOptions).
  */
 function pricesOf(system, sheet) {
@@ -365,6 +377,7 @@ function pricesOf(system, sheet) {
     of,
     move: of('move'),
     difficult: of('difficult'),
+    climb: of('climb'),
     door: (door) => of('door', door && door.ap),
   };
 }

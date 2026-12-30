@@ -67,14 +67,19 @@ function activeOn(system, sheet) {
 }
 
 /**
- * What the conditions on a sheet add, by target: `{ [target]: [{ id, name,
- * value }] }`, each worked out from `values` (the character's own scores).
+ * What the conditions on a sheet add, and the gear a player wears (L-777;
+ * ../loom-modules/items/gear.js), by target: `{ [target]: [{ id, name, value,
+ * gear? }] }`, each worked out from `values` (the character's own scores).
  * A formula that can't be worked out adds nothing.
  */
 function modifiersOf(system, sheet, values) {
   const out = {};
-  for (const { condition } of activeOn(system, sheet)) {
-    for (const [target, text] of Object.entries(condition.modifiers || {})) {
+  const worn = (isObject(sheet) && isObject(sheet.gear) && sheet.gear.modifiers) || [];
+  const all = activeOn(system, sheet)
+    .map((a) => a.condition)
+    .concat(worn.map((w) => ({ ...w, gear: true })));
+  for (const from of all) {
+    for (const [target, text] of Object.entries(from.modifiers || {})) {
       let value;
       try {
         value = formula.evaluate(String(text), { values, system, dice: () => 1 }).total;
@@ -82,13 +87,18 @@ function modifiersOf(system, sheet, values) {
         continue;
       }
       if (!Number.isFinite(value) || value === 0) continue;
-      (out[target] = out[target] || []).push({ id: condition.id, name: condition.name, value });
+      (out[target] = out[target] || []).push({
+        id: from.id,
+        name: from.name,
+        value,
+        ...(from.gear ? { gear: true } : {}),
+      });
     }
   }
   return out;
 }
 
-/** The sum of what the conditions add to one target. */
+/** The sum of what the conditions, and gear, add to one target. */
 function sumOf(mods, target) {
   return (mods[target] || []).reduce((sum, m) => sum + m.value, 0);
 }
@@ -133,7 +143,12 @@ function apNoteOf(condition) {
     notes.push(String(mod).replace(/^\s*-/, '−') + ' AP');
   }
   const costs = isObject(condition.costs) ? condition.costs : {};
-  const named = { move: 'moving', difficult: 'difficult ground', attack: 'attacking' };
+  const named = {
+    move: 'moving',
+    difficult: 'difficult ground',
+    climb: 'climbing',
+    attack: 'attacking',
+  };
   for (const [spend, value] of Object.entries(costs)) {
     const what = named[spend] || spend;
     if (spend === 'difficult' && costs.move === value) continue; // said with moving

@@ -262,6 +262,7 @@ describe('connector surface', () => {
       'get_world',
       'list_art_sets',
       'list_battle_maps',
+      'list_items',
       'list_maps',
       'list_materials',
       'list_object_kinds',
@@ -670,7 +671,7 @@ describe('get_character and get_lore', () => {
       // no sheet (L-813), and no type (L-751).
       grade: 'playable',
       band: 'playable',
-      score: 11.8,
+      score: 10.5,
       missing: [
         expect.objectContaining({ criterion: 'character.description', gain: 25 }),
         expect.objectContaining({ criterion: 'character.sheet', gain: 20 }),
@@ -678,6 +679,7 @@ describe('get_character and get_lore', () => {
         expect.objectContaining({ criterion: 'character.types', gain: 15 }),
         // A token picture is a bonus the score doesn't wait on (L-934).
         expect.objectContaining({ criterion: 'character.token', gain: 10 }),
+        expect.objectContaining({ criterion: 'character.carries', gain: 10 }),
       ],
       checklist: [
         {
@@ -711,6 +713,7 @@ describe('get_character and get_lore', () => {
           message: 'They have no type: give them one with update_character (types).',
         },
         expect.objectContaining({ id: 'character.token', weight: 10, met: false, bonus: true }),
+        expect.objectContaining({ id: 'character.carries', weight: 10, met: false }),
       ],
       sheet: null,
       side: 'neutral',

@@ -217,7 +217,8 @@ const customAction = z
       ])
       .optional()
       .describe(
-        'What the player needs for it to be offered: { item: "brass key" } carried, or ' +
+        'What the player needs for it to be offered: { item: "brass-key" } carried, a ' +
+          'catalog item’s id (list_items) or an item’s name, or ' +
           '{ door: { map, id, state } } a door in a state ("open", "closed" or "locked").'
       ),
     ap: z
@@ -277,7 +278,46 @@ const laws = z
       'and violence are crimes. "" clears them.'
   );
 
+// Things held or lying about (L-773; loom-modules/items/placed.js): what a
+// character, a group of figures or a stat block carries.
+const items = require('../../../loom-canon/items');
+const placed = require('../../../loom-modules/items/placed');
+const thing = z
+  .strictObject({
+    id: z
+      .string()
+      .regex(/^[A-Za-z0-9_-]{1,60}$/)
+      .optional()
+      .describe('Its id in the list; given one when left out.'),
+    itemId: z
+      .string()
+      .regex(items.ID)
+      .optional()
+      .describe('One of the world’s items (list_items).'),
+    soft: z
+      .strictObject({
+        name: z.string().trim().min(1).max(items.MAX_NAME),
+        kind: z.string().optional(),
+        value: z.number().min(0).optional(),
+        weight: z.number().min(0).optional(),
+        description: z.string().max(items.MAX_DESCRIPTION).optional(),
+      })
+      .optional()
+      .describe('Or something not in the catalog: { name, kind?, value?, weight?, description? }.'),
+    qty: z.number().int().min(1).max(999).optional().describe('How many (default 1).'),
+  })
+  .describe('{ itemId | soft, qty? }: a catalog item, or a soft one, and how many.');
+const carries = z
+  .array(thing)
+  .max(placed.MAX_CARRIES)
+  .describe(
+    'What they carry (L-773): [{ itemId | soft, qty? }], items of the world (list_items) or ' +
+      'soft ones. Players never see it; it is what can be taken from them. Replaces the list. ' +
+      '[] is nothing, even with a stat block that carries something.'
+  );
+
 module.exports = {
+  carries,
   typeId,
   personTypes,
   personRules,

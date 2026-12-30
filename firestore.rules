@@ -13,6 +13,15 @@ service cloud.firestore {
           && request.auth.token.admin == true;
     }
 
+    // A session begun with a passkey or that used a second step (S-406), as
+    // isStrongSession in functions/admin/strong.js. What an admin role allows
+    // asks for it as well.
+    function strongSession() {
+      return request.auth != null
+          && (request.auth.token.get('passkey', false) == true
+              || request.auth.token.get(['firebase', 'sign_in_second_factor'], null) != null);
+    }
+
     // An app-level role from the `roles` claim (P-101), such as
     // hasRole('palaestra', 'admin'). It says nothing about app access: pair it
     // with hasApp.
@@ -374,6 +383,21 @@ service cloud.firestore {
 
     match /scriptorium_notes/{noteId} {
       allow read, write: if false;
+    }
+
+    // Passkeys and the challenges they answer (S-404; planning/security.md):
+    // read and written by the passkey functions only.
+    match /auth_passkeys/{passkeyId} {
+      allow read, write: if false;
+    }
+    match /auth_challenges/{challengeId} {
+      allow read, write: if false;
+    }
+
+    // The Pantheon's change log (S-407): written by the admin functions only.
+    match /admin_audit/{entryId} {
+      allow read: if hasAdmin() && strongSession();
+      allow write: if false;
     }
 
     // Game systems (L-801; planning/game-systems.md §4.1): written over MCP
@@ -1020,7 +1044,7 @@ service cloud.firestore {
     // each read pairs the role with the claim.
 
     function palaestraAdmin() {
-      return hasApp('palaestra') && hasRole('palaestra', 'admin');
+      return hasApp('palaestra') && hasRole('palaestra', 'admin') && strongSession();
     }
 
     function palaestraLeague(leagueId) {
@@ -1082,7 +1106,7 @@ service cloud.firestore {
     // ── App registry ──────────────────────────────────────
 
     match /apps/{appId} {
-      allow read: if hasApp(appId) || hasAdmin();
+      allow read: if hasApp(appId) || (hasAdmin() && strongSession());
     }
 
     // ── Pool Handicap Tracker ─────────────────────────────

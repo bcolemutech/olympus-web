@@ -335,6 +335,12 @@
   ],
   "fieldOverrides": [
     {
+      "collectionGroup": "auth_challenges",
+      "fieldPath": "expireAt",
+      "ttl": true,
+      "indexes": []
+    },
+    {
       "collectionGroup": "mcp_oauth_clients",
       "fieldPath": "expireAt",
       "ttl": true,

@@ -14,6 +14,7 @@
 
 const { BUILT_IN } = require('../functions/loom-canon/systems');
 const sheets = require('../functions/loom-canon/sheets');
+const { armed } = require('./helpers/weapons');
 const reactions = require('../functions/loom-modules/combat/reactions');
 const { keptFrom } = require('../functions/loom-modules/combat/others');
 const { evaluate } = require('../functions/loom-turn/adjudicate');
@@ -85,16 +86,16 @@ describe.each([
   });
 
   test('an attack with its own cost costs that off your turn too', () => {
-    const cheap = copyOf(system);
-    cheap.modules.combat.attacks = cheap.modules.combat.attacks.map((a) => ({ ...a, ap: 7 }));
-    const r = reactions.reactToWalk(cheap, {
+    const cheap = armed(system, sheets.defaultSheet(system));
+    cheap.attacks[0].ap = 7;
+    const r = reactions.reactToWalk(system, {
       map: ROOM,
       doors: {},
       fight: fightOf(20),
       mover: { id: 'a', side: 'hostile', name: 'Ash', sheet: tough() },
       from: { x: 6, y: 2 },
       path: [{ x: 7, y: 2 }],
-      fighters: [{ ...player, sheet: sheets.defaultSheet(cheap) }],
+      fighters: [{ ...player, sheet: cheap }],
       dice: high,
     });
     expect(r.fight.combatants.player.kept).toBe(13);

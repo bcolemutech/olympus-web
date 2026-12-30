@@ -782,6 +782,7 @@
     return {
       level: 'world',
       busy: Boolean(Loom.state.turnInProgress),
+      carrying: (Loom.store.get().map || {}).carrying || null,
       show: function (built) {
         if (built.route) {
           world.look = { kind: 'route', link: built.route };
@@ -1104,6 +1105,7 @@
     setData: setData,
     reset: reset,
     tap: tap,
+    actionCtx: actionCtx,
     doubleTap: doubleTap,
     hover: hover,
     light: light,

@@ -26,7 +26,9 @@
 // when it fails. The Palaestra's connector is for its app admins only (PL11,
 // P-207): `requires: { allows: (c) => c.roles?.palaestra === 'admin',
 // refusal: '…' }`. The consent page, every refresh and every request check it
-// (`refusal(appId, claims)`), against the user's claims as they are now.
+// (`refusal(appId, claims)`), against the user's claims as they are now. It is
+// an admin's connector then, so the consent page also asks for a strong session
+// (`needsStrongSession(appId)`, S-406); only consent has a session to look at.
 //
 // The design sketch also passed a `resource` URL. It is derived instead
 // (`<canonical origin>/mcp/<appId>`) so an app cannot declare an audience that
@@ -139,12 +141,15 @@ function createRegistry() {
       : app.requires.refusal;
   }
 
+  const needsStrongSession = (appId) => !!(apps.get(appId) && apps.get(appId).requires);
+
   return {
     registerApp,
     getApp: (appId) => apps.get(appId) || null,
     has: (appId) => apps.has(appId),
     appIds: () => [...apps.keys()],
     refusal,
+    needsStrongSession,
   };
 }
 

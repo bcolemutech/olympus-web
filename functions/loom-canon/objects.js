@@ -96,7 +96,7 @@ function stateOf(object, states) {
   return object.locked ? 'locked' : 'closed';
 }
 
-/** The inventory item that unlocks an object, or null. */
+/** What unlocks an object, a catalog item's id or an item's name, or null. */
 function keyOf(object) {
   return (object && isObject(object.unlocks) && object.unlocks.key) || null;
 }

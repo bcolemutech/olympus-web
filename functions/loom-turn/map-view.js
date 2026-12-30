@@ -29,6 +29,8 @@ const travel = require('../loom-canon/travel');
 const journeys = require('../loom-canon/journeys');
 const clock = require('../loom-canon/clock');
 const checks = require('../loom-canon/checks');
+const carried = require('../loom-modules/items/carried');
+const placed = require('../loom-modules/items/placed');
 const apRules = require('../loom-canon/ap');
 const advancement = require('../loom-modules/advancement');
 const levelUp = require('../loom-modules/advancement/level-up');
@@ -176,6 +178,8 @@ function mapView(canonWorld, save, record, townRecord) {
     // The player down (L-827: dying, stable or out), and a story that ended.
     down: save.down || null,
     ended: save.ended || null,
+    // The short and long rest (L-827), for the Character panel's buttons (L-778).
+    rests: combat.rests.viewOf(canonWorld, save),
     // The save's time, for the map's clock (L-376): "Day 1, evening".
     time: clock.timeView(clock.timeOf(save)),
     // The world's game system as players read it, for the rules reference
@@ -194,6 +198,8 @@ function mapView(canonWorld, save, record, townRecord) {
       clock.timeOf(save),
       { world: canonWorld }
     ),
+    // What they carry (L-772), its weight and their limit.
+    carrying: carried.viewOf(canonWorld, save, { linkOf: artLink }),
     // Their own token (L-933): a portrait's link and crop, or their upload's
     // file to read as its owner; null with none (drawn as initials).
     token: tokens.forPlayer(save.character && save.character.token),
@@ -542,8 +548,9 @@ function fogOf(canonWorld, save, settlement, record, walks) {
  */
 /**
  * The player's attacks as the Loom offers them (L-828; combat UI2): each
- * one's id, name, reach or range, its roll's formula and whether it is
- * lethal; and whether the system has a Subdue penalty (its toggle on the
+ * one's id, name, reach or range, its roll's formula, whether it is lethal
+ * and, for a weapon that uses something up, what and how many are left
+ * (`uses`; L-777); and whether the system has a Subdue penalty (its toggle on the
  * turn bar). Null off a battle map.
  */
 function combatView(canonWorld, save) {
@@ -553,7 +560,7 @@ function combatView(canonWorld, save) {
   const sheet = sheets.sheetOf(save) || sheets.defaultSheet(system);
   const prices = apRules.pricesOf(system, sheet);
   return {
-    attacks: combat.attacks.attacksOf(system, sheet, { player: true }).map((a) => ({
+    attacks: combat.attacks.attacksOf(system, sheet).map((a) => ({
       id: a.id,
       name: a.name,
       ...(a.range
@@ -563,6 +570,9 @@ function combatView(canonWorld, save) {
       // What it costs this character (L-837): for the menu's Attack and Ready.
       ...(apRules.isOff(system) ? {} : { ap: prices.of('attack', a.ap) }),
       lethal: a.lethal !== false,
+      ...(a.uses
+        ? { uses: { name: a.uses.name, left: ((sheet.gear || {}).ammo || {})[a.uses.id] || 0 } }
+        : {}),
       ...(a.area ? { area: true } : {}),
     })),
     subdue: combat.settings.settingsOf(system).subduePenalty !== null,
@@ -602,7 +612,7 @@ function placeCustomView(canonWorld, save, kind, place) {
 /**
  * The objects of a battle map the save has seen that there is something to do
  * with (L-926): `{ objects: [{ id, name, state?, description?, cardArt?,
- * actions: [{ id, name, cost?, long? }] }] }`, or nothing. `cost` is what
+ * contents?, items?, actions: [{ id, name, cost?, long? }] }] }`, or nothing. `cost` is what
  * this character pays (their traits and conditions in it), left out with AP
  * off; `long` the AP of a long action. The page draws the menu and the card.
  */
@@ -616,12 +626,14 @@ function objectsView(canonWorld, save, map, on) {
     .filter((o) => mapObjects.squaresOf(map, o).some(on))
     .map((o) => {
       const state = mapObjects.stateOf(o, states);
-      const actions = mapObjects.actionsOf(o, state, { hasKey: hasKey(save, o) }).map((a) => ({
-        id: a.id,
-        name: a.name,
-        ...(free ? {} : { cost: prices.of(a.spend, a.own) }),
-        ...(a.long ? { long: a.long } : {}),
-      }));
+      const actions = mapObjects
+        .actionsOf(o, state, { hasKey: hasKey(canonWorld, save, o) })
+        .map((a) => ({
+          id: a.id,
+          name: a.name,
+          ...(free ? {} : { cost: prices.of(a.spend, a.own) }),
+          ...(a.long ? { long: a.long } : {}),
+        }));
       return {
         id: o.id,
         name: mapObjects.nameOf(o),
@@ -630,6 +642,14 @@ function objectsView(canonWorld, save, map, on) {
         // What it holds, once it has been opened (and not before).
         ...(state === 'open' && mapObjects.contentsOf(o)
           ? { contents: mapObjects.contentsOf(o) }
+          : {}),
+        // And the items in it (L-773), less what this save has taken.
+        ...(state === 'open' && placed.heldIn(map, o, save).length
+          ? {
+              items: placed
+                .heldIn(map, o, save)
+                .map((entry) => placed.shown(canonWorld, entry, { linkOf: artLink })),
+            }
           : {}),
         actions,
       };
@@ -675,6 +695,14 @@ function battleView(canonWorld, save, record) {
             ...(spot && spot.point ? { point: { x: spot.point.x, y: spot.point.y } } : {}),
             ...(spot ? { width: spot.width } : {}),
             ...(down ? { down } : {}),
+            // What they carry, once searched where they lie (L-774).
+            ...(down && (save.searched || {})[c.id]
+              ? {
+                  items: placed
+                    .carriedBy(canonWorld, save, c)
+                    .map((entry) => placed.shown(canonWorld, entry, { linkOf: artLink })),
+                }
+              : {}),
             // Their side, when they have one (L-824); a figure placed from a
             // stat block says so.
             ...(['hostile', 'party', 'wary'].includes(c.side) ? { side: c.side } : {}),
@@ -737,6 +765,10 @@ function battleView(canonWorld, save, record) {
     // The objects there is something to do with that it has seen (L-926): each
     // with its state and what its menu offers this character, at its AP cost.
     ...objectsView(canonWorld, save, map, on),
+    // What lies on the squares it has seen (L-773), hidden things only once
+    // found: for its markers. What someone carries is sent with them, only
+    // once they are down and searched.
+    items: placed.seenOn(canonWorld, save, map, on, { linkOf: artLink }),
     // Its areas (#670), as far as they've been seen: a label, never a target.
     areas: seenAreas(map, known, takenSquares(map, cell, people)),
     hereArea: (mapAreas.areaAt(map, cell) || {}).name || null,
@@ -876,19 +908,21 @@ function pricesView(canonWorld, save) {
   const { map } = maps.positionOf(canonWorld, save);
   // A step's, difficult ground's and a door's, and each door's own (of the
   // map's layers and its geometry, L-922): as the server plans a move.
-  const { move, difficult, door, doors } = viewPrices(canonWorld, save, map);
+  const { move, difficult, climb, door, doors } = viewPrices(canonWorld, save, map);
   // And each action's, for the click menu (L-837): a feature's own cost by
   // id; Infinity (a condition's 'never') is sent as null.
   const finite = (n) => (Number.isFinite(n) ? n : null);
   const features = {};
   for (const f of (map && map.features) || []) features[f.id] = finite(prices.of('object', f.ap));
   const actions = {};
-  for (const id of ['speak', 'standUp', 'lock', 'object', 'withdraw', 'dodge', 'attack']) {
+  for (const id of ['speak', 'standUp', 'lock', 'object', 'take', 'withdraw', 'dodge', 'attack']) {
     actions[id] = finite(prices.of(id));
   }
+  // Changing what is wielded or worn costs only in a fight (L-774).
+  actions.equip = combat.play.fightOf(save) ? finite(prices.of('equip')) : 0;
   // Searching the area for what is hidden (L-927) is a standard action.
   actions.search = finite(apRules.tierCost(checks.systemOf(canonWorld), 'standard'));
-  return { move, difficult, door, doors, features, actions };
+  return { move, difficult, climb: finite(climb), door, doors, features, actions };
 }
 
-module.exports = { mapView, townView, battleView, turnView };
+module.exports = { mapView, townView, battleView, turnView, combatView };

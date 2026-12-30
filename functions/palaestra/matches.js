@@ -348,8 +348,7 @@ function createMatchService({ db, now = () => Timestamp.now() }) {
     let text;
     if (!winnerId) text = ` ${move.node.id} of ${t.name} can be played again.`;
     else if (move.done) text = ` ${names[champion] || champion} wins ${t.name}.`;
-    else if (move.node.nextWin) text = ` ${names[winnerId]} goes on to ${move.node.nextWin.node}.`;
-    else text = '';
+    else text = tournaments.onwardText(move.bracket, move.node, names);
     if (move.reopened) text += ` ${t.name} is under way again.`;
     return { audit, text };
   }
@@ -722,14 +721,13 @@ function createMatchService({ db, now = () => Timestamp.now() }) {
         const champion = bracketMove.changes.winnerId;
         onward = bracketMove.done
           ? ` ${champion ? names[champion] || 'The winner' : 'Nobody'} wins ${t.name}.`
-          : bracketMove.node.nextWin
-            ? ` ${names[winnerId]} goes on to ${bracketMove.node.nextWin.node}.`
-            : '';
+          : tournaments.onwardText(bracketMove.bracket, bracketMove.node, names);
       }
       return {
         success: true,
         message:
-          `${names[winnerId]} won ${score[winnerId]}–${score[loser]} against ${names[loser]}.` +
+          // With the race: in a handicapped one the winner may have fewer games.
+          `${names[winnerId]} won against ${names[loser]}, ${score[winnerId]}–${score[loser]} in a ${match.race[winnerId]}:${match.race[loser]} race.` +
           (moved ? ` ${league.name} moves on to cycle ${moved.to}.` : '') +
           onward,
         data: {
@@ -871,6 +869,9 @@ function createMatchService({ db, now = () => Timestamp.now() }) {
   async function undoGame(who, data) {
     const rack = cleanRack(data.rack);
     const requestId = cleanRequestId(data.requestId);
+    // Null, sent, is a rack seen with no request ID (the games editor's); not
+    // sent at all, the last rack whoever scored it (#1079).
+    const named = data.requestId !== undefined;
     return db.runTransaction(async (tx) => {
       const { ref, match, names, games } = await readLive(tx, who, data.matchId, 'score');
       if (rack > games.length) {
@@ -884,7 +885,7 @@ function createMatchService({ db, now = () => Timestamp.now() }) {
         throw refused(`Only the last rack can be undone, and rack ${games.length} came after it.`);
       }
       const last = games[rack - 1];
-      if (requestId && last.requestId !== requestId) {
+      if (named && (last.requestId || null) !== requestId) {
         throw refused(`Rack ${rack} was scored again since: it is someone else’s now.`);
       }
       const [a, b] = match.playerIds;

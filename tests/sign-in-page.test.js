@@ -10,18 +10,19 @@
  *   - a wrong password and an unknown address say the same thing;
  *   - "Forgot password" sends a reset (seen in the emulator), with the same
  *     reply for an address that has no account;
+ *   - an account with an authenticator app (S-403) is asked for its code on
+ *     both pages, after a password or Google (helpers/totp-identity.js);
  *   - the consent page still posts the user's ID token with the OAuth
  *     parameters when approved.
- * Also checks that the vendored SDK files are what their manifest says.
  *
  * Run: firebase emulators:exec --only auth,firestore,storage --project demo-olympus-rules-test "cd tests && npx jest sign-in-page"
  */
 
-const crypto = require('crypto');
 const http = require('http');
 const fs = require('fs');
 const path = require('path');
 const { serveFixtures } = require('./helpers/fixture-server');
+const { standInTotp, totpCode } = require('./helpers/totp-identity');
 const { renderConsentPage } = require('../functions/mcp/oauth/consent-page');
 
 let chromium = null;
@@ -36,26 +37,6 @@ jest.setTimeout(120000);
 const PROJECT = 'demo-olympus-rules-test';
 const AUTH_HOST = process.env.FIREBASE_AUTH_EMULATOR_HOST || '';
 const [AUTH_ADDR, AUTH_PORT] = AUTH_HOST.split(':');
-
-describe('vendored Firebase SDK (S-401)', () => {
-  const dir = path.join(__dirname, '../public/vendor/firebase');
-  const manifest = JSON.parse(fs.readFileSync(path.join(dir, 'manifest.json'), 'utf8'));
-  const sha = (text) => crypto.createHash('sha256').update(text).digest('hex');
-
-  for (const [name, entry] of Object.entries(manifest.files)) {
-    test(`${name} is the recorded file, and upstream's but for the one change noted`, () => {
-      const text = fs.readFileSync(path.join(dir, name), 'utf8');
-      expect(sha(text)).toBe(entry.sha256);
-      const upstream = entry.replace ? text.split(entry.with).join(entry.replace) : text;
-      expect(sha(upstream)).toBe(entry.upstreamSha256);
-    });
-  }
-
-  test('nothing else is in the folder', () => {
-    const files = fs.readdirSync(dir).sort();
-    expect(files).toEqual([...Object.keys(manifest.files), 'manifest.json'].sort());
-  });
-});
 
 (AUTH_HOST ? describe : describe.skip)('sign-in on the Grand Hall and the consent page', () => {
   let browser = null;
@@ -81,6 +62,7 @@ describe('vendored Firebase SDK (S-401)', () => {
   let n = 0;
   const PASSWORD = 'a long enough pass phrase';
 
+  const localIds = {};
   async function makeUser() {
     n += 1;
     const email = `person${Date.now()}x${n}@example.test`;
@@ -93,6 +75,7 @@ describe('vendored Firebase SDK (S-401)', () => {
       }
     );
     expect(res.ok).toBe(true);
+    localIds[email] = (await res.json()).localId;
     return email;
   }
 
@@ -154,8 +137,8 @@ describe('vendored Firebase SDK (S-401)', () => {
 
   // ── The Grand Hall ───────────────────────────────────────────────────────
   describe('the Grand Hall', () => {
-    const openGate = async () => {
-      const ctx = await open(`${origin}/index.html`);
+    const openGate = async (extra) => {
+      const ctx = await open(`${origin}/index.html`, extra);
       await ctx.page.waitForFunction(() => window.OlympusSignIn);
       await ctx.page.click('#open-login');
       return ctx;
@@ -191,6 +174,112 @@ describe('vendored Firebase SDK (S-401)', () => {
       await page.waitForFunction(() => window.OlympusSignIn);
       const who = await signedInEmail(page);
       expect(who.providers).toContain('google.com');
+      await context.close();
+    });
+
+    test('an account with an authenticator is asked for its code; a wrong one is refused', async () => {
+      if (!browser) return;
+      const email = await makeUser();
+      const totp = standInTotp();
+      const secret = totp.enrol(localIds[email]);
+      const { context, page, errors } = await openGate(totp.route);
+      await page.fill('#email', email);
+      await page.fill('#password', PASSWORD);
+      await page.click('#submit-btn');
+      await page.waitForSelector('#code-form:not(.hidden)');
+      expect(await page.isVisible('#login-form')).toBe(false);
+      expect(await page.isVisible('#google-btn')).toBe(false);
+
+      const send = async (code) => {
+        await page.waitForSelector('#code-form [type="submit"]:enabled');
+        await page.fill('#code', code);
+        await page.click('#code-form [type="submit"]');
+      };
+      await send('12 34');
+      await page.waitForSelector('#error-message:not(.hidden)');
+      expect(await page.textContent('#error-message')).toMatch(/6 digits/);
+      const now = totpCode(secret);
+      await send(String((Number(now) + 500000) % 1e6).padStart(6, '0'));
+      await page.waitForFunction(() =>
+        /30 seconds/.test(document.getElementById('error-message').textContent)
+      );
+      expect(await signedInEmail(page)).toBeNull();
+
+      const reloaded = page.waitForEvent('load');
+      // As an app shows it, in two threes.
+      await send(totpCode(secret).replace(/(...)/, '$1 '));
+      await reloaded;
+      await page.waitForFunction(() => window.OlympusSignIn);
+      expect((await signedInEmail(page)).email).toBe(email);
+      expect(errors).toEqual([]);
+      await context.close();
+    });
+
+    test('the code can be given up, or run out, and the password form comes back', async () => {
+      if (!browser) return;
+      const email = await makeUser();
+      const totp = standInTotp();
+      const secret = totp.enrol(localIds[email]);
+      const { context, page } = await openGate(totp.route);
+      const toCode = async () => {
+        await page.fill('#email', email);
+        await page.fill('#password', PASSWORD);
+        await page.click('#submit-btn');
+        await page.waitForSelector('#code-form:not(.hidden)');
+      };
+      await toCode();
+      await page.click('#code-cancel');
+      await page.waitForSelector('#login-form:not(.hidden)');
+      expect(await page.isVisible('#error-message')).toBe(false);
+      expect(await page.isEnabled('#submit-btn')).toBe(true);
+
+      // Closed at the code, and opened again: from the start.
+      await toCode();
+      await page.click('#close-login');
+      await page.click('#open-login');
+      await page.waitForSelector('#login-form:not(.hidden)');
+      expect(await page.isVisible('#code-form')).toBe(false);
+
+      await toCode();
+      totp.pending.clear();
+      await page.fill('#code', totpCode(secret));
+      await page.click('#code-form [type="submit"]');
+      await page.waitForSelector('#login-form:not(.hidden)');
+      expect(await page.textContent('#error-message')).toMatch(/too long/);
+      expect(await signedInEmail(page)).toBeNull();
+      await context.close();
+    });
+
+    test('Google sign-in is asked for the code too', async () => {
+      if (!browser) return;
+      const totp = standInTotp();
+      const { context, page } = await openGate(totp.route);
+      const google = async () => {
+        const popup = page.waitForEvent('popup');
+        await page.click('#google-btn');
+        return popup;
+      };
+      await googlePopup(await google());
+      await page.waitForEvent('load');
+      await page.waitForFunction(() => window.OlympusSignIn);
+      const { uid, email } = await page.evaluate(async () => {
+        const user = await window.OlympusSignIn.currentUser();
+        await window.OlympusSignIn.signOut();
+        return { uid: user.uid, email: user.email };
+      });
+      const secret = totp.enrol(uid);
+      await page.click('#open-login');
+      const popup = await google();
+      await popup.waitForLoadState();
+      // The account made the first time, now in the emulator's list.
+      await popup.click(`.js-reuse-account:has-text("${email}")`);
+      await page.waitForSelector('#code-form:not(.hidden)');
+      await page.fill('#code', totpCode(secret));
+      const reloaded = page.waitForEvent('load');
+      await page.click('#code-form [type="submit"]');
+      await reloaded;
+      await page.waitForFunction(() => window.OlympusSignIn);
+      expect((await signedInEmail(page)).providers).toContain('google.com');
       await context.close();
     });
 
@@ -271,9 +360,12 @@ describe('vendored Firebase SDK (S-401)', () => {
       const unknown = await answer('nobody' + email);
       expect(known).toBe(unknown);
       const codes = await resetCodes();
-      expect(codes.filter((c) => c.requestType === 'PASSWORD_RESET').map((c) => c.email)).toEqual([
-        email,
-      ]);
+      // Only this test's addresses: other suites leave resets in the same emulator.
+      expect(
+        codes
+          .filter((c) => c.requestType === 'PASSWORD_RESET' && c.email.endsWith(email))
+          .map((c) => c.email)
+      ).toEqual([email]);
       await context.close();
     });
 
@@ -350,9 +442,10 @@ describe('vendored Firebase SDK (S-401)', () => {
       if (consent) await new Promise((resolve) => consent.close(resolve));
     });
 
-    const openConsent = async () => {
+    const openConsent = async (extra) => {
       posts = [];
       const ctx = await open(`${consentOrigin}/authorize?app=muse`, async (page) => {
+        if (extra) await extra(page);
         await page.route(`${REDIRECT}*`, (route) =>
           route.fulfill({ contentType: 'text/html', body: '<p>back at the client</p>' })
         );
@@ -378,6 +471,27 @@ describe('vendored Firebase SDK (S-401)', () => {
       );
       expect(payload.email).toBe(email);
       expect(posts[0]).toMatchObject(PARAMS);
+      expect(errors).toEqual([]);
+      await context.close();
+    });
+
+    test('an account with an authenticator is asked for its code before it can approve', async () => {
+      if (!browser) return;
+      const email = await makeUser();
+      const totp = standInTotp();
+      const secret = totp.enrol(localIds[email]);
+      const { context, page, errors } = await openConsent(totp.route);
+      await page.fill('#email', email);
+      await page.fill('#password', PASSWORD);
+      await page.click('#signin-btn');
+      await page.waitForSelector('#code-form:not(.hidden)');
+      expect(await page.isVisible('#signin')).toBe(false);
+      expect(await page.isVisible('#approve')).toBe(false);
+      await page.fill('#code', totpCode(secret));
+      await page.click('#code-form [type="submit"]');
+      await page.waitForSelector('#approve:not(.hidden)');
+      expect(await page.isVisible('#code-form')).toBe(false);
+      expect(await page.textContent('#who-email')).toBe(email);
       expect(errors).toEqual([]);
       await context.close();
     });

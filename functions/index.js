@@ -3,7 +3,7 @@
 const { initializeApp } = require('firebase-admin/app');
 const { getAuth } = require('firebase-admin/auth');
 const { getFirestore, FieldValue } = require('firebase-admin/firestore');
-const { onCall, HttpsError } = require('firebase-functions/v2/https');
+const { onCall: firebaseOnCall, HttpsError } = require('firebase-functions/v2/https');
 const { onDocumentWritten } = require('firebase-functions/v2/firestore');
 const { onTaskDispatched } = require('firebase-functions/v2/tasks');
 const { runTurnPipeline, LoomTurnError } = require('./loom-turn');
@@ -20,12 +20,18 @@ const sheets = require('./loom-canon/sheets');
 const creation = require('./loom-canon/creation');
 const tokens = require('./loom-canon/tokens');
 const { rollDie } = require('./loom-turn/adjudicate');
+const itemActions = require('./loom-turn/item-actions');
 const { mapView } = require('./loom-turn/map-view');
 const { firstLook, seenRef } = require('./loom-turn/seen');
 const { seenTownRef } = require('./loom-turn/town-seen');
 const { makeSave } = require('./loom-models');
+const carried = require('./loom-modules/items/carried');
+const { liveCallable, endSessions } = require('./admin/sessions');
 
 initializeApp();
+
+// Every callable refuses a session an admin has ended (S-407).
+const onCall = liveCallable(firebaseOnCall, getAuth);
 
 // ── Inbound MCP (Initiative 1) ─────────────────────────
 // Streamable HTTP MCP server + OAuth discovery, served on the primary origin
@@ -251,19 +257,85 @@ exports.mcpRevokeConnection = onCall(async (request) => {
   return connectionsService().revoke(uid, (request.data || {}).grantId);
 });
 
-const { sendPasswordSetupEmail } = require('./password-setup');
+// ── Passkeys (S-404) ─────────────────────────────────────
+// Added, renamed and removed on the Account page; signing in with one is open
+// to anyone signed out. See functions/passkeys/service.js.
+let _passkeyService;
+function passkeyService() {
+  if (!_passkeyService) {
+    const { createPasskeyService, LIMITS } = require('./passkeys/service');
+    const { createFirestoreRateLimiter } = require('./mcp/rate-limit');
+    _passkeyService = createPasskeyService({
+      db: getFirestore(),
+      auth: getAuth(),
+      rateLimiter: createFirestoreRateLimiter(getFirestore, { limits: LIMITS }),
+    });
+  }
+  return _passkeyService;
+}
 
-/**
- * Validates that the caller has the admin custom claim and that the provided
- * email is a non-empty string. Throws HttpsError on any violation.
- */
-function requireAdminCaller(request, email) {
+exports.passkeyRegisterBegin = onCall(async (request) => passkeyService().registerBegin(request));
+exports.passkeyRegisterFinish = onCall(async (request) => passkeyService().registerFinish(request));
+exports.passkeySignInBegin = onCall(async (request) => passkeyService().signInBegin(request));
+exports.passkeySignInFinish = onCall(async (request) => passkeyService().signInFinish(request));
+exports.passkeyList = onCall(async (request) => passkeyService().list(request));
+exports.passkeyRename = onCall(async (request) => passkeyService().rename(request));
+exports.passkeyRemove = onCall(async (request) => passkeyService().remove(request));
+
+const { sendPasswordSetupEmail } = require('./password-setup');
+const { createAdminAudit } = require('./admin/audit');
+const { factorsOf, clearFactors } = require('./admin/factors');
+const { isStrongSession, strongSessionRequired } = require('./admin/strong');
+const { registry: mcpRegistry } = require('./mcp/registry');
+
+// Every change below is recorded in `admin_audit`, by who made it (S-407).
+let _adminAudit;
+function adminAudit() {
+  if (!_adminAudit) _adminAudit = createAdminAudit(getFirestore());
+  return _adminAudit;
+}
+
+/** Sets a user's claims, and ends their sessions if that took something away. */
+async function changeClaims(uid, claims, { ends = false, appIds = null } = {}) {
+  try {
+    await getAuth().setCustomUserClaims(uid, claims);
+  } catch (err) {
+    console.error('setCustomUserClaims error:', err);
+    throw new HttpsError('internal', 'Failed to update user claims.');
+  }
+  if (ends) await endUserSessions(uid, appIds);
+}
+
+async function endUserSessions(uid, appIds = null) {
+  try {
+    await endSessions(uid, { auth: getAuth(), connections: connectionsService(), appIds });
+  } catch (err) {
+    console.error('endSessions error:', err);
+    throw new HttpsError(
+      'internal',
+      'The change was made, but their open sessions could not all be ended. ' +
+        'Disable the user to end them.'
+    );
+  }
+}
+
+/** Validates that the caller has the admin custom claim, in a strong session (S-406). */
+function requireAdmin(request) {
   if (!request.auth) {
     throw new HttpsError('unauthenticated', 'You must be signed in to call this function.');
   }
   if (!request.auth.token.admin) {
     throw new HttpsError('permission-denied', 'Only admins can perform this action.');
   }
+  if (!isStrongSession(request.auth.token)) throw strongSessionRequired();
+}
+
+/**
+ * Validates that the caller has the admin custom claim and that the provided
+ * email is a non-empty string. Throws HttpsError on any violation.
+ */
+function requireAdminCaller(request, email) {
+  requireAdmin(request);
   if (typeof email !== 'string' || email.trim().length === 0) {
     throw new HttpsError('invalid-argument', 'A valid email address is required.');
   }
@@ -288,6 +360,22 @@ async function getUserByEmail(email) {
   }
 }
 
+/** Looks up a user by uid, with the same errors as getUserByEmail. */
+async function getUserByUid(uid) {
+  if (typeof uid !== 'string' || uid.trim().length === 0) {
+    throw new HttpsError('invalid-argument', 'A user ID is required.');
+  }
+  try {
+    return await getAuth().getUser(uid.trim());
+  } catch (err) {
+    if (err.code === 'auth/user-not-found') {
+      throw new HttpsError('not-found', `No user found with ID: ${uid}`);
+    }
+    console.error('getUser error:', err);
+    throw new HttpsError('internal', 'Failed to look up user.');
+  }
+}
+
 /**
  * setAdminRole — grants admin: true to the user identified by email.
  *
@@ -307,12 +395,13 @@ exports.setAdminRole = onCall(async (request) => {
   const existingClaims = user.customClaims || {};
   const existingApps = Array.isArray(existingClaims.apps) ? existingClaims.apps : [];
   const apps = existingApps.includes('admin') ? existingApps : [...existingApps, 'admin'];
-  try {
-    await getAuth().setCustomUserClaims(user.uid, { ...existingClaims, admin: true, apps });
-  } catch (err) {
-    console.error('setCustomUserClaims error:', err);
-    throw new HttpsError('internal', 'Failed to update user claims.');
-  }
+  await adminAudit().record(
+    request,
+    'admin.grant',
+    user,
+    { before: { admin: existingClaims.admin === true }, after: { admin: true } },
+    () => changeClaims(user.uid, { ...existingClaims, admin: true, apps })
+  );
 
   return { success: true, email: email.trim() };
 });
@@ -324,8 +413,7 @@ exports.setAdminRole = onCall(async (request) => {
  * Data: { email: string }
  * Returns: { success: true, email: string }
  *
- * Note: The target user must sign out and back in (or call
- * user.getIdToken(true)) for the claim removal to take effect.
+ * It ends the user's sessions (S-407), so it takes effect on their next call.
  */
 exports.removeAdminRole = onCall(async (request) => {
   const email = request.data && request.data.email;
@@ -334,15 +422,17 @@ exports.removeAdminRole = onCall(async (request) => {
   const user = await getUserByEmail(email.trim());
 
   const existingClaims = { ...(user.customClaims || {}) };
+  const wasAdmin = existingClaims.admin === true;
   delete existingClaims.admin;
   const existingApps = Array.isArray(existingClaims.apps) ? existingClaims.apps : [];
   existingClaims.apps = existingApps.filter((id) => id !== 'admin');
-  try {
-    await getAuth().setCustomUserClaims(user.uid, existingClaims);
-  } catch (err) {
-    console.error('setCustomUserClaims error:', err);
-    throw new HttpsError('internal', 'Failed to update user claims.');
-  }
+  await adminAudit().record(
+    request,
+    'admin.remove',
+    user,
+    { before: { admin: wasAdmin }, after: { admin: false } },
+    () => changeClaims(user.uid, existingClaims, { ends: true, appIds: [] })
+  );
 
   return { success: true, email: email.trim() };
 });
@@ -355,18 +445,14 @@ exports.removeAdminRole = onCall(async (request) => {
  * Returns: { users: Array, nextPageToken: string | null }
  *
  * Each user object contains: uid, email, emailVerified, disabled,
- * customClaims, creationTime, lastSignInTime.
+ * customClaims, creationTime, lastSignInTime, and `factors`: how they sign in
+ * (S-407; functions/admin/factors.js).
  *
  * Firebase Auth listUsers does not support server-side prefix filtering;
  * emailPrefix filtering is applied after fetching each page.
  */
 exports.listUsers = onCall(async (request) => {
-  if (!request.auth) {
-    throw new HttpsError('unauthenticated', 'You must be signed in to call this function.');
-  }
-  if (!request.auth.token.admin) {
-    throw new HttpsError('permission-denied', 'Only admins can list users.');
-  }
+  requireAdmin(request);
 
   const { pageToken, emailPrefix } = request.data || {};
   const prefix =
@@ -374,7 +460,7 @@ exports.listUsers = onCall(async (request) => {
       ? emailPrefix.trim().toLowerCase()
       : null;
 
-  const mapUser = (u) => ({
+  const mapUser = (u, factors) => ({
     uid: u.uid,
     email: u.email || '',
     emailVerified: u.emailVerified,
@@ -382,6 +468,7 @@ exports.listUsers = onCall(async (request) => {
     customClaims: u.customClaims || {},
     creationTime: u.metadata.creationTime,
     lastSignInTime: u.metadata.lastSignInTime,
+    factors,
   });
 
   // When filtering by prefix, accumulate pages until we have at least one
@@ -401,15 +488,20 @@ exports.listUsers = onCall(async (request) => {
       throw new HttpsError('internal', 'Failed to list users.');
     }
 
-    const mapped = result.users.map(mapUser);
     users = users.concat(
-      prefix ? mapped.filter((u) => u.email.toLowerCase().startsWith(prefix)) : mapped
+      prefix
+        ? result.users.filter((u) => (u.email || '').toLowerCase().startsWith(prefix))
+        : result.users
     );
     nextToken = result.pageToken || null;
     pages++;
   } while (prefix && users.length === 0 && nextToken && pages < MAX_PAGES);
 
-  return { users, nextPageToken: nextToken || null };
+  const factors = await factorsOf(getFirestore(), users);
+  return {
+    users: users.map((u) => mapUser(u, factors[u.uid])),
+    nextPageToken: nextToken || null,
+  };
 });
 
 /**
@@ -418,6 +510,9 @@ exports.listUsers = onCall(async (request) => {
  * Caller must have admin: true in their custom claims.
  * Data: { email: string, action: 'grant'|'revoke'|'set', apps: string[] }
  * Returns: { apps: string[] } — the updated apps list
+ *
+ * Taking an app away ends the user's sessions, and their assistants connected
+ * to it (S-407).
  *
  * Replicates the logic in scripts/manage-access.js as a callable function.
  */
@@ -448,7 +543,8 @@ exports.manageAccess = onCall(async (request) => {
 
   const user = await getUserByEmail(email.trim());
   const currentClaims = user.customClaims || {};
-  let apps = Array.isArray(currentClaims.apps) ? currentClaims.apps : [];
+  const before = Array.isArray(currentClaims.apps) ? currentClaims.apps : [];
+  let apps = before;
 
   if (action === 'grant') {
     apps = [...new Set([...apps, ...newAppIds])];
@@ -458,12 +554,19 @@ exports.manageAccess = onCall(async (request) => {
     apps = newAppIds;
   }
 
-  try {
-    await getAuth().setCustomUserClaims(user.uid, { ...currentClaims, apps });
-  } catch (err) {
-    console.error('setCustomUserClaims error:', err);
-    throw new HttpsError('internal', 'Failed to update user claims.');
-  }
+  const removed = before.filter((id) => !apps.includes(id));
+  await adminAudit().record(
+    request,
+    'access.set',
+    user,
+    { before: { apps: before }, after: { apps } },
+    () =>
+      changeClaims(
+        user.uid,
+        { ...currentClaims, apps },
+        { ends: removed.length > 0, appIds: removed }
+      )
+  );
 
   return { apps };
 });
@@ -482,12 +585,7 @@ exports.manageAccess = onCall(async (request) => {
  * are kept, never overwritten.
  */
 exports.setUserAppRole = onCall(async (request) => {
-  if (!request.auth) {
-    throw new HttpsError('unauthenticated', 'You must be signed in to call this function.');
-  }
-  if (!request.auth.token.admin) {
-    throw new HttpsError('permission-denied', 'Only admins can perform this action.');
-  }
+  requireAdmin(request);
 
   const { uid, appId, role } = request.data || {};
   if (typeof uid !== 'string' || uid.trim().length === 0) {
@@ -503,21 +601,12 @@ exports.setUserAppRole = onCall(async (request) => {
     );
   }
 
-  let user;
-  try {
-    user = await getAuth().getUser(uid.trim());
-  } catch (err) {
-    if (err.code === 'auth/user-not-found') {
-      throw new HttpsError('not-found', `No user found with ID: ${uid}`);
-    }
-    console.error('getUser error:', err);
-    throw new HttpsError('internal', 'Failed to look up user.');
-  }
-
+  const user = await getUserByUid(uid);
   const currentClaims = user.customClaims || {};
   const roles = {
     ...(currentClaims.roles && typeof currentClaims.roles === 'object' ? currentClaims.roles : {}),
   };
+  const oldRole = roles[appId] || null;
   if (role === null) {
     delete roles[appId];
   } else {
@@ -531,12 +620,20 @@ exports.setUserAppRole = onCall(async (request) => {
     delete claims.roles;
   }
 
-  try {
-    await getAuth().setCustomUserClaims(user.uid, claims);
-  } catch (err) {
-    console.error('setCustomUserClaims error:', err);
-    throw new HttpsError('internal', 'Failed to update user claims.');
-  }
+  // A role taken away or changed ends their sessions, and an assistant connected
+  // to an app that asks for a role.
+  const app = mcpRegistry.getApp(appId);
+  await adminAudit().record(
+    request,
+    'role.set',
+    user,
+    { before: { appId, role: oldRole }, after: { appId, role } },
+    () =>
+      changeClaims(user.uid, claims, {
+        ends: oldRole !== null && oldRole !== role,
+        appIds: app && app.requires ? [appId] : [],
+      })
+  );
 
   return { roles };
 });
@@ -559,14 +656,80 @@ exports.setUserDisabled = onCall(async (request) => {
 
   const user = await getUserByEmail(email.trim());
 
-  try {
-    await getAuth().updateUser(user.uid, { disabled });
-  } catch (err) {
-    console.error('updateUser error:', err);
-    throw new HttpsError('internal', 'Failed to update user.');
-  }
+  await adminAudit().record(
+    request,
+    disabled ? 'user.disable' : 'user.enable',
+    user,
+    { before: { disabled: user.disabled === true }, after: { disabled } },
+    async () => {
+      try {
+        await getAuth().updateUser(user.uid, { disabled });
+      } catch (err) {
+        console.error('updateUser error:', err);
+        throw new HttpsError('internal', 'Failed to update user.');
+      }
+      if (disabled) await endUserSessions(user.uid);
+    }
+  );
 
   return { success: true, disabled };
+});
+
+/**
+ * resetUserFactors — for a user locked out of their account (S-407, LG6):
+ * removes their authenticator app and every passkey, ends their sessions, and
+ * emails them a link to set a password.
+ *
+ * Caller must have admin: true in their custom claims, and not be the user:
+ * their own are on the Account page, and this would sign them out.
+ * Data: { uid: string }
+ * Returns: { factors: object, emailSent: boolean }
+ *
+ * Their password and Google sign-in are kept. If the email can't be sent the
+ * reset stands, and "Forgot your password?" sends the same one.
+ */
+exports.resetUserFactors = onCall(async (request) => {
+  requireAdmin(request);
+  const user = await getUserByUid(request.data && request.data.uid);
+  if (user.uid === request.auth.uid) {
+    throw new HttpsError('failed-precondition', 'Change your own on the Account page.');
+  }
+  if (!user.email) {
+    throw new HttpsError('failed-precondition', 'This account has no email address to write to.');
+  }
+
+  const db = getFirestore();
+  const before = (await factorsOf(db, [user]))[user.uid];
+  await adminAudit().record(
+    request,
+    'factors.reset',
+    user,
+    {
+      before: {
+        authenticators: before.authenticators.length,
+        passkeys: before.passkeys.map((p) => p.name),
+      },
+      after: { authenticators: 0, passkeys: [] },
+    },
+    async () => {
+      try {
+        await clearFactors(db, getAuth(), user.uid);
+      } catch (err) {
+        console.error('clearFactors error:', err);
+        throw new HttpsError('internal', 'Failed to reset how they sign in. Try again.');
+      }
+      await endUserSessions(user.uid);
+    }
+  );
+
+  let emailSent = true;
+  try {
+    await sendPasswordSetupEmail(user.email);
+  } catch (err) {
+    console.error('sendOobCode error:', err);
+    emailSent = false;
+  }
+  return { factors: { ...before, authenticators: [], passkeys: [] }, emailSent };
 });
 
 /**
@@ -614,34 +777,32 @@ exports.inviteUser = onCall(async (request) => {
     throw new HttpsError('internal', 'Failed to create user.');
   }
 
-  // Step 2: Set initial custom claims if provided
-  if (apps.length > 0) {
-    try {
-      await getAuth().setCustomUserClaims(userRecord.uid, { apps });
-    } catch (err) {
-      console.error('setCustomUserClaims error:', err);
-      // Non-fatal — user is created, claims just not set; clean up and surface error
-      try {
-        await getAuth().deleteUser(userRecord.uid);
-      } catch (deleteErr) {
-        console.error('Failed to clean up user after claims error:', deleteErr);
-      }
-      throw new HttpsError('internal', 'Failed to set initial app access.');
-    }
-  }
-
-  // Step 3: Send password-reset email via Identity Toolkit REST API
+  // Step 2: Set initial custom claims if provided, and send the password-reset
+  // email via the Identity Toolkit REST API. If either fails, the user goes.
   try {
-    await sendPasswordSetupEmail(email.trim());
+    await adminAudit().record(request, 'user.invite', userRecord, { after: { apps } }, async () => {
+      if (apps.length > 0) {
+        try {
+          await getAuth().setCustomUserClaims(userRecord.uid, { apps });
+        } catch (err) {
+          console.error('setCustomUserClaims error:', err);
+          throw new HttpsError('internal', 'Failed to set initial app access.');
+        }
+      }
+      try {
+        await sendPasswordSetupEmail(email.trim());
+      } catch (err) {
+        console.error('sendOobCode error:', err);
+        throw new HttpsError('internal', 'Failed to send invitation email.');
+      }
+    });
   } catch (err) {
-    console.error('sendOobCode error:', err);
-    // Clean up orphaned user
     try {
       await getAuth().deleteUser(userRecord.uid);
     } catch (deleteErr) {
       console.error('Failed to clean up orphaned user:', deleteErr);
     }
-    throw new HttpsError('internal', 'Failed to send invitation email.');
+    throw err;
   }
 
   return { uid: userRecord.uid, email: email.trim() };
@@ -666,27 +827,27 @@ function palaestraPlayers() {
 
 // Add a player, or an array of them (`{ players: [...] }`), with a seed rating.
 exports.palaestraCreatePlayer = onCall(async (request) =>
-  palaestraPlayers().create(palaestraAccess.callerOf(request), request.data || {})
+  palaestraAccess.serve(request, (caller, data) => palaestraPlayers().create(caller, data))
 );
 
 // Change a player's name, nickname, or (while provisional) seed.
 exports.palaestraUpdatePlayer = onCall(async (request) =>
-  palaestraPlayers().update(palaestraAccess.callerOf(request), request.data || {})
+  palaestraAccess.serve(request, (caller, data) => palaestraPlayers().update(caller, data))
 );
 
 // Fold a duplicate player into a keeper.
 exports.palaestraMergePlayers = onCall({ timeoutSeconds: 120 }, async (request) =>
-  palaestraPlayers().merge(palaestraAccess.callerOf(request), request.data || {})
+  palaestraAccess.serve(request, (caller, data) => palaestraPlayers().merge(caller, data))
 );
 
 // Link a player to an Olympus account, or unlink it.
 exports.palaestraLinkPlayerAccount = onCall(async (request) =>
-  palaestraPlayers().link(palaestraAccess.callerOf(request), request.data || {})
+  palaestraAccess.serve(request, (caller, data) => palaestraPlayers().link(caller, data))
 );
 
 // Invite a person by email to claim a player's record (PL7).
 exports.palaestraInvitePlayer = onCall(async (request) =>
-  palaestraPlayers().invite(palaestraAccess.callerOf(request), request.data || {})
+  palaestraAccess.serve(request, (caller, data) => palaestraPlayers().invite(caller, data))
 );
 
 let _palaestraLeagues;
@@ -702,22 +863,22 @@ function palaestraLeagues() {
 
 // Make a league (app admins only): a name, settings over the defaults, admins.
 exports.palaestraCreateLeague = onCall(async (request) =>
-  palaestraLeagues().create(palaestraAccess.callerOf(request), request.data || {})
+  palaestraAccess.serve(request, (caller, data) => palaestraLeagues().create(caller, data))
 );
 
 // Change a league's name, status, settings or admins (P-202).
 exports.palaestraUpdateLeague = onCall(async (request) =>
-  palaestraLeagues().update(palaestraAccess.callerOf(request), request.data || {})
+  palaestraAccess.serve(request, (caller, data) => palaestraLeagues().update(caller, data))
 );
 
 // Add players to a league, or remove them (LG11); keeps its pairings in step.
 exports.palaestraSetLeaguePlayers = onCall({ timeoutSeconds: 120 }, async (request) =>
-  palaestraLeagues().setPlayers(palaestraAccess.callerOf(request), request.data || {})
+  palaestraAccess.serve(request, (caller, data) => palaestraLeagues().setPlayers(caller, data))
 );
 
 // Move a league on one cycle by hand (P-401; league admins and app admins).
 exports.palaestraAdvanceCycle = onCall(async (request) =>
-  palaestraLeagues().advance(palaestraAccess.callerOf(request), request.data || {})
+  palaestraAccess.serve(request, (caller, data) => palaestraLeagues().advance(caller, data))
 );
 
 let _palaestraRaces;
@@ -733,7 +894,7 @@ function palaestraRaces() {
 // The race two players would play, and its odds, without locking it (P-204):
 // any palaestra user, under a league's settings they may read, or the defaults.
 exports.palaestraPreviewRace = onCall(async (request) =>
-  palaestraRaces().preview(palaestraAccess.callerOf(request), request.data || {})
+  palaestraAccess.serve(request, (caller, data) => palaestraRaces().preview(caller, data))
 );
 
 let _palaestraMatches;
@@ -747,33 +908,33 @@ function palaestraMatches() {
 // Start a match from a pairing, its race locked (P-205): one of its players,
 // a league admin or an app admin.
 exports.palaestraStartMatch = onCall(async (request) =>
-  palaestraMatches().start(palaestraAccess.callerOf(request), request.data || {})
+  palaestraAccess.serve(request, (caller, data) => palaestraMatches().start(caller, data))
 );
 
 // Record a live match's final score, held to its race.
 exports.palaestraRecordResult = onCall(async (request) =>
-  palaestraMatches().record(palaestraAccess.callerOf(request), request.data || {})
+  palaestraAccess.serve(request, (caller, data) => palaestraMatches().record(caller, data))
 );
 
 // Score one rack of a live match, keyed by its number (P-302): one of its
 // players, a league admin or an app admin.
 exports.palaestraRecordGame = onCall(async (request) =>
-  palaestraMatches().recordGame(palaestraAccess.callerOf(request), request.data || {})
+  palaestraAccess.serve(request, (caller, data) => palaestraMatches().recordGame(caller, data))
 );
 
 // Take back a live match's last rack (P-302).
 exports.palaestraUndoGame = onCall(async (request) =>
-  palaestraMatches().undoGame(palaestraAccess.callerOf(request), request.data || {})
+  palaestraAccess.serve(request, (caller, data) => palaestraMatches().undoGame(caller, data))
 );
 
 // Replace a match's racks (P-303): its players while live, the admins once final.
 exports.palaestraEditGames = onCall(async (request) =>
-  palaestraMatches().editGames(palaestraAccess.callerOf(request), request.data || {})
+  palaestraAccess.serve(request, (caller, data) => palaestraMatches().editGames(caller, data))
 );
 
 // Correct a final score (admins); the ratings refit through the trigger.
 exports.palaestraEditMatch = onCall(async (request) =>
-  palaestraMatches().edit(palaestraAccess.callerOf(request), request.data || {})
+  palaestraAccess.serve(request, (caller, data) => palaestraMatches().edit(caller, data))
 );
 
 // Forfeit a pairing or its live match (P-402, CY4): a player for themselves, an
@@ -789,19 +950,19 @@ function palaestraForfeits() {
 }
 
 exports.palaestraForfeit = onCall(async (request) =>
-  palaestraForfeits().forfeit(palaestraAccess.callerOf(request), request.data || {})
+  palaestraAccess.serve(request, (caller, data) => palaestraForfeits().forfeit(caller, data))
 );
 
 // The pairings owing the league's overdue-after past cycles, each with LG10's
 // suggested choice (league admins and app admins).
 exports.palaestraOverdueReport = onCall(async (request) =>
-  palaestraForfeits().report(palaestraAccess.callerOf(request), request.data || {})
+  palaestraAccess.serve(request, (caller, data) => palaestraForfeits().report(caller, data))
 );
 
 // Apply the maintenance sweep's rows: every past cycle owed settled by a forfeit
 // per cycle or a waiver (CY2); a moved row is refused and the rest applied.
 exports.palaestraApplySweep = onCall({ timeoutSeconds: 240 }, async (request) =>
-  palaestraForfeits().sweep(palaestraAccess.callerOf(request), request.data || {})
+  palaestraAccess.serve(request, (caller, data) => palaestraForfeits().sweep(caller, data))
 );
 
 // Tournaments (P-502, §8): set up by a league's admins or app admins, every
@@ -819,31 +980,31 @@ function palaestraTournaments() {
 }
 
 exports.palaestraCreateTournament = onCall(async (request) =>
-  palaestraTournaments().create(palaestraAccess.callerOf(request), request.data || {})
+  palaestraAccess.serve(request, (caller, data) => palaestraTournaments().create(caller, data))
 );
 
 exports.palaestraSetEntrants = onCall(async (request) =>
-  palaestraTournaments().setEntrants(palaestraAccess.callerOf(request), request.data || {})
+  palaestraAccess.serve(request, (caller, data) => palaestraTournaments().setEntrants(caller, data))
 );
 
 exports.palaestraStartTournament = onCall(async (request) =>
-  palaestraTournaments().start(palaestraAccess.callerOf(request), request.data || {})
+  palaestraAccess.serve(request, (caller, data) => palaestraTournaments().start(caller, data))
 );
 
 // Forfeit one tournament match, or withdraw: players for themselves, admins
 // for anyone (TO7; P-503).
 exports.palaestraTournamentForfeit = onCall(async (request) =>
-  palaestraTournaments().forfeit(palaestraAccess.callerOf(request), request.data || {})
+  palaestraAccess.serve(request, (caller, data) => palaestraTournaments().forfeit(caller, data))
 );
 
 // Delete a tournament in setup, or cancel a live one (D19; P-503).
 exports.palaestraCancelTournament = onCall(async (request) =>
-  palaestraTournaments().cancel(palaestraAccess.callerOf(request), request.data || {})
+  palaestraAccess.serve(request, (caller, data) => palaestraTournaments().cancel(caller, data))
 );
 
 // Void a live or final match (admins); its pairing gives the count back.
 exports.palaestraVoidMatch = onCall(async (request) =>
-  palaestraMatches().void(palaestraAccess.callerOf(request), request.data || {})
+  palaestraAccess.serve(request, (caller, data) => palaestraMatches().void(caller, data))
 );
 
 let _palaestraRatings;
@@ -870,7 +1031,7 @@ exports.palaestraOnMatchWrite = onDocumentWritten(
 
 // Refit every rating now (app admins), e.g. after a seed changes.
 exports.palaestraRecompute = onCall({ timeoutSeconds: 240 }, async (request) =>
-  palaestraRatings().recompute(palaestraAccess.callerOf(request))
+  palaestraAccess.serve(request, (caller) => palaestraRatings().recompute(caller))
 );
 
 /**
@@ -923,6 +1084,10 @@ function requireLoomAuth(request) {
  *       object's own action (open, search, unlock, or one of its own; L-926),
  *       rolled and priced by the rules, narrated; { verb: 'look', object }
  *       asks what's there, as for a square or a door
+ *    or { worldId, saveId, action: { verb: 'item', act, item?, from?, to?, slot?,
+ *       qty?, forGood? } } — what is done with items (L-774): take, put, search
+ *       (someone down), drop, equip, unequip, stow or use (one up, L-777); no
+ *       model reads it, and only a crime the law answers is narrated
  *    or { worldId, saveId, action: { verb: 'search' } } — searches the area
  *       for what is hidden (L-927): the noticing check rolled for everything
  *       in sight not yet found, at the standard AP price; no model reads it
@@ -1108,6 +1273,8 @@ exports.loomPlayTurn = onCall(async (request) => {
       /^(feature:)?[A-Za-z0-9_-]{1,80}$/.test(action.target) &&
       typeof action.actionId === 'string' &&
       /^[a-z0-9][a-z0-9-]{0,39}$/.test(action.actionId);
+    // Something done with items (L-774): picked up, worn, stowed, searched for.
+    const handling = typeof action === 'object' && itemActions.read(action);
     // "What's here?" on a battle map (#672), and Look at anything (L-742).
     const looking = typeof action === 'object' && action.verb === 'look' && lookOf(action);
     // Enter (L-742): onto a place's map from where the save stands.
@@ -1149,6 +1316,7 @@ exports.loomPlayTurn = onCall(async (request) => {
       !bare &&
       !door &&
       !objecting &&
+      !handling &&
       !custom &&
       !moving &&
       !attacking &&
@@ -1168,6 +1336,8 @@ exports.loomPlayTurn = onCall(async (request) => {
           '{ verb: "rest", rest: "short" | "long" }, { verb: "dash" | "dodge" | "withdraw" | "stand" }, ' +
           '{ verb: "ready", attack?, target? }, { verb: "use", feature: <feature id> }, ' +
           '{ verb: "object", object: <object id>, act: <action id> }, ' +
+          '{ verb: "item", act: "take" | "put" | "search" | "drop" | "equip" | "unequip" | "stow" | "use", ' +
+          'item?, from?, to?, slot?, qty?, forGood? }, ' +
           '{ verb: "custom", target: <id> | "feature:<id>", actionId: <action id> }, ' +
           '{ verb: "look", cell: { x, y } | door: <door id> | object: <object id> | ' +
           'person: <character id> | place: <place id> | route: { from, to } | ' +
@@ -1263,17 +1433,19 @@ exports.loomPlayTurn = onCall(async (request) => {
                                           action.verb === 'confirm' ||
                                           action.verb === 'search'
                                         ? { verb: action.verb }
-                                        : action.point !== undefined
-                                          ? {
-                                              verb: action.verb,
-                                              point: { x: action.point.x, y: action.point.y },
-                                            }
-                                          : typeof action.target === 'string'
-                                            ? { verb: action.verb, target: action.target }
-                                            : {
-                                                verb: 'move',
-                                                cell: { x: action.cell.x, y: action.cell.y },
-                                              },
+                                        : action.verb === 'item'
+                                          ? itemActions.read(action)
+                                          : action.point !== undefined
+                                            ? {
+                                                verb: action.verb,
+                                                point: { x: action.point.x, y: action.point.y },
+                                              }
+                                            : typeof action.target === 'string'
+                                              ? { verb: action.verb, target: action.target }
+                                              : {
+                                                  verb: 'move',
+                                                  cell: { x: action.cell.x, y: action.cell.y },
+                                                },
           }
         : { actionText: actionText.trim() }),
     });
@@ -1333,9 +1505,13 @@ exports.loomGetMap = onCall(async (request) => {
     }
     throw new HttpsError('not-found', 'Unknown world.');
   }
+  // Their things as the next turn will have them (L-772): starting gear set
+  // since the game began counts from the first look (L-777).
+  const things = stored.ended ? null : carried.settle(loaded, stored);
+  const held = things ? { ...stored, character: { ...stored.character, ...things } } : stored;
   // The world from where the save stands (L-903): the map it is on.
   const play = frames.playWorld(loaded);
-  const framed = frames.frameOf(play, stored);
+  const framed = frames.frameOf(play, held);
   const at = framed.at || frames.atOf(framed.view, framed.save);
   // A peek at a region map above (L-904; map levels UI1): that map, from the
   // place on it the save's path goes through.
@@ -1528,7 +1704,13 @@ exports.loomCreateSave = onCall(async (request) => {
     ownerUid: uid,
     worldId: worldId.trim(),
     name: name.trim(),
-    character: { name: characterName.trim(), sheet, ...(token ? { token } : {}) },
+    character: {
+      name: characterName.trim(),
+      sheet,
+      ...(token ? { token } : {}),
+      // Their world's starting gear (L-772), worn where it says.
+      ...carried.settle(canonWorld, { character: { sheet } }),
+    },
     location: canonWorld.rules && canonWorld.rules.startingLocationId,
     // A start with a town layout (L-342) begins at its first open entrance,
     // and on its battle map if it has one (L-351).

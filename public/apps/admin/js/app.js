@@ -3,7 +3,7 @@
 
   var Pantheon = (window.Pantheon = window.Pantheon || {});
 
-  var TABS = ['users', 'apps'];
+  var TABS = ['users', 'apps', 'audit'];
   var searchDebounce = null; // holds window.setTimeout handle
 
   Pantheon.switchTab = function (tabName) {
@@ -24,6 +24,9 @@
 
     if (tabName === 'apps') {
       Pantheon.appsTab.load();
+    }
+    if (tabName === 'audit') {
+      Pantheon.auditTab.load();
     }
   };
 
@@ -62,6 +65,13 @@
     if (loadMoreBtn) {
       loadMoreBtn.addEventListener('click', function () {
         Pantheon.users.load(Pantheon.state.users.emailPrefix, Pantheon.state.users.nextPageToken);
+      });
+    }
+
+    var auditMoreBtn = document.getElementById('audit-load-more');
+    if (auditMoreBtn) {
+      auditMoreBtn.addEventListener('click', function () {
+        Pantheon.auditTab.load({ more: true });
       });
     }
 
@@ -104,6 +114,12 @@
         .then(function (tokenResult) {
           if (!tokenResult.claims.admin) {
             window.location.href = '/';
+            return;
+          }
+          // Everything here is refused in a weak session (S-406): the Account
+          // page says why, and how to open it.
+          if (window.OlympusStrong.needsStrong(tokenResult.claims)) {
+            window.location.href = window.OlympusStrong.ACCOUNT;
             return;
           }
           Pantheon.start(user);

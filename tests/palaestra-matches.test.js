@@ -43,7 +43,7 @@ const editGames = (data, auth) => call(functions.palaestraEditGames, data, auth)
 const refused = (promise, code, message) =>
   expect(promise).rejects.toMatchObject({ code, ...(message ? { message } : {}) });
 
-const APP_ADMIN = { uid: 'boss', token: { apps: ['palaestra'], roles: { palaestra: 'admin' } } };
+const APP_ADMIN = { uid: 'boss', token: { apps: ['palaestra'], roles: { palaestra: 'admin' }, passkey: true } };
 const LEAGUE_ADMIN = { uid: 'lea', token: { apps: ['palaestra'] } }; // runs 'tue'
 const ANN = { uid: 'u-ann', token: { apps: ['palaestra'] } }; // plays as 'ann'
 const BOB = { uid: 'u-bob', token: { apps: ['palaestra'] } }; // plays as 'bob'
@@ -302,10 +302,16 @@ describe('palaestraStartMatch', () => {
 });
 
 describe('palaestraRecordResult', () => {
+  test('a win on fewer games shows the race it was won in (#1096)', async () => {
+    const id = (await startAnnBob()).data.match.id;
+    const result = await record({ matchId: id, score: { ann: 3, bob: 4 } }, ANN);
+    expect(result.message).toBe('Ann Lee won against Bob Marsh, 3–4 in a 3:5 race.');
+  });
+
   test('makes the match final, held to the race, and counts it on the pairing', async () => {
     const id = (await startAnnBob()).data.match.id;
     const result = await record({ matchId: id, score: { ann: 2, bob: 5 } }, ANN);
-    expect(result.message).toBe('Bob Marsh won 5–2 against Ann Lee.');
+    expect(result.message).toBe('Bob Marsh won against Ann Lee, 5–2 in a 5:3 race.');
     const match = await get('palaestra_matches', id);
     expect(match).toMatchObject({
       status: 'final',
@@ -673,7 +679,7 @@ describe('palaestraRecordGame and palaestraUndoGame', () => {
       'The score comes from the racks scored: Ann Lee 3–1 Bob Marsh.'
     );
     const done = await record({ matchId: id }, BOB);
-    expect(done.message).toBe('Ann Lee won 3–1 against Bob Marsh.');
+    expect(done.message).toBe('Ann Lee won against Bob Marsh, 3–1 in a 3:5 race.');
     expect(await match(id)).toMatchObject({
       status: 'final',
       score: { ann: 3, bob: 1 },
@@ -721,6 +727,27 @@ describe('palaestraRecordGame and palaestraUndoGame', () => {
     await undoGame({ matchId: id, rack: 2 }, LEAGUE_ADMIN);
     expect((await match(id)).score).toEqual({ ann: 0, bob: 1 });
     expect((await audits()).filter((e) => e.action === 'match.undo')).toHaveLength(2);
+  });
+
+  test('an undo of a rack with no request ID (the editor’s) leaves one scored since (#1079)', async () => {
+    const id = await startScored();
+    await rack(id, 1, 'ann');
+    await editGames(
+      { matchId: id, games: [{ winnerId: 'bob' }], version: (await match(id)).gamesVersion },
+      ANN
+    );
+    expect((await match(id)).games[0]).not.toHaveProperty('requestId');
+    // Ann's phone saw that rack: its undo says so with a null, and takes it.
+    const undo = { matchId: id, rack: 1, requestId: null };
+    expect((await undoGame(undo, ANN)).message).toBe('Took back rack 1: Ann Lee 0–0 Bob Marsh.');
+    // Bob scores rack 1; the same undo, sent again, leaves it.
+    await rack(id, 1, 'bob', {}, BOB);
+    await refused(
+      undoGame(undo, ANN),
+      'failed-precondition',
+      'Rack 1 was scored again since: it is someone else’s now.'
+    );
+    expect((await match(id)).score).toEqual({ ann: 0, bob: 1 });
   });
 
   test('flags: known ones only, a break-and-run or break-in only for whoever broke, no scratch with either', async () => {
@@ -1196,7 +1223,7 @@ describe('scorer calls sent twice (P-304)', () => {
       await recordGame({ matchId: id, rack: n, winnerId: 'bob', requestId: `r${n}b` }, BOB);
     }
     const done = await record({ matchId: id, requestId: 'finish-1' }, ANN);
-    expect(done.message).toBe('Bob Marsh won 5–0 against Ann Lee.');
+    expect(done.message).toBe('Bob Marsh won against Ann Lee, 5–0 in a 5:3 race.');
     const pairBefore = await pair('ann_bob');
     const doneAgain = await record({ matchId: id, requestId: 'finish-1' }, ANN);
     expect(doneAgain).toMatchObject({

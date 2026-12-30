@@ -21,7 +21,10 @@ const {
   customActions,
   personTypes,
   personRules,
+  carries,
 } = require('./schemas');
+const geo = require('../../../loom-canon/map-geometry');
+const placed = require('../../../loom-modules/items/placed');
 const { helpers } = require('./write-tools');
 const views = require('./views');
 const figures = require('../../../loom-modules/combat/figures');
@@ -160,7 +163,9 @@ const door = z.strictObject({
   locked: z.boolean().optional().describe('Locked doors stop players until opened.'),
   ap: ownAp,
   long: longAction('picking a hard lock: { ap: 30 }'),
-  key: label.optional().describe('The inventory item that opens it when locked.'),
+  key: label
+    .optional()
+    .describe('What opens it when locked: a catalog item’s id (list_items) or an item’s name.'),
   difficulty: z
     .number()
     .int()
@@ -321,6 +326,12 @@ const figureGroup = z.strictObject({
   leader: z.boolean().optional().describe('Whether their fall shakes the rest.'),
   types: personTypes.optional(),
   rules: personRules.optional(),
+  carries: carries
+    .optional()
+    .describe(
+      'What each of them carries (L-773): [{ itemId | soft, qty? }], items of the world ' +
+        '(list_items) or soft ones, over their stat block’s; [] for nothing.'
+    ),
   token: tokenInput
     .optional()
     .describe(
@@ -377,6 +388,11 @@ function layerWarnings(map) {
   const reached = mapPaths.squaresReached(map, map.entries || []);
   // Locked doors open (L-394): what lies behind one isn't walled in.
   const unlocked = mapPaths.squaresReached(map, map.entries || [], { open: () => true });
+  // And low things are climbed over (L-758).
+  const climbed = mapPaths.squaresReached(map, map.entries || [], {
+    open: () => true,
+    climb: true,
+  });
   const near = (f, by) =>
     [-1, 0, 1].some((dx) => [-1, 0, 1].some((dy) => by[`${f.x + dx},${f.y + dy}`]));
   return (map.features || [])
@@ -385,7 +401,10 @@ function layerWarnings(map) {
       near(f, unlocked)
         ? `${f.name} at (${f.x}, ${f.y}) is behind a locked door: only someone who opens it ` +
           'gets there.'
-        : `Nobody can reach ${f.name} at (${f.x}, ${f.y}) from an entry: it's walled in.`
+        : near(f, climbed)
+          ? `${f.name} at (${f.x}, ${f.y}) is only reached by climbing over something low ` +
+            '(at most 4 ft).'
+          : `Nobody can reach ${f.name} at (${f.x}, ${f.y}) from an entry: it's walled in.`
     );
 }
 
@@ -833,7 +852,7 @@ function mapTools({ writer }) {
         'take (posture: cowardly, cautious, steady, bold or reckless; it sets when they break ' +
         'and flee), whether one is a leader whose fall shakes the rest, what they are (types, ' +
         'L-751: the world’s, as on characters; guards with a challenge stop a crime) and how ' +
-        'they act beyond them (rules), and one square each. ' +
+        'they act beyond them (rules), what each carries (carries, L-773), and one square each. ' +
         'In play each is numbered ("Bandit 3"), with its own health in each save. The list ' +
         'replaces the map’s figures; an empty list clears them. Each shows its token picture ' +
         '(token, or set_token), else its stat block’s, else its initials. get_battle_map ' +
@@ -861,10 +880,21 @@ function mapTools({ writer }) {
               // Types and rules (L-751): none is left out.
               if (Array.isArray(copy.types) && !copy.types.length) delete copy.types;
               if (typeof copy.rules === 'string' && !copy.rules.trim()) delete copy.rules;
+              // What each carries (L-773), an id a thing.
+              if (copy.carries) copy.carries = geo.numbered(copy.carries);
               return copy;
             })
           );
           const errors = figures.validateFigures(world, systemOf(world), map, list);
+          errors.push(
+            ...placed.uniqueProblems(
+              {
+                ...world,
+                battleMaps: { ...world.battleMaps, [map.id]: { ...map, figures: list } },
+              },
+              list.flatMap((g) => (g.carries || []).map((entry) => entry.itemId))
+            )
+          );
           if (errors.length) throw new ToolError(errors.join(' '));
           // Each group's token (L-931): the one given, else the one it had
           // under the same id; a group gone lets its image go. Images' "in

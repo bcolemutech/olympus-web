@@ -122,9 +122,20 @@ function renderConsentPage({ appId, appName, clientName, redirectHost, oauthPara
       </div>
       <button class="btn-primary" id="signin-btn" type="submit">Sign in</button>
     </form>
+    <button class="btn-google hidden" id="passkey-btn" type="button">Use a passkey</button>
     <button class="btn-google" id="google-btn" type="button">Continue with Google</button>
     <button class="btn-link" id="forgot-btn" type="button">Forgot your password?</button>
   </div>
+
+  <!-- The second step, for accounts with an authenticator app (S-403) -->
+  <form id="code-form" class="hidden" novalidate>
+    <div class="form-group">
+      <label for="code">Code from your authenticator app</label>
+      <input id="code" type="text" inputmode="numeric" autocomplete="one-time-code" placeholder="6 digits" maxlength="7" required />
+    </div>
+    <button class="btn-primary" type="submit">Continue</button>
+    <button class="btn-link" id="code-cancel" type="button">Start again</button>
+  </form>
 
   <!-- Approval (shown when logged in) -->
   <div id="approve" class="hidden">
@@ -136,6 +147,11 @@ function renderConsentPage({ appId, appName, clientName, redirectHost, oauthPara
   </div>
 
   <div class="error hidden" id="error" role="alert"></div>
+  <!-- An admin's connector, in a session without a passkey or a second step (S-406) -->
+  <div class="hidden" id="stronger">
+    <button class="btn-google" id="again-btn" type="button">Sign in again</button>
+    <a class="btn-link" href="/account/" target="_blank" rel="noopener">Add one on your Account page</a>
+  </div>
   <div class="notice hidden" id="notice" role="status"></div>
 </div>
 
@@ -151,6 +167,9 @@ function renderConsentPage({ appId, appName, clientName, redirectHost, oauthPara
     var errorBox = document.getElementById('error');
     var noticeBox = document.getElementById('notice');
     var signinBtn = document.getElementById('signin-btn');
+    var codeForm = document.getElementById('code-form');
+
+    var stronger = document.getElementById('stronger');
 
     function showError(msg) {
       noticeBox.classList.add('hidden');
@@ -163,6 +182,7 @@ function renderConsentPage({ appId, appName, clientName, redirectHost, oauthPara
     sign.onAuthStateChanged(function (user) {
       if (user) {
         signin.classList.add('hidden');
+        codeForm.classList.add('hidden');
         approve.classList.remove('hidden');
         whoEmail.textContent = user.email || user.uid;
       } else {
@@ -177,6 +197,16 @@ function renderConsentPage({ appId, appName, clientName, redirectHost, oauthPara
       passwordInput: document.getElementById('password'),
       googleButton: document.getElementById('google-btn'),
       forgotButton: document.getElementById('forgot-btn'),
+      passkeyButton: document.getElementById('passkey-btn'),
+      secondStep: {
+        form: codeForm,
+        input: document.getElementById('code'),
+        cancelButton: document.getElementById('code-cancel'),
+        show: function (on) {
+          codeForm.classList.toggle('hidden', !on);
+          signin.classList.toggle('hidden', on);
+        },
+      },
       ui: {
         error: showError,
         notice: function (text) {
@@ -194,6 +224,13 @@ function renderConsentPage({ appId, appName, clientName, redirectHost, oauthPara
       },
       // The page's own state observer above shows the approval: no reload.
       onSignedIn: function () { signinBtn.disabled = false; },
+    });
+
+    // Out, and the form above comes back: this time with a passkey or a code.
+    document.getElementById('again-btn').addEventListener('click', function () {
+      stronger.classList.add('hidden');
+      errorBox.classList.add('hidden');
+      sign.signOut().catch(function (err) { showError(err.message || 'Could not sign out.'); });
     });
 
     document.getElementById('deny-btn').addEventListener('click', function () {
@@ -224,6 +261,10 @@ function renderConsentPage({ appId, appName, clientName, redirectHost, oauthPara
           window.location.href = r.data.redirect;
         } else {
           showError((r.data && (r.data.error_description || r.data.error)) || 'Authorization failed.');
+          stronger.classList.toggle(
+            'hidden',
+            !(r.data && r.data.error === 'insufficient_user_authentication')
+          );
           btn.disabled = false;
         }
       }).catch(function (err) {

@@ -19,7 +19,8 @@
  *   category    where the menu groups it: interact (the default), talk,
  *               inspect or move; never fight (the combat module's own)
  *   rule        text for the GM saying what happens; the player never sees it
- *   requires    what the character needs: { item } an inventory item, or
+ *   requires    what the character needs: { item } one the character carries,
+ *               a catalog item's id or a name (L-772), or
  *               { door: { map, id, state } } a door in a state
  *   ap          its own cost on a battle map, in place of the system's for
  *               using an object

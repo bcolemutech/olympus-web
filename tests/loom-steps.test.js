@@ -310,6 +310,24 @@ describe('people on squares (L-642)', () => {
     expect(on.lines).toEqual([]);
   });
 
+  test('someone down where they have looked before stops nothing; one not seen yet does (L-778)', () => {
+    const from = { ...at({ x: 3, y: 1 }, { ap: 20 }), figures: { chr_mags: { down: 'dead' } } };
+    const to = { cell: { x: 8, y: 5 } };
+    const known = Object.fromEntries(
+      Array.from({ length: 400 }, (_, i) => [(i % 20) + ',' + Math.floor(i / 20), true])
+    );
+    const past = planStep(PEOPLE, from, to, known);
+    expect(past.cell).toEqual({ x: 8, y: 5 });
+    expect(past.lines).toEqual([]);
+    // Standing again, or on a square never seen: as before.
+    expect(planStep(PEOPLE, { ...from, figures: {} }, to, known).cell).toEqual({ x: 4, y: 4 });
+    const mags = PEOPLE.characters.chr_mags.cell;
+    const unseen = { ...known, [mags.x + ',' + mags.y]: false };
+    const found = planStep(PEOPLE, from, to, unseen);
+    expect(found.lines).toEqual(['You see Old Mags.']);
+    expect(found.cell).toEqual({ x: 4, y: 4 });
+  });
+
   test('beside a feature, the line says where they are', () => {
     const world = {
       ...PEOPLE,

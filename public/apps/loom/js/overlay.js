@@ -300,6 +300,7 @@
           checked=${Boolean(s.ui.faster)}
           onChange=${function (event) {
             Loom.store.setUi({ faster: event.currentTarget.checked });
+            if (event.currentTarget.checked) Loom.battle.skipPlayback();
           }}
         />
         Faster
@@ -313,6 +314,32 @@
       return Boolean(st.map && st.map.fight) && st.ui.playerLevel === 'battle';
     });
     return fight ? html`<div class="loom-map-combat-frame" aria-hidden="true"></div>` : null;
+  }
+
+  // Whose turn is playing out (L-778): their name, then what they struck with
+  // and how it went, with Skip for who has seen enough.
+  function Playing() {
+    var p = ui.useStore(function (st) {
+      return st.ui.playing;
+    });
+    if (!p) return null;
+    return html`<div class="loom-map-playing loom-map-ui" id="loom-map-playing">
+      <span class="loom-map-playing-words" role="status">
+        <strong>${p.name}</strong>${p.card
+          ? ' · ' + (p.what ? p.what + ' · ' : '') + p.card
+          : '’s turn'}
+      </span>
+      <button
+        class="loom-map-playing-skip"
+        id="loom-map-playing-skip"
+        type="button"
+        onClick=${function () {
+          Loom.battle.skipPlayback();
+        }}
+      >
+        Skip
+      </button>
+    </div>`;
   }
 
   function Minimap() {
@@ -331,7 +358,7 @@
     var Strip = Loom.character && Loom.character.Strip; // L-814: health and the rest
     return html`<${CombatFrame} />
       <div class="loom-map-topleft"><${Where} />${Strip && html`<${Strip} />`}</div>
-      <${OrderBar} /><${TurnBar} /><${Minimap} />`;
+      <${OrderBar} /><${TurnBar} /><${Playing} /><${Minimap} />`;
   }
 
   // ── The minimap ───────────────────────────────────

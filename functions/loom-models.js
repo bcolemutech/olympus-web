@@ -11,6 +11,8 @@
 
 const clock = require('./loom-canon/clock');
 const { DEFAULT_AP, MAX_AP, sheetOf } = require('./loom-canon/sheets');
+const carried = require('./loom-modules/items/carried');
+const placed = require('./loom-modules/items/placed');
 
 // ── Mutation vocabulary (design doc §8, §10 L-401) ─────────────────────────
 // state_mutations are deltas, never whole-document overwrites, so retried
@@ -266,8 +268,12 @@ function validateCharacter(character) {
   if (!sheet && (typeof character.condition !== 'string' || character.condition.length === 0)) {
     errors.push('character.condition must be a non-empty string');
   }
-  if (!Array.isArray(character.inventory)) {
-    errors.push('character.inventory must be an array');
+  // What they carry (L-772): items, or a list of names on a save from before,
+  // until its next turn.
+  if (character.items !== undefined) errors.push(...carried.problemsOf(character.items));
+  else if (!Array.isArray(character.inventory)) errors.push('character.items must be an array');
+  if (character.geared !== undefined && typeof character.geared !== 'boolean') {
+    errors.push('character.geared must be true or false');
   }
   if (!sheet && !Array.isArray(character.abilities)) {
     errors.push('character.abilities must be an array');
@@ -489,6 +495,8 @@ function validateSave(data) {
   if (data.secrets !== undefined && !validSecrets(data.secrets)) {
     errors.push("secrets must be { mapId: { thingId: 'found' | 'missed' } }");
   }
+  // What it has taken from the world and left there (L-773).
+  errors.push(...placed.problemsOf(data));
   // The people it has met (L-732); older saves have none and fill it as they play on.
   if (data.met !== undefined && !validMet(data.met)) {
     errors.push(
@@ -602,11 +610,16 @@ function makeCharacter(fields) {
   fields = fields || {};
   // Their token picture (L-933; ./loom-canon/tokens.js), when one was chosen.
   const token = fields.token ? { token: fields.token } : {};
+  // What they carry (L-772; ./loom-modules/items/carried.js), and whether
+  // they have had their world's starting gear. Names become soft items.
+  const items = carried.itemsOf({ character: fields });
+  const geared = fields.geared ? { geared: true } : {};
   // With a sheet (L-811): its condition, traits and pool of AP are in it.
   if (fields.sheet) {
     return {
       name: fields.name,
-      inventory: fields.inventory || [],
+      items,
+      ...geared,
       goals: fields.goals || [],
       sheet: fields.sheet,
       ...token,
@@ -615,7 +628,8 @@ function makeCharacter(fields) {
   return {
     name: fields.name,
     condition: fields.condition || 'healthy',
-    inventory: fields.inventory || [],
+    items,
+    ...geared,
     abilities: fields.abilities || [],
     goals: fields.goals || [],
     speed: fields.speed === undefined ? DEFAULT_AP : fields.speed,
@@ -656,6 +670,12 @@ function makeSave(fields) {
     ...(fields.objects !== undefined ? { objects: fields.objects } : {}),
     // Hidden things it has found, or missed the passive check for (L-927).
     ...(fields.secrets !== undefined ? { secrets: fields.secrets } : {}),
+    // What it has taken and left on battle maps and people (L-773;
+    // ./loom-modules/items/placed.js).
+    ...(fields.mapItems !== undefined ? { mapItems: fields.mapItems } : {}),
+    ...(fields.carried !== undefined ? { carried: fields.carried } : {}),
+    // The fallen it has searched (L-774; ../loom-turn/item-actions.js).
+    ...(fields.searched !== undefined ? { searched: fields.searched } : {}),
     // The people it has met (L-732; ../loom-turn/people.js).
     ...(fields.met !== undefined ? { met: fields.met } : {}),
     // Types the GM set aside in this save (L-752; ../loom-turn/people.js).

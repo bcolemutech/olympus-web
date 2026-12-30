@@ -134,8 +134,11 @@ async function play(id, nodeId, { winner, loserGames = 0 } = {}) {
   const nd = nodeOf(await tourney(id), nodeId);
   const w = winner || nd.slotA;
   const l = w === nd.slotA ? nd.slotB : nd.slotA;
-  await matches.record(BOSS, { matchId: m.id, score: { [w]: m.race[w], [l]: loserGames } });
-  return { match: m, winner: w, loser: l };
+  const { message } = await matches.record(BOSS, {
+    matchId: m.id,
+    score: { [w]: m.race[w], [l]: loserGames },
+  });
+  return { match: m, winner: w, loser: l, message };
 }
 
 // Plays every ready match, slot A winning, until the tournament is over.
@@ -244,6 +247,16 @@ describe('forfeiting one match (TO7, CY4)', () => {
     );
   });
 
+  test('a forfeiter walked over on the losers’ side is said to drop to where they are (#1096)', async () => {
+    const id = await started(3, 'double'); // W1-1 has the bye
+    const w12 = nodeOf(await tourney(id), 'W1-2');
+    const res = await tournaments.forfeit(BOSS, { tournamentId: id, playerId: w12.slotA });
+    expect(res.message).toBe(
+      `${names[w12.slotA]} forfeited W1-2 of Spring Cup: ${names[w12.slotB]} goes on to W2-1. ${names[w12.slotA]} drops to L2-1, with a walkover in L1-1.`
+    );
+    expect(nodeOf(await tourney(id), 'L2-1').slotA).toBe(w12.slotA);
+  });
+
   test('a conceded live match keeps its racks, and the ratings don’t move', async () => {
     const id = await started(2);
     const recompute = createRecomputeService({ db });
@@ -292,7 +305,11 @@ describe('withdrawing (TO7)', () => {
     expect(nodeOf(t, 'W2-1').done).toBe(false); // waiting for W1-2
     // W1-2 decides W2-1's other player: a walkover, and nobody drops for it.
     clock = T0 + 60000;
-    const { winner: through } = await play(id, 'W1-2');
+    const { winner: through, message } = await play(id, 'W1-2');
+    // The message names the match they are really in (#1096).
+    expect(message).toMatch(
+      new RegExp(`${names[through]} goes on to GF, with a walkover in W2-1\\.$`)
+    );
     t = await tourney(id);
     expect(nodeOf(t, 'W2-1')).toMatchObject({ done: true, walkover: true, winnerId: through });
     expect(nodeOf(t, 'L2-1').slotB).toBe('~bye');
@@ -327,6 +344,45 @@ describe('withdrawing (TO7)', () => {
     expect(nodeOf(t, 'W1-1').matchId).toBeUndefined();
     const [audit] = await auditsOf('tournament.withdraw');
     expect(audit.after.walkovers).toEqual(['W1-1']);
+  });
+});
+
+describe('the grand final’s reset is said (§8.2, #1096)', () => {
+  // Three in double elimination, played up to the grand final.
+  async function toFinal() {
+    const id = await started(3, 'double');
+    for (const nodeId of ['W1-2', 'W2-1', 'L2-1']) await play(id, nodeId);
+    const gf = nodeOf(await tourney(id), 'GF');
+    const again = ` The bracket resets: ${names[gf.slotA]} and ${names[gf.slotB]} play again in GF2.`;
+    return { id, gf, again };
+  }
+
+  test('by a result, and not when the winners’ side wins', async () => {
+    const { id, gf, again } = await toFinal();
+    const lost = await play(id, 'GF', { winner: gf.slotB });
+    expect(lost.message.endsWith(again)).toBe(true);
+    const last = await play(id, 'GF2');
+    expect(last.message).toMatch(/ race\. .+ wins Spring Cup\.$/);
+    expect(last.message).not.toMatch(/resets/);
+  });
+
+  test('by a corrected score, which takes back the done', async () => {
+    const { id, gf, again } = await toFinal();
+    const { match, message } = await play(id, 'GF', { winner: gf.slotA });
+    expect(message).toMatch(new RegExp(` ${names[gf.slotA]} wins Spring Cup\\.$`));
+    const res = await matches.edit(BOSS, {
+      matchId: match.id,
+      score: { [gf.slotA]: 0, [gf.slotB]: match.race[gf.slotB] },
+    });
+    expect(res.message.endsWith(`${again} Spring Cup is under way again.`)).toBe(true);
+  });
+
+  test('by a forfeit', async () => {
+    const { id, gf, again } = await toFinal();
+    const res = await tournaments.forfeit(BOSS, { tournamentId: id, playerId: gf.slotA });
+    expect(res.message).toBe(
+      `${names[gf.slotA]} forfeited GF of Spring Cup: ${names[gf.slotB]} goes on.${again}`
+    );
   });
 });
 

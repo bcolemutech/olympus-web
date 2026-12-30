@@ -25,6 +25,7 @@
     <script defer src="/js/analytics.js"></script>
     <!-- The one sign-in (S-401): modular SDK, vendored under /vendor/firebase/ -->
     <script type="module" src="/js/sign-in.js"></script>
+    <script defer src="/js/strong-session.js"></script>
 
     <!-- React 18 (UMD) — for inline JSX applets -->
     <script
@@ -845,6 +846,32 @@
         color: #e0e0e0;
       }
 
+      /* A nudge to add a passkey or an authenticator app (S-406) */
+      .strong-prompt {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        gap: 0.75rem 1rem;
+        max-width: 720px;
+        margin: 0 auto 2rem;
+        padding: 1rem 1.25rem;
+        text-align: left;
+        background: rgba(17, 24, 39, 0.8);
+        border: 1px solid rgba(255, 183, 77, 0.35);
+        border-radius: 12px;
+      }
+
+      .strong-prompt p {
+        flex: 1 1 260px;
+        font-size: 0.9rem;
+        line-height: 1.5;
+        color: #cfd8dc;
+      }
+
+      .strong-prompt.hidden {
+        display: none;
+      }
+
       .empty-state {
         text-align: center;
         padding: 4rem 2rem;
@@ -1174,8 +1201,32 @@
             <span id="submit-text">Enter</span>
           </button>
         </form>
-        <button class="form-secondary" id="google-btn" type="button">Continue with Google</button>
-        <button class="form-link" id="forgot-btn" type="button">Forgot your password?</button>
+        <div id="other-ways">
+          <button class="form-secondary hidden" id="passkey-btn" type="button">
+            Use a passkey
+          </button>
+          <button class="form-secondary" id="google-btn" type="button">Continue with Google</button>
+          <button class="form-link" id="forgot-btn" type="button">Forgot your password?</button>
+        </div>
+
+        <!-- The second step, for accounts with an authenticator app (S-403) -->
+        <form id="code-form" class="hidden" novalidate>
+          <div class="form-group">
+            <label class="form-label" for="code">Code from your authenticator app</label>
+            <input
+              class="form-input"
+              id="code"
+              type="text"
+              inputmode="numeric"
+              autocomplete="one-time-code"
+              placeholder="6 digits"
+              maxlength="7"
+              required
+            />
+          </div>
+          <button class="form-submit" type="submit">Enter</button>
+          <button class="form-link" id="code-cancel" type="button">Start again</button>
+        </form>
 
         <div class="error-message hidden" id="error-message" role="alert"></div>
         <div class="notice-message hidden" id="notice-message" role="status"></div>
@@ -1201,6 +1252,13 @@
         <h1 class="hall-title">The Grand Hall of Olympus</h1>
         <p class="hall-subtitle">The gods have granted you passage</p>
         <div class="hall-divider"></div>
+
+        <!-- No passkey or authenticator app yet (S-406, /js/strong-session.js) -->
+        <aside class="strong-prompt hidden" id="strong-prompt" aria-label="Safer sign-in">
+          <p id="strong-prompt-text"></p>
+          <a class="signout-btn" href="/account/">Set it up</a>
+          <button class="signout-btn" id="strong-later" type="button">Not now</button>
+        </aside>
 
         <div class="app-grid hidden" id="app-grid"></div>
 
@@ -1375,6 +1433,7 @@
           tooMany: 'You have angered the gods with too many attempts. Wait before trying again.',
           network: 'The winds of Hermes cannot carry your message. Check your connection.',
           unknown: 'An unknown force blocks your path. Try again.',
+          codeWrong: 'That is not the sign. It changes every 30 seconds: give the one showing now.',
           resetSent: 'If that name is known to the gods, a message is on its way.',
         };
 
@@ -1671,6 +1730,33 @@
             console.error('Failed to load apps:', err);
             renderAppTiles([], appGrid, emptyState);
           }
+
+          // After the apps: their load has renewed the claims this reads.
+          try {
+            await window.OlympusStrong.inTheHall(user, strongUi);
+          } catch (err) {
+            console.error('Failed to check how you signed in:', err);
+          }
+        };
+
+        // ── Safer sign-in: an admin's way to it, others' prompt (S-406) ──
+        const strongPrompt = document.getElementById('strong-prompt');
+        let strongLater = () => {};
+        document.getElementById('strong-later').addEventListener('click', () => strongLater());
+        const strongUi = {
+          show(isAdmin, later) {
+            strongLater = later;
+            document.getElementById('strong-prompt-text').textContent = isAdmin
+              ? 'Your admin tools need a stronger sign-in. Add a passkey or an authenticator app to open them.'
+              : 'Sign in with your face, fingerprint or device PIN. Add a passkey, or an authenticator app, to keep your account safe.';
+            strongPrompt.classList.remove('hidden');
+          },
+          hide: () => strongPrompt.classList.add('hidden'),
+          listPasskeys: async () =>
+            (await firebase.functions().httpsCallable('passkeyList')()).data.passkeys,
+          go: (url) => {
+            window.location.href = url;
+          },
         };
 
         // ── Sworn Envoys: MCP connections (phase 1i) ─────────
@@ -1834,6 +1920,8 @@
           errorMessage.textContent = '';
           noticeMessage.classList.add('hidden');
           resetSubmitButton();
+          // Give up a code left waiting from before, back to the password.
+          document.getElementById('code-cancel').click();
           loginModal.classList.add('active');
           emailInput.focus();
         };
@@ -1888,6 +1976,17 @@
             passwordInput,
             googleButton: googleBtn,
             forgotButton: document.getElementById('forgot-btn'),
+            passkeyButton: document.getElementById('passkey-btn'),
+            secondStep: {
+              form: document.getElementById('code-form'),
+              input: document.getElementById('code'),
+              cancelButton: document.getElementById('code-cancel'),
+              show(on) {
+                document.getElementById('code-form').classList.toggle('hidden', !on);
+                for (const id of ['login-form', 'other-ways'])
+                  document.getElementById(id).classList.toggle('hidden', on);
+              },
+            },
             messages: GATE_MESSAGES,
             ui: {
               error(text) {

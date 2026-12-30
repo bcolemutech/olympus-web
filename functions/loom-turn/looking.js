@@ -29,6 +29,7 @@ const mapObjects = require('../loom-canon/objects');
 const hazards = require('../loom-canon/hazards');
 const mapAreas = require('../loom-canon/map-areas');
 const combat = require('../loom-modules/combat');
+const placed = require('../loom-modules/items/placed');
 const mapPaths = require('../loom-canon/map-paths');
 const materials = require('../loom-canon/materials');
 const { doorStatesOf, objectStatesOf, doorSides } = require('./steps');
@@ -48,7 +49,7 @@ const KIND = {
 // What an object is, as the save knows it (L-926): its name and kind, what it
 // looks like, its state, what it holds only once opened, what can be done
 // with it. Never what unlocks it or how hard its lock is.
-function objectFacts(map, object, save) {
+function objectFacts(world, map, object, save) {
   const name = mapObjects.nameOf(object);
   const state = mapObjects.stateOf(object, objectStatesOf(save, map.id));
   const facts = [
@@ -58,7 +59,7 @@ function objectFacts(map, object, save) {
     if (state === 'locked') facts.push('It is locked.');
     else if (state === 'closed') facts.push('It is closed.');
     else {
-      const holds = mapObjects.contentsOf(object);
+      const holds = placed.tells(world, save, map, object, mapObjects.contentsOf(object));
       facts.push(
         'It is ' +
           (mapObjects.searches(object) ? 'searched' : 'open') +
@@ -114,7 +115,7 @@ function lookAt(canonWorld, save, target, { known, inSight } = {}) {
     return {
       at: mapObjects.nameOf(object),
       inSight: squares.some(sees),
-      facts: objectFacts(map, object, save),
+      facts: objectFacts(canonWorld, map, object, save),
       empty: false,
     };
   }
@@ -138,7 +139,7 @@ function lookAt(canonWorld, save, target, { known, inSight } = {}) {
   const decorHere = objectsHere.filter((o) => materials.isDecor(o));
   objectsHere
     .filter((o) => !materials.isDecor(o))
-    .forEach((o) => facts.push(...objectFacts(map, o, save)));
+    .forEach((o) => facts.push(...objectFacts(canonWorld, map, o, save)));
   const obstacle = obstacleAt(map, cell);
   if (obstacle && !objectsHere.some((o) => o.id === obstacle.id)) {
     facts.push(
@@ -149,6 +150,11 @@ function lookAt(canonWorld, save, target, { known, inSight } = {}) {
         ').'
     );
   }
+  // What lies there to pick up (L-773), on a map as far as it has been found.
+  const lying = placed
+    .lyingOn(map, save)
+    .filter((entry) => maps.sameCell(placed.squareOf(map, entry), cell));
+  if (lying.length) facts.push('Lying there: ' + placed.said(canonWorld, lying) + '.');
   // Doors along its sides, as this save left them.
   mapDoors
     .doorsOf(map)

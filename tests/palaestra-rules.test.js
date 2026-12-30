@@ -43,7 +43,7 @@ const PROJECT_ID =
 let testEnv;
 
 const PLAYER = { apps: ['palaestra'] };
-const APP_ADMIN = { apps: ['palaestra'], roles: { palaestra: 'admin' } };
+const APP_ADMIN = { apps: ['palaestra'], roles: { palaestra: 'admin' }, passkey: true };
 
 // The people in the fixtures: ann is in the Tuesday league and runs it, bea is
 // in it, cat is in the Thursday league only, and dan runs the Thursday one
@@ -159,6 +159,19 @@ describe('a league and what hangs from it', () => {
     await assertSucceeds(read(db('boss', APP_ADMIN), LEAGUE_PARTS[part]('tue')));
     await assertSucceeds(read(db('boss', APP_ADMIN), LEAGUE_PARTS[part]('thu')));
   });
+
+  test.each(Object.keys(LEAGUE_PARTS))(
+    'its %s is read by an app admin with a code, and not with only a password (S-406)',
+    async (part) => {
+      const { passkey: _, ...role } = APP_ADMIN;
+      const second = { ...role, firebase: { sign_in_second_factor: 'totp' } };
+      await assertSucceeds(read(db('boss', second), LEAGUE_PARTS[part]('tue')));
+      await assertFails(read(db('boss', role), LEAGUE_PARTS[part]('tue')));
+      // What they have without the role stays.
+      await assertSucceeds(read(db('ann', role), LEAGUE_PARTS[part]('tue')));
+      await assertSucceeds(read(db('bea', role), LEAGUE_PARTS[part]('tue')));
+    }
+  );
 
   test.each(Object.keys(LEAGUE_PARTS))(
     'its %s is refused to a player of another league and to one in none',
@@ -351,6 +364,8 @@ describe('the audit log', () => {
     await assertFails(read(db('zed'), audit('tue')));
     await assertFails(read(db('ann', {}), audit('tue')));
     await assertFails(read(db('boss', { roles: { palaestra: 'admin' } }), audit('tue')));
+    const { passkey: _, ...weak } = APP_ADMIN;
+    await assertFails(read(db('boss', weak), audit('tue')));
     await assertFails(read(testEnv.unauthenticatedContext().firestore(), audit('tue')));
   });
 });

@@ -19,6 +19,7 @@ const { studioTools } = require('./studio-tools');
 const { materialTools } = require('./material-tools');
 const { systemTools } = require('./system-tools');
 const { statBlockTools } = require('./stat-block-tools');
+const { itemTools, overview: itemsOverview } = require('./item-tools');
 const { tokenTools, tokenPicture, portraitRows } = require('./token-tools');
 const artOf = require('../../../loom-canon/art');
 const { currentPath } = require('../../../studio/library');
@@ -39,6 +40,7 @@ const { systemOf } = require('../../../loom-canon/checks');
 const tokens = require('../../../loom-canon/tokens');
 const sheets = require('../../../loom-canon/sheets');
 const realms = require('../../../loom-canon/realms');
+const carried = require('../../../loom-modules/items/carried');
 
 // The live characters whose position is at `level` and passes `keep`, as
 // view_image draws them (L-684): [{ id, name, x, y, place? }].
@@ -145,6 +147,9 @@ const NEEDS = [
   'cover',
   'system',
   'types',
+  'items',
+  'itemArt',
+  'carries',
 ];
 const GRADE_HELP =
   'Grades: unbuilt (a layer it needs is missing), stub (import text only), playable ' +
@@ -201,7 +206,8 @@ function cartographerApp({ reader, writer, art, studio, systems }) {
           'checklist), counts, ' +
           'its realms (factions) with their regions, its characters and lore, and the art set ' +
           'its maps are drawn with (list_art_sets) and the portraits it offers players for their ' +
-          'own token (set_world_tokens), its NPC types (set_npc_types) and its laws. Start here ' +
+          'own token (set_world_tokens), its NPC types (set_npc_types) and its laws, and its items (how ' +
+          'many, what a character can carry, a new character’s gear; list_items). Start here ' +
           'before exploring a world. ' +
           GRADE_HELP,
         inputSchema: { worldId },
@@ -220,6 +226,8 @@ function cartographerApp({ reader, writer, art, studio, systems }) {
             // what is a crime where no realm has laws of its own.
             npcTypes: npcTypes.typesOf(world).map((type) => typeRow(world, type)),
             laws: npcTypes.lawsOf(world),
+            // Its items (L-771): the catalog's size and what it sets for them.
+            items: itemsOverview(world),
           };
         },
       },
@@ -311,6 +319,8 @@ function cartographerApp({ reader, writer, art, studio, systems }) {
           'unplaced lists the characters still without a position (a square, a town point or a ' +
           'world point), each with a suggested one: publishing refuses the world until ' +
           'everyone has one. ' +
+          'softItems lists what the game master has made up and handed out in play that the ' +
+          'catalog doesn’t have, most given first: add the ones worth keeping with add_items. ' +
           GRADE_HELP,
         inputSchema: {
           worldId,
@@ -379,6 +389,7 @@ function cartographerApp({ reader, writer, art, studio, systems }) {
               ...args,
               limit: args.limit || DEFAULT_FIND_LIMIT,
               offset: args.offset || 0,
+              softItems: reader.softItems ? await reader.softItems(world.id) : [],
             }),
           };
         },
@@ -633,7 +644,8 @@ function cartographerApp({ reader, writer, art, studio, systems }) {
           'One battle map in full: its grid size, entries (where players arrive), exits (each ' +
           'leading out to the town or the world, or to an entry on another map), features (named ' +
           'spots such as the lever), areas (named stretches such as the back room, each with how ' +
-          'many squares it holds), whether it is generic, whether it has an image (uploaded on ' +
+          'many squares it holds), the items lying on it and in its containers (L-773), ' +
+          'whether it is generic, whether it has an image (uploaded on ' +
           'the Cartographer page), which places use it and which characters stand where (set ' +
           'with add_character or update_character), and its score, band, what it is missing and ' +
           'its checklist (every criterion with its weight and progress). Cells are { x, y } ' +
@@ -976,7 +988,12 @@ function cartographerApp({ reader, writer, art, studio, systems }) {
                   map,
                   mapPiece ? await load(mapPiece) : null,
                   people,
-                  { sight, ...options }
+                  {
+                    sight,
+                    // What its items are called (L-773).
+                    nameOf: (entry) => carried.thingOf(world, entry).name,
+                    ...options,
+                  }
                 );
               }
             } else if (args.of === 'town') {
@@ -1162,6 +1179,8 @@ function cartographerApp({ reader, writer, art, studio, systems }) {
       ...writeTools({ writer, systems, studio }),
       // Named stat blocks and sheets in bulk (L-393).
       ...statBlockTools({ writer, worldFor }),
+      // The catalog of items (L-771).
+      ...itemTools({ writer, worldFor }),
       ...townTools({ writer }),
       ...mapTools({ writer }),
       ...levelTools({ writer, worldFor }),

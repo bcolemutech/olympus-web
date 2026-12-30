@@ -11,6 +11,8 @@
 
 const PROJECT = 'demo-app-roles';
 process.env.GCLOUD_PROJECT = PROJECT;
+// The callables record each change (S-407; admin-access.test.js has its tests).
+process.env.FIRESTORE_EMULATOR_HOST = process.env.FIRESTORE_EMULATOR_HOST || '127.0.0.1:8080';
 
 // An in-memory Auth: getUser and setCustomUserClaims over a map of users.
 const mockUsers = new Map();
@@ -38,6 +40,7 @@ jest.mock('../functions/node_modules/firebase-admin/lib/auth/index.js', () => ({
       const email = (mockUsers.get(uid) || {}).__email;
       mockUsers.set(uid, { ...claims, __email: email });
     },
+    revokeRefreshTokens: async () => {},
   }),
 }));
 function mockStrip(claims) {
@@ -56,7 +59,7 @@ const {
 } = require('../functions/index');
 const { APP_ROLES } = require('../functions/app-roles');
 
-const ADMIN = { uid: 'admin-001', token: { admin: true, apps: ['admin'] } };
+const ADMIN = { uid: 'admin-001', token: { admin: true, apps: ['admin'], passkey: true } };
 const PLAYER = { uid: 'player-001', token: { apps: ['palaestra'] } };
 
 const call = (fn, data, auth) => functionsTest.wrap(fn)({ data, auth });

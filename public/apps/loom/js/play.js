@@ -40,13 +40,19 @@
    * narration: only its plain lines ("You're out of movement…") join the
    * story, and the suggestions stay. `options.keep` keeps the suggestions
    * when none come back (ending the turn).
+   *
+   * Resolves once the map has reloaded, with what came of it for a panel that
+   * asked (L-775): { line, refused, confirm (a card asks first), plain (the
+   * rules' own words, not narrated) }, or null with a turn under way already.
    */
   function playTurn(turn, label, options) {
-    if (state.turnInProgress) return;
+    if (state.turnInProgress) return Promise.resolve(null);
     options = options || {};
     var kept = journal.suggestions();
 
     state.turnInProgress = true;
+    // Playing on: the turns still being shown are over.
+    if (Loom.battle.skipPlayback) Loom.battle.skipPlayback();
     Loom.engine.follow(); // the camera follows the player's move again (K3)
     setLoading(true);
     journal.setError(null);
@@ -58,7 +64,33 @@
 
     var loomPlayTurn = state.functions.httpsCallable('loomPlayTurn');
     var request = Object.assign({ worldId: state.worldId, saveId: state.saveId }, turn);
-    loomPlayTurn(request)
+    return loomPlayTurn(request)
+      .then(function (result) {
+        var turns = result.data.turns || [];
+        // Fallen, the map stays where it happened (L-778): the blows play out
+        // there, then the player answers the card, before the story goes on
+        // to where they woke. The turn isn't over till then.
+        var fallen = result.data.fallen;
+        if (!fallen) return result;
+        setLoading(false);
+        // Struck down on arriving somewhere, the map is still the last one:
+        // the card alone tells it.
+        var drawn = Loom.battle.current();
+        var there = Boolean(drawn) && drawn.id === fallen.mapId;
+        var step = result.data.step;
+        if (there && step && step.cell) Loom.battle.placeYou(step.cell, step.point);
+        return Promise.resolve(
+          there && turns.length
+            ? Loom.battle.playOut(turns, Boolean(Loom.store.get().ui.faster))
+            : null
+        )
+          .then(function () {
+            return Loom.fall.show(fallen, turns);
+          })
+          .then(function () {
+            return result;
+          });
+      })
       .then(function (result) {
         state.turnInProgress = false;
         setLoading(false);
@@ -73,20 +105,24 @@
         // A second action turned down (L-614) keeps the suggestions, too.
         var keep = (options.keep || data.refused) && !(data.suggestedActions || []).length;
         // A walk that ends by going in or setting out (L-664), by walking
-        // into a hazard (L-815), or into sight of a foe (L-821), is narrated,
-        // its roll a card.
-        var told = data.step && (data.step.entered || data.step.left || data.step.hazard);
+        // into a hazard (L-815), off a drop (L-923), or into sight of a foe
+        // (L-821), is narrated, its roll a card.
+        var told =
+          data.step && (data.step.entered || data.step.left || data.step.hazard || data.step.fall);
         // Everyone else's turns (L-828; combat UI3): played out on the map,
         // their attack cards rolling themselves; Faster skips the show.
         var faster = Boolean(Loom.store.get().ui.faster);
         var turns = data.turns || [];
-        if (turns.length && Loom.battle.playOut) Loom.battle.playOut(turns, faster);
         var cards = turns
           .filter(function (t) {
             return t.attack && t.attack.card;
           })
           .map(function (t) {
-            return { name: t.name + ' · ' + t.attack.card.name, roll: t.attack.card };
+            return {
+              name: t.name + ' · ' + t.attack.card.name,
+              roll: t.attack.card,
+              damage: t.attack.hit ? t.attack.damage : 0,
+            };
           });
         if (data.confirm) {
           // What it would do, to confirm first (#673): nothing done yet.
@@ -102,7 +138,10 @@
             faster: faster,
             // Experience earned and ranks risen by use (L-845): journal lines.
             awards: data.awards,
+            // What everyone else's blows did to the player (L-778).
+            turns: turns,
             rises: data.rises,
+            itemLines: data.itemLines,
             // Who speaks which lines, and whom you talk to (L-731).
             speakers: data.speakers,
             talking: data.talking,
@@ -111,8 +150,22 @@
         }
         journal.setSummary(data.stateSummary);
         var before = Loom.store.get().map;
-        Loom.map.load().then(function () {
+        return Loom.map.load().then(function () {
           journal.arrived(before, Loom.store.get().map); // the banner (A5)
+          // Everyone else's turns, once the map has them all on it. (Fallen,
+          // they have been played already.) Down with the fight going on, as
+          // someone fights beside them: told too.
+          if (turns.length && !data.fallen && Loom.battle.playOut) {
+            Loom.battle.playOut(turns, faster).then(function () {
+              if (Loom.fall.felledIn(turns)) Loom.fall.show(null, turns);
+            });
+          }
+          return {
+            line: data.step ? data.step.lines.join(' ') : data.narration,
+            refused: Boolean(data.refused),
+            confirm: Boolean(data.confirm),
+            plain: Boolean(data.step || data.ruled),
+          };
         });
       })
       .catch(function (err) {
@@ -120,7 +173,9 @@
         setLoading(false);
         Loom.map.render();
         journal.setSuggestions(kept);
-        journal.setError('The Loom faltered: ' + (err.message || 'Unknown error'));
+        var line = 'The Loom faltered: ' + (err.message || 'Unknown error');
+        journal.setError(line);
+        return { line: line, refused: true, confirm: false, plain: true };
       });
   }
 
@@ -213,6 +268,15 @@
   }
 
   /**
+   * Something done with an item, chosen from a menu (L-774): `action` is what
+   * the server is told besides its verb: { act, item?, from?, to?, slot?,
+   * forGood? }. The player's own things move at once, unnarrated.
+   */
+  function itemAction(action, label) {
+    return playTurn({ action: Object.assign({ verb: 'item' }, action) }, label, { keep: true });
+  }
+
+  /**
    * A custom action an author gave a character, a place or a feature
    * (L-743): `target` is "feature:<id>" for a feature of this map, else the
    * id of the character or place; the rules check reach and what it needs,
@@ -266,6 +330,11 @@
     playTurn({ action: Object.assign({ verb: verb }, extra || {}) }, label);
   }
 
+  /** A short or long rest (L-827), from the Character panel (L-778). */
+  function rest(kind) {
+    playTurn({ action: { verb: 'rest', rest: kind } }, 'take a ' + kind + ' rest');
+  }
+
   /** Ends the turn: movement and the action refilled (L-611 / #441). */
   function endTurn() {
     playTurn({ action: { verb: 'end-turn' } }, 'end turn', { keep: true });
@@ -309,6 +378,7 @@
     walkThere: walkThere,
     doorAction: doorAction,
     objectAction: objectAction,
+    itemAction: itemAction,
     customAction: customAction,
     suggest: suggest,
     confirm: confirm,
@@ -316,6 +386,7 @@
     enter: enter,
     attack: attack,
     tactic: tactic,
+    rest: rest,
     endTurn: endTurn,
     showTurn: showTurn,
   };

@@ -63,6 +63,8 @@ const mockState = {
   danger: undefined,
   fate: 'captured',
   intent: null,
+  death: undefined,
+  leaves: null,
 };
 const mockGroup = (name, side, cells, attributes) => ({
   id: name.toLowerCase(),
@@ -86,6 +88,8 @@ jest.mock('../functions/loom-canon', () => {
       return {
         ...COAST,
         system: mockSystems[mockState.id],
+        rules: { ...COAST.rules, ...(mockState.death ? { death: mockState.death } : {}) },
+        items: { cloak: { id: 'cloak', name: 'Cloak', kind: 'other' } },
         locations: {
           ...COAST.locations,
           'widows-reach': {
@@ -139,7 +143,9 @@ jest.mock('../functions/gemini', () => ({
       narration: 'The dark closes in.',
       inventedEntities: [],
       suggestedActions: [],
-      ...(options.userMessage.includes('FATE:') ? { fate: mockState.fate } : {}),
+      ...(options.userMessage.includes('FATE:')
+        ? { fate: mockState.fate, itemChanges: mockState.leaves || [] }
+        : {}),
     };
   },
 }));
@@ -196,9 +202,24 @@ beforeEach(() => {
   mockState.groups = [];
   mockState.danger = undefined;
   mockState.intent = null;
+  mockState.death = undefined;
+  mockState.leaves = null;
   face = 5;
   prompts.length = 0;
 });
+
+// Every blow that brought the player down comes back to the page (L-778):
+// what each did, the one that felled them last, and where a foe stood who
+// wasn't on the page's map yet.
+function expectBlowsTold(answers, before) {
+  const turns = answers.flatMap((a) => a.turns || []);
+  const hits = turns.filter((t) => t.attack && t.attack.target === 'player' && t.attack.hit);
+  expect(hits.reduce((n, t) => n + t.attack.damage, 0)).toBeGreaterThanOrEqual(before);
+  expect(hits.map((t) => Boolean(t.attack.felled))).toEqual(
+    hits.map((t, i) => i === hits.length - 1)
+  );
+  expect(turns[0].from).toEqual({ x: expect.any(Number), y: expect.any(Number) });
+}
 
 describe('d20 fantasy: dying with saves, death on', () => {
   beforeAll(() => {
@@ -229,7 +250,7 @@ describe('d20 fantasy: dying with saves, death on', () => {
     expect(save.ended).toMatchObject({ how: 'died' });
     expect(save.fight).toBeNull();
     const turn = await lastTurn(ref);
-    expect(turn.resolution.fallen).toEqual({ outcome: 'dead' });
+    expect(turn.resolution.fallen).toMatchObject({ outcome: 'dead' });
     expect(turn.resolution.constraints).toContain('You fall, dying.');
     expect(turn.resolution.constraints.join(' ')).toContain(
       'A dying save fails (3 of 3). You die.'
@@ -249,16 +270,18 @@ describe('d20 fantasy: dying with saves, death on', () => {
     mockState.groups = [brutes()];
     const ref = await onTheMap('fantasy-left', FANTASY);
     face = 18;
-    await play(ref.id, { action: { verb: 'move', cell: { x: 2, y: 2 } } });
+    const full = (await saved(ref)).character.sheet.resources.health.current;
+    const answers = [await play(ref.id, { action: { verb: 'move', cell: { x: 2, y: 2 } } })];
     for (let i = 0; i < 4 && (await saved(ref)).fight; i++) {
-      await play(ref.id, { action: { verb: 'end-turn' } });
+      answers.push(await play(ref.id, { action: { verb: 'end-turn' } }));
     }
+    expectBlowsTold(answers, full);
     const save = await saved(ref);
     expect(save.ended).toBeUndefined();
     expect(save.down).toBeNull();
     expect(save.character.sheet.resources.health.current).toBe(1);
     const turn = await lastTurn(ref);
-    expect(turn.resolution.fallen).toEqual({ outcome: 'wake' });
+    expect(turn.resolution.fallen).toMatchObject({ outcome: 'wake' });
     expect(turn.resolution.constraints.join(' ')).toMatch(/Left for dead, you come round/);
   });
 
@@ -292,7 +315,7 @@ describe('d20 fantasy: dying with saves, death on', () => {
     } else {
       // The guard won it in the round: they tend the player, who comes round.
       expect(save.down).toBeNull();
-      expect((await lastTurn(ref)).resolution.fallen).toEqual({ outcome: 'wake' });
+      expect((await lastTurn(ref)).resolution.fallen).toMatchObject({ outcome: 'wake' });
     }
   });
 });
@@ -317,10 +340,12 @@ describe('dice-pool sci-fi: out at once, death off', () => {
     mockState.fate = 'captured';
     const ref = await onTheMap('scifi-captured', SCIFI);
     face = 9;
-    await play(ref.id, { action: { verb: 'move', cell: { x: 2, y: 2 } } });
+    const full = (await saved(ref)).character.sheet.resources.health.current;
+    const answers = [await play(ref.id, { action: { verb: 'move', cell: { x: 2, y: 2 } } })];
     for (let i = 0; i < 4 && (await saved(ref)).fight; i++) {
-      await play(ref.id, { action: { verb: 'end-turn' } });
+      answers.push(await play(ref.id, { action: { verb: 'end-turn' } }));
     }
+    expectBlowsTold(answers, full);
     const save = await saved(ref);
     expect(save.fight).toBeNull();
     expect(save.down).toBeNull();
@@ -332,12 +357,70 @@ describe('dice-pool sci-fi: out at once, death off', () => {
       expect.objectContaining({ condition: 'wounded' }),
     ]);
     const turn = await lastTurn(ref);
-    expect(turn.resolution.fallen).toEqual({ outcome: 'fate', fate: 'captured' });
+    expect(turn.resolution.fallen).toEqual({
+      outcome: 'fate',
+      fate: 'captured',
+      place: "Widow's Reach",
+      at: { mapId: 'bm_hall', point: [expect.any(Number), expect.any(Number)] },
+      to: 'The Free City of Marabel',
+    });
     expect(turn.resolution.constraints).toContain('You fall, out cold.');
     expect(turn.resolution.constraints).toContain(
       'You come round hours later in The Free City of Marabel, a captive.'
     );
     expect(prompts.some((p) => p.includes('FATE:'))).toBe(true);
+  });
+});
+
+// Carried off after a fall (L-778): what the story has them leave behind lies
+// where they fell, not where they woke, and the page is told of the fall.
+describe.each([
+  ['d20-fantasy', FANTASY],
+  ['pool-scifi', SCIFI],
+])('a fall under %s', (id, system) => {
+  test('what is left behind lies where they fell; the answer tells of the fall', async () => {
+    mockState.id = id;
+    mockState.death = 'off';
+    mockState.fate = 'rescued';
+    mockState.leaves = [
+      { change: 'remove', item: 'cloak', dropped: true, reason: 'torn off as they are carried' },
+    ];
+    mockState.groups = [
+      mockGroup(
+        'Brute',
+        'hostile',
+        [
+          { x: 3, y: 1 },
+          { x: 3, y: 3 },
+        ],
+        mockBlocks[id].brute
+      ),
+    ];
+    const ref = await onTheMap(`${id}-left-behind`, system);
+    await ref.update({
+      'character.items': [{ id: 'i1', itemId: 'cloak', qty: 1, where: 'pack' }],
+      'character.geared': true,
+    });
+    face = 9;
+    let answer = await play(ref.id, { action: { verb: 'move', cell: { x: 2, y: 2 } } });
+    for (let i = 0; i < 4 && !answer.fallen; i++) {
+      answer = await play(ref.id, { action: { verb: 'end-turn' } });
+    }
+    expect(answer.fallen).toEqual({
+      outcome: 'fate',
+      fate: 'rescued',
+      place: "Widow's Reach",
+      mapId: 'bm_hall',
+      to: 'The Free City of Marabel',
+    });
+    expect(answer.itemLines).toEqual(['You left the Cloak where you fell.']);
+    const save = await saved(ref);
+    expect(save.location).toBe('free-city-of-marabel');
+    expect(save.character.items).toEqual([]);
+    // In the square they fell on, (2, 2): 10 to 15 ft each way.
+    expect(save.mapItems.bm_hall.left).toEqual([
+      expect.objectContaining({ itemId: 'cloak', qty: 1, at: [12.5, 12.5] }),
+    ]);
   });
 });
 

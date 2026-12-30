@@ -22,6 +22,7 @@ process.env.GCLOUD_PROJECT = PROJECT;
 const crypto = require('crypto');
 const { BUILT_IN } = require('../functions/loom-canon/systems');
 const sheets = require('../functions/loom-canon/sheets');
+const { armed } = require('./helpers/weapons');
 const conditions = require('../functions/loom-canon/conditions');
 
 // A hall 12 × 8: in the west a ledge 10 ft high (x 0–15 ft); a wall down
@@ -171,7 +172,7 @@ describe.each(Object.keys(mockCases))('sight and heights in play under %s', (id)
         ownerUid: PLAYER.uid,
         worldId: 'shattered-coast',
         name: 'Voyage',
-        character: { name: 'Tam', sheet: sheets.defaultSheet(c.system) },
+        character: { name: 'Tam', sheet: armed(c.system, sheets.defaultSheet(c.system)) },
         location: 'widows-reach',
         createdAt: new Date(),
         updatedAt: new Date(),

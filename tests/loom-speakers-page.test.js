@@ -13,7 +13,10 @@
  *   - talking to a character shows their full portrait at the top of the
  *     turn, with their name; someone with no picture gets none;
  *   - while a turn is still being revealed, each face shows once, at its
- *     line's start.
+ *     line's start;
+ *   - what the story gave and took (L-776) stands under it, a line each;
+ *   - every blow that hurt the player in the others' turns is added up there,
+ *     and each foe's card says its damage (L-778).
  *
  * It needs Playwright and its Chromium; where the browser is missing the
  * suite is skipped, with a note.
@@ -244,3 +247,73 @@ each(
   },
   { motion: true }
 );
+
+each('what the story gave and took stands under it, a line each', async (page) => {
+  await page.evaluate(() =>
+    Loom.journal.add('thank Odo', 'Odo hands you a shield.', null, {
+      itemLines: ['You now have the Shield.', 'You no longer have the Signet Ring.'],
+    })
+  );
+  await page.waitForSelector('.loom-log-earned li');
+  expect(
+    await page.$$eval('.loom-log-earned li', (list) => list.map((li) => li.textContent))
+  ).toEqual(['You now have the Shield.', 'You no longer have the Signet Ring.']);
+});
+
+each('every blow that hurt the player is added up, and on its card', async (page) => {
+  await page.evaluate(() => {
+    const card = (name, total) => ({
+      name,
+      total,
+      line: 'd20 (' + (total - 4) + ') + 4',
+      dice: [{ sides: 20, value: total - 4, kept: true }],
+      difficulty: 14,
+      against: 'you',
+      success: total >= 14,
+      verdict: total >= 14 ? 'Success' : 'Failure',
+    });
+    const blow = (name, weapon, total, damage, more) => ({
+      id: name,
+      name,
+      path: [],
+      attack: {
+        target: 'player',
+        hit: total >= 14,
+        damage,
+        card: card(weapon, total),
+        ...more,
+      },
+    });
+    const turns = [
+      blow('Bandit archer 1', 'Shortbow', 15, 7),
+      blow('Bandit 1', 'Short sword', 5),
+      blow('Wynn', 'Longsword', 23, 17, { felled: true }),
+      // One at someone else is no harm to the player.
+      { id: 'x', name: 'Guard', path: [], attack: { target: 'grell', hit: true, damage: 4 } },
+    ];
+    Loom.journal.add('end the turn', 'Steel rings out.', null, {
+      turns,
+      cards: turns
+        .filter((t) => t.attack.card)
+        .map((t) => ({
+          name: t.name + ' · ' + t.attack.card.name,
+          roll: t.attack.card,
+          damage: t.attack.damage,
+        })),
+    });
+  });
+  await page.waitForSelector('.loom-log-earned li');
+  expect(
+    await page.$$eval('.loom-log-earned li', (list) => list.map((li) => li.textContent))
+  ).toEqual([
+    'You take 24 damage from 2 hits: Bandit archer 1 (Shortbow) 7; ' +
+      'Wynn (Longsword) 17, which brings you down.',
+  ]);
+  expect(
+    await page.$$eval('.loom-log-foe-name', (list) => list.map((el) => el.textContent))
+  ).toEqual([
+    'Bandit archer 1 · Shortbow · 7 damage',
+    'Bandit 1 · Short sword',
+    'Wynn · Longsword · 17 damage',
+  ]);
+});

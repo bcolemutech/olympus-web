@@ -17,7 +17,9 @@ const {
   laws,
   personTypes,
   personRules,
+  carries,
 } = require('./schemas');
+const placed = require('../../../loom-modules/items/placed');
 const npcTypes = require('../../../loom-canon/npc-types');
 const routeLines = require('../../../loom-canon/routes');
 const { routeInput, extrasAfter } = require('./route-edit');
@@ -40,6 +42,7 @@ const { systemOf } = require('../../../loom-canon/checks');
 const wildsSettings = require('../../../loom-modules/wilds/settings');
 const spawns = require('../../../loom-modules/combat/spawns');
 const { tokenInput, writeToken } = require('./token-tools');
+const itemTools = require('./item-tools');
 
 // The Cartographer's MCP write tools (design planning/the-cartographer-
 // design.md §4.1, §4.2; C-7 / #374): Claude adds to, fixes and changes worlds,
@@ -108,6 +111,7 @@ const COLLECTION = {
   lore: 'lore',
   place: 'places',
   battleMap: 'battleMaps',
+  item: 'items',
 };
 const HINT = {
   location: 'Use find_locations to look one up.',
@@ -117,6 +121,7 @@ const HINT = {
   lore: 'Use get_world to see lore.',
   place: 'Use get_town to see a town’s places.',
   battleMap: 'Use list_battle_maps to see them.',
+  item: 'Use list_items to see them.',
 };
 const UNREACHABLE_SHOWN = 5;
 // Worlds from scratch (L-391): how many locations or links one call may add.
@@ -288,7 +293,6 @@ function reachWarnings(world, change, fallbackOrigin) {
   ];
 }
 
-// Groups field changes per document, so each document gets one update.
 // A person's types and rules (L-751): checked against the world's types.
 function checkTypes(world, args) {
   const problems = npcTypes.checkPerson(world, args);
@@ -304,6 +308,24 @@ function personStored(args, clearing = false) {
   return out;
 }
 
+// What someone is to carry (L-773), checked against the world's catalog and
+// stored with an id each. `after` is the world with the list on them.
+function carriesStored(world, list, after) {
+  const kept = geo.numbered(list);
+  const problems = placed.checkThings(world, kept, 'carries');
+  if (!problems.length) {
+    problems.push(
+      ...placed.uniqueProblems(
+        after(kept),
+        kept.map((entry) => entry.itemId)
+      )
+    );
+  }
+  if (problems.length) throw new ToolError(problems.join(' '));
+  return kept;
+}
+
+// Groups field changes per document, so each document gets one update.
 function patcher(e) {
   const docs = new Map();
   const patch = (kind, id, field, value) => {
@@ -512,12 +534,15 @@ function squareFor(world, host, spec, selfId) {
 }
 
 // Whether a square can be walked to from an entry (L-394): a warning when
-// it can only through a locked door, or not at all.
+// it can only through a locked door, or by climbing (L-758), or not at all.
 function reachWarning(map, cell, what) {
   const key = `${cell.x},${cell.y}`;
   if (mapPaths.squaresReached(map, map.entries || [])[key]) return null;
   if (mapPaths.squaresReached(map, map.entries || [], { open: () => true })[key]) {
     return `${what} on ${map.name} is behind a locked door: only someone who opens it gets there.`;
+  }
+  if (mapPaths.squaresReached(map, map.entries || [], { open: () => true, climb: true })[key]) {
+    return `${what} on ${map.name} is only reached by climbing over something low (at most 4 ft).`;
   }
   return `Nobody can reach ${what} from an entry of ${map.name}: it's walled in.`;
 }
@@ -802,7 +827,8 @@ function writeTools({ writer, systems, studio }) {
         '(play.suggestionTargets: false stops the map lighting what a suggested action is about ' +
         'when a player hovers it; true, the default, lights it), or its laws (laws: what is a ' +
         'crime where no realm has laws of its own; "" clears them, and theft and violence are ' +
-        'crimes). Fields you omit are ' +
+        'crimes), or its items (L-771; carry: what a character can carry; itemKinds: kinds of its ' +
+        'own; startingItems: a new character’s gear). Fields you omit are ' +
         'left unchanged. ' +
         editNote,
       inputSchema: {
@@ -890,6 +916,7 @@ function writeTools({ writer, systems, studio }) {
           .optional()
           .describe('How it is played: { suggestionTargets }.'),
         laws: laws.optional(),
+        ...itemTools.worldShapes,
       },
       annotations: replacing,
       handler: async (ctx, args) => {
@@ -907,6 +934,9 @@ function writeTools({ writer, systems, studio }) {
           'art',
           'play',
           'laws',
+          'carry',
+          'itemKinds',
+          'startingItems',
         ]);
         if (args.play && !playSettings.FIELDS.some((f) => args.play[f] !== undefined)) {
           throw new ToolError(
@@ -1027,6 +1057,13 @@ function writeTools({ writer, systems, studio }) {
           if (args.laws !== undefined && args.laws !== (world.laws || '')) {
             fields.laws = args.laws || FieldValue.delete();
           }
+          // Its items (L-771): what can be carried, its own kinds and a new
+          // character's gear, by the system it will play by.
+          const forItems = itemTools.worldFields(world, system || systemOf(world), args, {
+            newSystem: Boolean(system && system.id !== world.systemId),
+          });
+          Object.assign(fields, forItems.fields);
+          warnings.push(...forItems.warnings);
           if (Object.keys(fields).length) e.updateWorld(fields);
           return {
             updated: Object.keys(fields).map((f) => f.replace('rules.', '')),
@@ -1783,7 +1820,8 @@ function writeTools({ writer, systems, studio }) {
         'counts); in the wilderness (no locationId), a worldPoint on the world map. The name ' +
         'must be unique in the world. types are what they are (L-751: get_world lists the ' +
         'world’s, such as merchant, guard or innkeeper), which tell the game master what they ' +
-        'do and give players their interactions; rules is how they act beyond their types. ' +
+        'do and give players their interactions; rules is how they act beyond their types; ' +
+        'carries is what they have on them (L-773). ' +
         'Returns the new id and the position. ' +
         editNote,
       inputSchema: {
@@ -1813,6 +1851,7 @@ function writeTools({ writer, systems, studio }) {
         token: tokenInput.optional(),
         types: personTypes.optional(),
         rules: personRules.optional(),
+        carries: carries.optional(),
         cell: square.optional(),
         townPoint: townPoint.optional(),
         worldPoint: worldPoint.optional(),
@@ -1838,6 +1877,13 @@ function writeTools({ writer, systems, studio }) {
           const { fields, warning, view } = positionFor(world, at, args);
           checkWary(world, at, args);
           checkTypes(world, args);
+          const carrying =
+            args.carries !== undefined
+              ? carriesStored(world, args.carries, (list) => ({
+                  ...world,
+                  characters: { ...world.characters, [id]: { id, name: args.name, carries: list } },
+                }))
+              : null;
           // Their sheet from a named stat block (L-393).
           const named = args.statBlock
             ? sheetFields(world, args.name, args, { creating: true }).fields
@@ -1865,6 +1911,7 @@ function writeTools({ writer, systems, studio }) {
             ...(args.challenge ? { challenge: args.challenge } : {}),
             ...(args.triggers && args.triggers.length ? { triggers: args.triggers } : {}),
             ...personStored(args),
+            ...(carrying ? { carries: carrying } : {}),
             ...fields,
           });
           if (home) e.update(e.ref('locations', home.id), 'npcIds', FieldValue.arrayUnion(id));
@@ -1891,7 +1938,7 @@ function writeTools({ writer, systems, studio }) {
         'or null for the wilderness; placeId in their town, or null for about town), their ' +
         'position there (cell, townPoint or worldPoint, as add_character), or realm (null ' +
         'removes it), or side in a fight, or their types and rules (L-751; null or [] clears ' +
-        'them). Moving them needs a position where they go, unless a point of interest ' +
+        'them), or what they carry (carries, L-773). Moving them needs a position where they go, unless a point of interest ' +
         'without a map; a refusal suggests one. Fields you omit are left unchanged. ' +
         editNote,
       inputSchema: {
@@ -1929,6 +1976,13 @@ function writeTools({ writer, systems, studio }) {
         token: tokenInput.optional(),
         types: personTypes.nullable().optional(),
         rules: personRules.nullable().optional(),
+        carries: carries
+          .nullable()
+          .optional()
+          .describe(
+            'What they carry (L-773), as add_character takes it: replaces the list. [] is nothing; ' +
+              'null goes back to what their stat block carries, if anything.'
+          ),
         cell: square.nullable().optional(),
         townPoint: townPoint.nullable().optional(),
         worldPoint: worldPoint.nullable().optional(),
@@ -1949,6 +2003,7 @@ function writeTools({ writer, systems, studio }) {
           'token',
           'types',
           'rules',
+          'carries',
           ...POSITIONS,
         ]);
         return edit(ctx, args, async (e) => {
@@ -2046,6 +2101,16 @@ function writeTools({ writer, systems, studio }) {
             if (value === null) {
               if (was != null) fields[field] = FieldValue.delete();
             } else if (JSON.stringify(value) !== JSON.stringify(was)) fields[field] = value;
+          }
+          // What they carry (L-773).
+          if (args.carries === null) {
+            if (character.carries) fields.carries = FieldValue.delete();
+          } else if (args.carries !== undefined) {
+            const list = carriesStored(world, args.carries, (next) => ({
+              ...world,
+              characters: { ...world.characters, [id]: { ...character, carries: next } },
+            }));
+            if (JSON.stringify(list) !== JSON.stringify(character.carries)) fields.carries = list;
           }
           // Their named stat block, and what differs from it (L-393).
           if (args.statBlock !== undefined || args.overrides !== undefined) {
@@ -2323,15 +2388,16 @@ function writeTools({ writer, systems, studio }) {
       name: 'retire_entity',
       title: 'Retire or remove',
       description:
-        'Remove a place, realm, character, lore entry or battle map. In a published world it ' +
+        'Remove a place, realm, character, lore entry, battle map or item. In a published world it ' +
         'is retired: kept, so saves that reference it keep working, but players can no longer ' +
         'reach, meet or hear of it. In a draft it is deleted, along with every reference to it. ' +
         'The starting location of a published world can’t be retired, nor a battle map that a ' +
-        'place still uses or another map’s exit leads to.',
+        'place still uses or another map’s exit leads to, nor an item that is a weapon’s ' +
+        'ammunition, part of a new character’s gear, or placed somewhere (list_items says where).',
       inputSchema: {
         worldId,
         type: z
-          .enum(['location', 'faction', 'character', 'lore', 'place', 'battleMap'])
+          .enum(['location', 'faction', 'character', 'lore', 'place', 'battleMap', 'item'])
           .describe('What kind it is (place: a place in town).'),
         id: entityId('entity', 'get_world or find_locations'),
       },
@@ -2346,6 +2412,7 @@ function writeTools({ writer, systems, studio }) {
             keepsGround(world, world.locations[entity.locationId], { remove: [entity.id] });
           }
           if (args.type === 'battleMap') mapStillNeeded(world, entity);
+          if (args.type === 'item') itemTools.itemStillNeeded(world, entity);
           const warnings =
             args.type === 'location'
               ? reachWarnings(world, { removed: entity.id }, (entity.connections || [])[0])
@@ -2367,6 +2434,7 @@ function writeTools({ writer, systems, studio }) {
           }
 
           const references = deleteFromDraft(e, args.type, entity);
+          if (args.type === 'item') itemTools.releasePicture(e, entity);
           if (args.type === 'location' && (world.rules || {}).startingLocationId === entity.id) {
             warnings.push('It was the starting location; choose another with update_world.');
           }

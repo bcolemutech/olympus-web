@@ -263,7 +263,7 @@ describe('afterwards (DF2, DF3)', () => {
     );
     const robbed = down.fateMutations(world, save, 'robbed', { sheet: hurt(SCIFI) });
     expect(robbed.mutations).toContainEqual(
-      expect.objectContaining({ path: 'character.inventory', value: [] })
+      expect.objectContaining({ path: 'character.items', value: [] })
     );
     expect(robbed.mutations.find((m) => m.path === 'location')).toBeUndefined();
     // Anything else is a rescue.
@@ -327,6 +327,34 @@ describe.each([
       { dice: faces(4) }
     );
     expect(tomorrow.refused).toBeUndefined();
+  });
+
+  test('as the Character panel offers them: hours, what each gives, and once a day (L-778)', () => {
+    const fantasy = id === 'd20-fantasy';
+    const [short, long] = rests.viewOf(worldOf(system, { danger: 'high' }), saveOf());
+    expect(short).toEqual({
+      kind: 'short',
+      hours: 1,
+      gives: [fantasy ? '1–6 Hit points back' : '2 Stress back'],
+    });
+    expect(long).toEqual({
+      kind: 'long',
+      hours: 8,
+      gives: fantasy
+        ? ['all Hit points back', 'clears Poisoned']
+        : ['all Health and Stress back', 'clears Wounded and Bleeding'],
+    });
+    // A formula that can't be worked out doesn't stop the map loading.
+    const broken = JSON.parse(JSON.stringify(system));
+    broken.modules.combat.rests.short.restore = { health: 'nonsense +' };
+    expect(rests.viewOf(worldOf(broken), saveOf())[0].gives[0]).toMatch(/^some /);
+    // Had one: the same time the refusal names.
+    const had = saveOf({ time: 20 * clock.HOUR, rested: { long: 18 * clock.HOUR } });
+    const { from } = rests.viewOf(worldOf(system), had)[1];
+    expect(from).toBe(clock.timeView(42 * clock.HOUR).label);
+    expect(rests.rest(worldOf(system), had, 'long', { dice: faces(4) }).refused).toContain(from);
+    const tomorrow = { ...had, time: 42 * clock.HOUR };
+    expect(rests.viewOf(worldOf(system), tomorrow)[1].from).toBeUndefined();
   });
 
   test('somewhere dangerous, a roll can break it: no more time, nothing restored', () => {

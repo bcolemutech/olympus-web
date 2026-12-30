@@ -917,6 +917,7 @@
       level: 'town',
       busy: Boolean(state.turnInProgress),
       turn: town.turn,
+      carrying: (Loom.store.get().map || {}).carrying || null,
       before: function (built) {
         if (built.verb === 'walk') town.pending = { points: built.points };
       },
@@ -1185,6 +1186,7 @@
     herePoint: herePoint,
     selectHere: selectHere,
     tap: tap,
+    actionCtx: actionCtx,
     doubleTap: doubleTap,
     hover: hover,
     light: light,

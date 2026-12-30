@@ -8,7 +8,8 @@
  * action that breaks them, `params.crime: { law, kind }` (cleanCrime).
  * ADJUDICATE reads the crime (crimeOf: an attack on someone who isn't
  * hostile is violence, whatever INTERPRET said; a custom action an author
- * marked with a crime is that crime, L-756), and everyone with an active
+ * marked with a crime is that crime, L-756; so is taking what is someone's,
+ * or robbing the fallen, L-774), and everyone with an active
  * type that enforces the law (a guard's) who has the player in sight
  * responds (respond), through wary figures (../loom-modules/combat/wary.js):
  *
@@ -80,7 +81,8 @@ function cleanCrime(crime) {
  * The crime an action is, as ADJUDICATE rules it, or null: none for an
  * action turned down; an attack is violence when its target isn't hostile
  * (in `world`, as the save saw them before the turn), and no crime when they
- * are; a custom action carrying a crime (L-756) is that crime; anything else
+ * are; a custom action carrying a crime (L-756) is that crime, and so is what
+ * the rules say of taking something (L-774; ./item-actions.js); anything else
  * is what INTERPRET marked.
  */
 function crimeOf(proposedAction, resolution, world) {
@@ -104,6 +106,7 @@ function crimeOf(proposedAction, resolution, world) {
   if (resolution.custom && isObject(resolution.custom.crime)) {
     return cleanCrime(resolution.custom.crime);
   }
+  if (resolution.item) return cleanCrime(resolution.item.crime);
   return marked;
 }
 

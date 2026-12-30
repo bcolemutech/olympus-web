@@ -68,6 +68,18 @@
           <span aria-hidden="true">&#128970;</span>
           <span class="tab-label">Apps</span>
         </button>
+        <button
+          class="view-tab"
+          id="tab-audit"
+          type="button"
+          role="tab"
+          aria-selected="false"
+          aria-controls="panel-audit"
+          data-view="audit"
+        >
+          <span aria-hidden="true">&#128220;</span>
+          <span class="tab-label">Audit</span>
+        </button>
       </div>
 
       <!-- Users Panel -->
@@ -140,16 +152,31 @@
         <p class="panel-error hidden" id="apps-error"></p>
         <div class="apps-grid" id="apps-grid"></div>
       </div>
+
+      <!-- Audit Panel (S-407) -->
+      <div id="panel-audit" role="tabpanel" aria-labelledby="tab-audit" class="hidden">
+        <p class="panel-status hidden" id="audit-loading">Loading the log&hellip;</p>
+        <p class="panel-error hidden" id="audit-error"></p>
+        <ol class="audit-list" id="audit-list"></ol>
+        <div class="load-more-row">
+          <button class="btn-secondary hidden" id="audit-load-more" type="button">
+            Load more&hellip;
+          </button>
+        </div>
+      </div>
     </main>
 
     <!-- Shared header component -->
     <script src="/js/analytics.js"></script>
     <script src="/js/components/app-header.js"></script>
+    <script src="/js/strong-session.js"></script>
 
     <!-- App modules -->
     <script src="/apps/admin/js/state.js"></script>
+    <script src="/apps/admin/js/factors.js"></script>
     <script src="/apps/admin/js/users.js"></script>
     <script src="/apps/admin/js/apps-tab.js"></script>
+    <script src="/apps/admin/js/audit-tab.js"></script>
     <script src="/apps/admin/js/app.js"></script>
   </body>
 </html>

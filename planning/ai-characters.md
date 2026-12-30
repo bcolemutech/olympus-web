@@ -1,6 +1,6 @@
 # The Loom — AI Characters — Design Document v0.1
 
-**Status:** Decided (2026-10-11). The gap sheet (§3) is answered. Sub-issues are planned (§6) and are filed when this epic is next.
+**Status:** Decided (2026-10-11). The gap sheet (§3) is answered. Sub-issues are planned (§6) and are filed when this epic is next. **Added 2026-12-30** (CO7–CO9): how a party keeps together, what happens to a companion who falls, and that multiplayer waits for it. Found in L-770's hand test: the GM said a freed captive was travelling with the player, and she never arrived. The party stays here, last in Phase 8.
 **Project:** Olympus (`olympus-dfa00`)
 **Epic:** L-790 (#532)
 **Phase:** 8 — People and trade ([`roadmap.md`](./roadmap.md) §4), last.
@@ -79,14 +79,17 @@ Settled with the user through a questionnaire (2026-10-11), with follow-ups on g
 
 ### Companions
 
-| ID      | Question          | Decision                                                                                                                         |
-| ------- | ----------------- | -------------------------------------------------------------------------------------------------------------------------------- |
-| **CO1** | How someone joins | **Asked in conversation** (the GM decides, as a recorded change), or **hired** (mercenaries and guides, for coin per day)        |
-| **CO2** | How many          | **Up to three**                                                                                                                  |
-| **CO3** | What they do      | **Follow you everywhere, act on their own turn, take commands from the click menu, speak up now and then, carry things for you** |
-| **CO4** | How they leave    | **When told, when the story says so** (a recorded change), **or when hired help isn't paid**                                     |
-| **CO5** | Where they are    | **With you in this save, at home in every other save**                                                                           |
-| **CO6** | A Party panel     | **Yes:** portraits, condition, what they carry, commands                                                                         |
+| ID      | Question                        | Decision                                                                                                                                                 |
+| ------- | ------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **CO1** | How someone joins               | **Asked in conversation** (the GM decides, as a recorded change), or **hired** (mercenaries and guides, for coin per day)                                |
+| **CO2** | How many                        | **Up to three**                                                                                                                                          |
+| **CO3** | What they do                    | **Follow you everywhere, act on their own turn, take commands from the click menu, speak up now and then, carry things for you**                         |
+| **CO4** | How they leave                  | **When told, when the story says so** (a recorded change), **or when hired help isn't paid**                                                             |
+| **CO5** | Where they are                  | **With you in this save, at home in every other save**                                                                                                   |
+| **CO6** | A Party panel                   | **Yes:** portraits, condition, what they carry, commands                                                                                                 |
+| **CO7** | Staying together (2026-12-30)   | **The party travels as one,** except a companion told to wait, who stays there until picked up. Players' characters will too                             |
+| **CO8** | At 0 health (2026-12-30)        | **The world's death rule, as for the player:** knocked out and back on their feet after the fight where death is off, able to die for good where it's on |
+| **CO9** | Before multiplayer (2026-12-30) | **Yes: L-400 depends on it.** Players' characters will join the same party, so it is built to hold both                                                  |
 
 ### Cost and order
 
@@ -165,6 +168,9 @@ Settled with the user through a questionnaire (2026-10-11), with follow-ups on g
   - companions travel with you across the world map;
   - in town they arrive at the same place;
   - on battle maps they're placed beside your entry.
+  - one told to wait stays on that spot in this save, and joins again when you come back and ask (CO7).
+- **The story matches the game:** the GM may only tell of someone travelling with you once the recorded change is made, and COMMIT checks it. The save has one party, `save.companions`, with room for other players' characters beside them (CO9).
+- **Falling (CO8):** a companion at 0 health follows the world's `rules.death` and the system's down kind, as you do. One who dies leaves the party in this save.
 - **Acting:** on battle maps and in town they act in the NPC phase with the `follow` behaviour, or as commanded.
 - **Commands** from the click menu: Follow, Wait here, Go there, Stay close.
 - **Speaking up:** NARRATE may include one remark from a companion at most every five turns, with no extra call.
@@ -206,7 +212,7 @@ A companion follows the player out of town and onto a battle map, moves on their
 | L-792 | **Generic NPCs:** templates, placing figures, figures' memories and names in play, grading exemptions                                                | L-791, L-751 | Opus   |
 | L-793 | **Behaviours and the NPC phase:** behaviours and type defaults, MCP, NPCs moving by the rules after End turn, doors and keys, a behaviour criterion  | L-792, L-773 | Opus   |
 | L-794 | **Reactions:** notable turns, the scene call, checked reactions, the cost count                                                                      | L-793, L-753 | Opus   |
-| L-795 | **Companions:** joining and leaving, following across levels, commands, remarks, carrying, per save                                                  | L-794        | Opus   |
+| L-795 | **Companions:** joining and leaving, following across levels, waiting, falling, commands, remarks, carrying, per save                                | L-794        | Opus   |
 | L-796 | **Hiring and the Party panel:** hire for coin per day, unpaid leaving, the Party panel                                                               | L-795, L-762 | Sonnet |
 
 **Order (CS2):** L-791 first (memory and voice). Then L-792 to L-794 (acting in scenes), then L-795 and L-796 (companions).

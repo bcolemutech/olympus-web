@@ -19,6 +19,7 @@ process.env.GCLOUD_PROJECT = PROJECT;
 const crypto = require('crypto');
 const { BUILT_IN } = require('../functions/loom-canon/systems');
 const sheets = require('../functions/loom-canon/sheets');
+const { armed } = require('./helpers/weapons');
 
 const FANTASY = BUILT_IN['d20-fantasy'];
 const SCIFI = BUILT_IN['pool-scifi'];
@@ -191,7 +192,7 @@ describe.each(Object.keys(mockCases))('experience under %s', (id) => {
   });
 
   async function onTheMap(saveId) {
-    const sheet = sheets.defaultSheet(c.system);
+    const sheet = armed(c.system, sheets.defaultSheet(c.system));
     sheet.skills = { ...sheet.skills, ...(c.skills || {}) };
     await db
       .collection('loom_saves')
@@ -291,7 +292,7 @@ describe.each(Object.keys(mockCases))('experience under %s', (id) => {
         ownerUid: PLAYER.uid,
         worldId: 'shattered-coast',
         name: 'Voyage',
-        character: { name: 'Tam', sheet: sheets.defaultSheet(c.system) },
+        character: { name: 'Tam', sheet: armed(c.system, sheets.defaultSheet(c.system)) },
         location: 'widows-reach',
         createdAt: new Date(),
         updatedAt: new Date(),

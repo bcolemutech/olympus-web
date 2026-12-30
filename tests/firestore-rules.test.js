@@ -1445,7 +1445,9 @@ describe('apps — Firestore Security Rules', function () {
     });
 
     // User with admin: true custom claim
-    adminDb = testEnv.authenticatedContext('admin-user', { admin: true }).firestore();
+    adminDb = testEnv
+      .authenticatedContext('admin-user', { admin: true, passkey: true })
+      .firestore();
 
     // User with the apps: ['symposium'] claim but not admin
     appUserDb = testEnv.authenticatedContext('app-user', { apps: ['symposium'] }).firestore();
@@ -1468,6 +1470,11 @@ describe('apps — Firestore Security Rules', function () {
 
     it('allows read for an admin user without the app claim', async function () {
       await assertSucceeds(getDoc(doc(adminDb, 'apps', 'symposium')));
+    });
+
+    it('denies read for an admin signed in with only a password (S-406)', async function () {
+      var weak = testEnv.authenticatedContext('admin-user', { admin: true }).firestore();
+      await assertFails(getDoc(doc(weak, 'apps', 'symposium')));
     });
 
     it('denies read for an authenticated user with no claims', async function () {
@@ -1557,6 +1564,12 @@ describe('loom_* — Firestore Security Rules', function () {
         id: 'gate-guard',
         name: 'Gate guard',
         statBlock: { attributes: { STR: 12 } },
+      });
+      // An item with something to read in it (L-771).
+      await setDoc(doc(db, 'loom_worlds', 'world-001', 'items', 'letter'), {
+        id: 'letter',
+        name: 'A letter',
+        text: 'Meet me at the mill.',
       });
       // Maps inside maps (L-901): a map and a place in the new shape.
       await setDoc(doc(db, 'loom_worlds', 'world-001', 'maps', 'map_top'), {
@@ -1672,6 +1685,21 @@ describe('loom_* — Firestore Security Rules', function () {
       await assertFails(
         setDoc(doc(builderDb, 'loom_worlds', 'world-001', 'statBlocks', 'new-one'), { name: 'x' })
       );
+      await assertFails(setDoc(ref(loomDb), { name: 'x' }));
+    });
+  });
+
+  // The catalog of items (L-771): builders read it; nobody writes it but the
+  // server, and players never see it, so an unread letter stays unread.
+  describe('loom_worlds items', function () {
+    it('lets a builder read them, a player not at all, and no client write them', async function () {
+      var builderDb = testEnv
+        .authenticatedContext('builder-001', { apps: ['cartographer'] })
+        .firestore();
+      var ref = (d) => doc(d, 'loom_worlds', 'world-001', 'items', 'letter');
+      await assertSucceeds(getDoc(ref(builderDb)));
+      await assertFails(getDoc(ref(loomDb)));
+      await assertFails(setDoc(ref(builderDb), { id: 'letter', name: 'Changed' }));
       await assertFails(setDoc(ref(loomDb), { name: 'x' }));
     });
   });
@@ -1872,6 +1900,137 @@ describe('scriptorium_notes — Firestore Security Rules', function () {
   it('denies unauthenticated reads', async function () {
     await assertFails(getDoc(doc(unauthDb, 'scriptorium_notes', NOTE_ID)));
   });
+});
+
+describe('auth_passkeys and auth_challenges — Firestore Security Rules', function () {
+  const { deleteDoc } = require('firebase/firestore');
+  var testEnv;
+  var clients;
+
+  var OWNER_UID = 'keyholder-001';
+
+  beforeAll(async function () {
+    var hostAndPort = (process.env.FIRESTORE_EMULATOR_HOST || '127.0.0.1:8080').split(':');
+    testEnv = await initializeTestEnvironment({
+      projectId: PROJECT_ID,
+      firestore: {
+        rules: readFileSync(RULES_PATH, 'utf8'),
+        host: hostAndPort[0],
+        port: parseInt(hostAndPort[1], 10),
+      },
+    });
+    await testEnv.clearFirestore();
+    await testEnv.withSecurityRulesDisabled(async function (ctx) {
+      var db = ctx.firestore();
+      for (var name of ['auth_passkeys', 'auth_challenges']) {
+        await setDoc(doc(db, name, 'one'), { uid: OWNER_UID });
+      }
+    });
+    // Only the passkey functions (Admin SDK) use them: not the owner, nor an admin.
+    clients = {
+      owner: testEnv.authenticatedContext(OWNER_UID, { passkey: true }).firestore(),
+      admin: testEnv.authenticatedContext('admin-001', { admin: true }).firestore(),
+      nobody: testEnv.unauthenticatedContext().firestore(),
+    };
+  });
+
+  afterAll(async function () {
+    await testEnv.cleanup();
+  });
+
+  for (const name of ['auth_passkeys', 'auth_challenges']) {
+    for (const who of ['owner', 'admin', 'nobody']) {
+      it('denies ' + who + ' reading and writing ' + name, async function () {
+        var db = clients[who];
+        await assertFails(getDoc(doc(db, name, 'one')));
+        await assertFails(setDoc(doc(db, name, 'two'), { uid: OWNER_UID }));
+        await assertFails(updateDoc(doc(db, name, 'one'), { uid: 'someone-else' }));
+        await assertFails(deleteDoc(doc(db, name, 'one')));
+      });
+    }
+  }
+});
+
+describe('admin_audit — Firestore Security Rules', function () {
+  const { deleteDoc, collection, getDocs } = require('firebase/firestore');
+  var testEnv;
+  var clients;
+
+  beforeAll(async function () {
+    var hostAndPort = (process.env.FIRESTORE_EMULATOR_HOST || '127.0.0.1:8080').split(':');
+    testEnv = await initializeTestEnvironment({
+      projectId: PROJECT_ID,
+      firestore: {
+        rules: readFileSync(RULES_PATH, 'utf8'),
+        host: hostAndPort[0],
+        port: parseInt(hostAndPort[1], 10),
+      },
+    });
+    await testEnv.clearFirestore();
+    await testEnv.withSecurityRulesDisabled(async function (ctx) {
+      await setDoc(doc(ctx.firestore(), 'admin_audit', 'one'), {
+        action: 'access.set',
+        target: { uid: 'user-001' },
+      });
+    });
+    clients = {
+      admin: testEnv
+        .authenticatedContext('admin-001', { admin: true, passkey: true })
+        .firestore(),
+      // The same admin, with a code from an authenticator app as a second step.
+      adminByCode: testEnv
+        .authenticatedContext('admin-001', {
+          admin: true,
+          firebase: { sign_in_provider: 'password', sign_in_second_factor: 'totp' },
+        })
+        .firestore(),
+      // With only a password.
+      weakAdmin: testEnv
+        .authenticatedContext('admin-001', {
+          admin: true,
+          passkey: false,
+          firebase: { sign_in_provider: 'password' },
+        })
+        .firestore(),
+      strongUser: testEnv.authenticatedContext('user-002', { passkey: true }).firestore(),
+      // The one an entry is about, and an app's admin, are not Olympus admins.
+      target: testEnv.authenticatedContext('user-001', { apps: ['admin'] }).firestore(),
+      appAdmin: testEnv
+        .authenticatedContext('chief-001', {
+          apps: ['palaestra'],
+          roles: { palaestra: 'admin' },
+          passkey: true,
+        })
+        .firestore(),
+      nobody: testEnv.unauthenticatedContext().firestore(),
+    };
+  });
+
+  afterAll(async function () {
+    await testEnv.cleanup();
+  });
+
+  for (const who of ['admin', 'adminByCode']) {
+    it('lets an ' + who + ' read and list it', async function () {
+      await assertSucceeds(getDoc(doc(clients[who], 'admin_audit', 'one')));
+      await assertSucceeds(getDocs(collection(clients[who], 'admin_audit')));
+    });
+  }
+
+  for (const who of ['weakAdmin', 'strongUser', 'target', 'appAdmin', 'nobody']) {
+    it('denies ' + who + ' reading it', async function () {
+      await assertFails(getDoc(doc(clients[who], 'admin_audit', 'one')));
+      await assertFails(getDocs(collection(clients[who], 'admin_audit')));
+    });
+  }
+
+  for (const who of ['admin', 'target', 'nobody']) {
+    it('denies ' + who + ' writing it', async function () {
+      await assertFails(setDoc(doc(clients[who], 'admin_audit', 'two'), { action: 'made-up' }));
+      await assertFails(updateDoc(doc(clients[who], 'admin_audit', 'one'), { action: 'other' }));
+      await assertFails(deleteDoc(doc(clients[who], 'admin_audit', 'one')));
+    });
+  }
 });
 
 describe('mcp_* — Firestore Security Rules', function () {
