@@ -138,7 +138,7 @@ describe('the built-in systems', () => {
     expect(SCIFI.checks.formula).toBe('count((attribute + rank)d10, >= 7)');
     expect(SCIFI.checks.ladder.map((r) => r.value)).toEqual([1, 2, 3, 4, 5]);
     expect(SCIFI.sheet.resources.map((r) => r.id)).toEqual(['health', 'stress']);
-    expect(SCIFI.words).toMatchObject({ ship: 'Hull', currency: 'Credits' });
+    expect(SCIFI.words).toMatchObject({ ship: 'Hull' });
     expect(SCIFI.gmNotes).not.toBe('');
   });
 });

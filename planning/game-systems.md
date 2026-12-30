@@ -130,7 +130,7 @@ Settled with the user (2026-10-16) before L-810's stories were filed; every answ
 
 - **A system** is a document in a new `loom_systems` collection (server only; read through the Loom's functions and the Cartographer connector):
   - `id`, `name`, `version` (a number raised on each change), `credits` (licences and sources, SY6);
-  - `words`: names for the things the Loom shows (`health: 'Hull'`, `currency: 'Credits'`);
+  - `words`: names for the things the Loom shows (`health: 'Hull'`). Money is named by the world (L-761), not here;
   - `sheet`: its attributes, resources, level and optional parts (§4.2);
   - `checks`: the check formula, degree mapping and difficulty ladder (§4.4);
   - `creation`: the method and its settings (§4.5);

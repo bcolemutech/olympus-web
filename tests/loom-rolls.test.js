@@ -192,8 +192,8 @@ jest.mock('../functions/gemini', () => ({
 }));
 
 describe.each([
-  ['d20-fantasy', FANTASY, 'Easy', [10], ['Hit points', 'Gold']],
-  ['pool-scifi', SCIFI, 'Moderate', [9, 2, 2], ['Hull', 'Credits', 'Stress']],
+  ['d20-fantasy', FANTASY, 'Easy', [10], ['Hit points']],
+  ['pool-scifi', SCIFI, 'Moderate', [9, 2, 2], ['Hull', 'Stress']],
 ])('NARRATE under %s', (id, system, rung, faces, words) => {
   const path = require('path');
   const functionsDir = path.resolve(__dirname, '../functions');
@@ -251,6 +251,8 @@ describe.each([
     // A world with no brief has no BRIEF line (L-711).
     expect(systemInstruction).not.toContain('BRIEF:');
     for (const word of words) expect(systemInstruction).toContain(`"${word}"`);
+    // Money is the world's coins, not a word of the system's (L-761).
+    expect(systemInstruction).not.toContain('currency is called');
     expect(systemInstruction).toContain('Success at a cost: it works, but it costs something');
     expect(systemInstruction).toContain('GM notes for this system: ' + system.gmNotes);
     expect(userMessage).toContain('ROLL (final):\n' + answer.roll.line + ' = ');

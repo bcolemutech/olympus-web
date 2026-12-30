@@ -221,6 +221,9 @@ async function readFirestoreWorld(db, worldId, meta) {
     // catalog is `items`; a new character's gear, `rules.startingItems`.
     carry: meta.carry || null,
     itemKinds: Array.isArray(meta.itemKinds) ? meta.itemKinds : [],
+    // Its money (L-761; ./currency.js): which items are its coins, and what a
+    // new character has; null, a world without any.
+    currency: meta.currency || null,
   };
   ENTITY_COLLECTIONS.forEach(function (name, i) {
     world[name] = {};

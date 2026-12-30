@@ -130,7 +130,7 @@ async function intake(params) {
 }
 
 // A save from before items (L-772) has its list of names turned into them, and
-// one begun before its world set any starting gear is given it, once: both on
+// one begun before its world set any starting gear or money is given it, once: on
 // its next turn, whatever that is, in a transaction of their own so that two
 // turns at once can't give it twice. Returns the save as it now is.
 async function settleItems(saveRef, stored, world) {

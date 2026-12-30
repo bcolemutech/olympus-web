@@ -9,7 +9,8 @@
  *
  *   Item
  *     id, name       the name unique in the world: a lock's key may name it
- *     kind           one of KINDS, or one of the world's own (`world.itemKinds`)
+ *     kind           one of KINDS, or one of the world's own (`world.itemKinds`);
+ *                    `coin` only as one of its currency's
  *     description
  *     value          in the world's smallest coin (L-760), a whole number
  *     weight         in the world's unit (`world.carry.unit`)
@@ -41,6 +42,8 @@
  *     itemKinds      [{ id, name }]  kinds of its own, beside KINDS
  *     rules.startingItems  [{ itemId, qty, slot? }]  a new character's gear
  *
+ *     currency       its money (L-761; ./currency.js): which items are its coins
+ *
  * An item that once fitted its system and no longer does is a misfit (SY2):
  * it stays, is listed as one, and gives no numbers until it is fixed.
  *
@@ -64,9 +67,13 @@ const KINDS = Object.freeze(
     ['document', 'Document'],
     ['treasure', 'Treasure'],
     ['trade-goods', 'Trade goods'],
+    ['coin', 'Coin'],
     ['other', 'Other'],
   ].map(([id, name]) => Object.freeze({ id, name }))
 );
+// What a coin can't have: it is only money, many to a stack.
+const NOT_COINS = ['unique', 'slot', 'hands', 'capacity', 'attack', 'ammo', 'modifiers', 'use'];
+const COIN = 'coin';
 const UNITS = Object.freeze(['lb', 'kg']);
 // It starts with a letter, since a weapon's attack takes it as its own id.
 const ID = /^[a-z][a-z0-9-]{0,39}$/;
@@ -108,6 +115,9 @@ function kindsOf(world) {
   const own = world && Array.isArray(world.itemKinds) ? world.itemKinds : [];
   return KINDS.concat(own);
 }
+
+/** The kinds a soft item may be: not a coin, since money is the catalog's. */
+const softKindsOf = (world) => kindsOf(world).filter((k) => k.id !== COIN);
 
 /** A world's items that aren't retired, by name. */
 function liveItems(world) {
@@ -270,6 +280,12 @@ function validateItem(system, item, { items = {}, kinds = KINDS } = {}) {
   if (typeof item.stackable !== 'boolean') errors.push('stackable must be true or false.');
   if (item.unique !== undefined && typeof item.unique !== 'boolean') {
     errors.push('unique must be true or false.');
+  }
+  if (item.kind === COIN) {
+    const extra = NOT_COINS.filter((key) => item[key]);
+    if (extra.length) errors.push(`A coin is only money: it has no ${extra.join(', ')}.`);
+    if (item.stackable === false) errors.push('A coin must be stackable.');
+    if (item.value === 0) errors.push('A coin must be worth 1 or more.');
   }
   if (item.unique && item.stackable) errors.push("A unique item can't be stackable: there is one.");
 
@@ -445,6 +461,7 @@ function usersOf(world, id) {
 
 module.exports = {
   KINDS,
+  COIN,
   UNITS,
   ID,
   FIELDS,
@@ -453,7 +470,9 @@ module.exports = {
   MAX_TEXT,
   MAX_VALUE,
   MAX_WEIGHT,
+  MAX_QTY,
   kindsOf,
+  softKindsOf,
   liveItems,
   itemOf,
   nameKey,

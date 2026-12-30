@@ -16,7 +16,8 @@
  * A save from before this holds a list of names, `character.inventory`: each
  * reads as a soft item in the pack, weighing nothing (IV12), and is written
  * so on its next turn (`settle`), which is also when a save begun before its
- * world set any starting gear is given it, once (`character.geared`; RI10).
+ * world set any starting gear is given it, once (`character.geared`; RI10), and
+ * its starting money the same (`character.funded`; L-761, RC6).
  *
  * What it weighs, against what the character can carry (RI7): their own
  * `carryLimit`, else the world's `carry.limit`, a number or a formula over
@@ -42,6 +43,7 @@
 
 const formula = require('../../loom-canon/formula');
 const items = require('../../loom-canon/items');
+const currency = require('../../loom-canon/currency');
 const { systemOf } = require('../../loom-canon/checks');
 const sheets = require('../../loom-canon/sheets');
 const apRules = require('../../loom-canon/ap');
@@ -139,19 +141,25 @@ function withGear(world, list) {
 
 /**
  * The parts of a save's character this story changes, as its next turn has
- * them: `{ items, geared? }`, or null when there is nothing to do. An old
- * list of names becomes items; and the world's starting gear is given once,
- * the first time there is any, and never again (`geared`), whatever becomes
- * of it.
+ * them: `{ items, geared?, funded? }`, or null when there is nothing to do.
+ * An old list of names becomes items; and the world's starting gear is given
+ * once, the first time there is any, and never again (`geared`), whatever
+ * becomes of it. Its starting money is too, apart from the gear (`funded`):
+ * most worlds have set the one before the other.
  */
 function settle(world, save) {
   const character = save && save.character;
   if (!character) return null;
   const starting = ((world && world.rules) || {}).startingItems;
   const gear = !character.geared && Array.isArray(starting) && starting.length > 0;
-  if (Array.isArray(character.items) && !gear) return null;
-  const list = itemsOf(save);
-  return gear ? { items: withGear(world, list), geared: true } : { items: list };
+  const coins = character.funded ? [] : currency.startingOf(world);
+  if (Array.isArray(character.items) && !gear && !coins.length) return null;
+  const list = gear ? withGear(world, itemsOf(save)) : itemsOf(save);
+  return {
+    items: coins.reduce((out, coin) => add(world, out, coin), list),
+    ...(gear ? { geared: true } : {}),
+    ...(coins.length ? { funded: true } : {}),
+  };
 }
 
 /**

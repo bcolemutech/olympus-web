@@ -1,6 +1,6 @@
 # The Loom — Currency — Design Document v0.1
 
-**Status:** Decided (2026-10-11); **refreshed 2026-12-30** (§3.1), since items, custom actions and the GM's recorded changes have all shipped since. Sub-issues L-761 to L-766 filed (§6). L-761 is next.
+**Status:** Decided (2026-10-11); **refreshed 2026-12-30** (§3.1), since items, custom actions and the GM's recorded changes have all shipped since. Sub-issues L-761 to L-766 filed (§6). **L-761 built 2026-12-30:** a world's coins and starting money, over MCP. L-762 is next.
 **Project:** Olympus (`olympus-dfa00`)
 **Epic:** L-760 (#529)
 **Phase:** 8 — People and trade ([`roadmap.md`](./roadmap.md) §4). **Second of the trade epics:** after inventory (L-770), before businesses (L-780).
@@ -71,19 +71,19 @@ Put to the user before L-761. Items marked † took the recommendation without a
 
 ### 4.1 A world's currency
 
-- **`world.currency`** is `{ denominations: [{ itemId, plural }], starting }`, in the order of their values. A world without one has no money, and plays as before.
-  - Each coin is a catalog item of the new kind `coin`: stackable, with its name, value, weight and picture as any item's.
+- **`world.currency`** is `{ denominations: [{ itemId, name, plural }], starting }`. `name` and `plural` are what an amount calls the coin ("3 pennies"), apart from the item's own name ("Stapland silver penny"). A world without a currency has no money, and plays as before.
+  - Each coin is a catalog item of the new kind `coin`: stackable, with its value, weight and picture as any item's, and nothing worn, wielded or used. Its worth is kept only there. A soft item can't be a coin.
   - Values are in the smallest coin, which is worth 1, and each is a whole multiple of the next smaller (CU1).
   - `starting` is an amount in the smallest coin.
-- **`set_currency`** (MCP) sets it, making each coin's item or taking over one there is (RC7). A coin's kind and value change only through it, and a coin can't be retired while it is one.
+- **`set_currency`** (MCP) sets it, making each coin's item or taking over one there is (RC7). A coin's kind and value change only through it, and a coin can't be retired while it is one. One left out of the list goes back to being treasure, worth what it was. `copy_items` leaves another world's coins behind.
 - **Prices and values** everywhere are amounts in the smallest coin.
-- **One module** turns an amount into the fewest coins, and into words.
+- **One module** (`functions/loom-canon/currency.js`) turns an amount into the fewest coins, and into words.
 
 ### 4.2 Purses
 
 - **A purse** is every coin someone carries (CU3), in the pack or in a carried bag. The player's are in `save.character.items`. Someone else's are in their `carries`, and once a save changes them, in `save.carried`.
 - **Coins received** join a stack of theirs, else go in the pack.
-- **Starting money** is given as the fewest coins, once, marked on the save apart from `geared` (RC6).
+- **Starting money** is given as the fewest coins, once, marked on the save (`character.funded`) apart from `geared` (RC6).
 - **Coins count toward weight**, and can be picked up, dropped, robbed and searched for, like any item.
 
 ### 4.3 Paying and change

@@ -1708,7 +1708,7 @@ exports.loomCreateSave = onCall(async (request) => {
       name: characterName.trim(),
       sheet,
       ...(token ? { token } : {}),
-      // Their world's starting gear (L-772), worn where it says.
+      // Their world's starting gear (L-772), worn where it says, and money (L-761).
       ...carried.settle(canonWorld, { character: { sheet } }),
     },
     location: canonWorld.rules && canonWorld.rules.startingLocationId,

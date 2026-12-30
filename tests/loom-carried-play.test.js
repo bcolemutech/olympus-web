@@ -46,8 +46,10 @@ const mockItems = {
     text: 'Meet me at the mill.',
   },
   anvil: { ...mockBase, id: 'anvil', name: 'Anvil', kind: 'other', weight: 50 },
+  copper: { ...mockBase, id: 'copper', name: 'Copper', kind: 'coin', value: 1, stackable: true },
+  crown: { ...mockBase, id: 'crown', name: 'Crown', kind: 'coin', value: 20, stackable: true },
 };
-const mockState = { id: 'd20-fantasy', startingItems: undefined };
+const mockState = { id: 'd20-fantasy', startingItems: undefined, currency: null };
 jest.mock('../functions/loom-canon', () => {
   const real = jest.requireActual('../functions/loom-canon');
   const { COAST } = jest.requireActual('./helpers/coast');
@@ -61,6 +63,7 @@ jest.mock('../functions/loom-canon', () => {
         system: mockSystems[mockState.id],
         items: mockItems,
         carry: { unit: 'lb', limit: 40 },
+        currency: mockState.currency,
         rules: {
           ...COAST.rules,
           ...(mockState.startingItems ? { startingItems: mockState.startingItems } : {}),
@@ -106,12 +109,25 @@ afterAll(async () => {
   functionsTest.cleanup();
 });
 
+const MONEY = {
+  denominations: [
+    { itemId: 'copper', name: 'copper', plural: 'coppers' },
+    { itemId: 'crown', name: 'crown', plural: 'crowns' },
+  ],
+  starting: 45,
+};
+const PURSE = [
+  ['crown', 2],
+  ['copper', 5],
+];
+
 describe.each(Object.keys(mockSystems))('a save’s items in play under %s', (id) => {
   const system = mockSystems[id];
   const prices = apRules.pricesOf(system, sheets.defaultSheet(system));
   beforeEach(() => {
     mockState.id = id;
     mockState.startingItems = undefined;
+    mockState.currency = null;
   });
 
   // The player at `cell` on the vault, their character as stored by the time
@@ -199,6 +215,35 @@ describe.each(Object.keys(mockSystems))('a save’s items in play under %s', (id
     await ref.update({ 'character.items': [] });
     await play(ref, { verb: 'end-turn' });
     expect(await held(ref)).toEqual([]);
+  });
+
+  test('a new game begins with its world’s starting money (L-761)', async () => {
+    mockState.currency = MONEY;
+    const { saveId } = await loomCreateSave.run({
+      data: { worldId: WORLD, name: 'Rich', characterName: 'Tam' },
+      auth: PLAYER,
+    });
+    const { character } = await saved(db.collection('loom_saves').doc(saveId));
+    expect(character).toMatchObject({ funded: true });
+    expect(character.items.map((e) => [e.itemId, e.qty])).toEqual(PURSE);
+  });
+
+  test('money set after a save began is given once, though its gear was before', async () => {
+    const ref = await standing('poor', { x: 1, y: 6 }, { items: [], geared: true });
+    const purse = async () => (await saved(ref)).character.items.map((e) => [e.itemId, e.qty]);
+    await play(ref, { verb: 'end-turn' });
+    expect(await purse()).toEqual([]);
+    mockState.currency = MONEY;
+    // Seen before then, and given once by two turns at once.
+    expect((await viewOf(ref)).carrying.items.map((i) => i.name)).toEqual(['Crown', 'Copper']);
+    await Promise.allSettled([
+      play(ref, { verb: 'move', cell: { x: 2, y: 6 } }),
+      play(ref, { verb: 'move', cell: { x: 2, y: 5 } }),
+    ]);
+    expect(await purse()).toEqual(PURSE);
+    await ref.update({ 'character.items': [] });
+    await play(ref, { verb: 'end-turn' });
+    expect(await purse()).toEqual([]);
   });
 
   test('over the limit a step costs double, as the page was told', async () => {
