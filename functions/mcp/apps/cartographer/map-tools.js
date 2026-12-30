@@ -13,6 +13,7 @@ const mapAreas = require('../../../loom-canon/map-areas');
 const apRules = require('../../../loom-canon/ap');
 const hazards = require('../../../loom-canon/hazards');
 const { systemOf } = require('../../../loom-canon/checks');
+const customRules = require('../../../loom-canon/custom-actions');
 const {
   worldId,
   entityId,
@@ -513,6 +514,15 @@ function checkMap(world, id, def) {
           'stepping onto an exit leaves by it, so move the feature.'
       );
     }
+  }
+  // A price its features' actions are given needs money, and someone to be paid
+  // (L-762). One already there stands, whatever has become of them since.
+  const before = ((world.battleMaps || {})[id] || {}).features || [];
+  for (const f of def.features) {
+    const had = JSON.stringify((before.find((b) => b.id === f.id) || {}).actions);
+    if (JSON.stringify(f.actions) === had) continue;
+    const problems = (f.actions || []).flatMap((a) => customRules.priceProblems(world, a));
+    if (problems.length) throw new ToolError(`The feature "${f.id}": ${problems.join(' ')}`);
   }
   // Exits to other maps (or this one) lead to entries that exist.
   for (const e of def.exits) {

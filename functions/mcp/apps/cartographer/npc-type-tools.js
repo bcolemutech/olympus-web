@@ -4,6 +4,7 @@ const { z } = require('zod');
 const { FieldValue } = require('firebase-admin/firestore');
 const { ToolError } = require('../../registry');
 const npcTypes = require('../../../loom-canon/npc-types');
+const currency = require('../../../loom-canon/currency');
 const { systemOf } = require('../../../loom-canon/checks');
 const { worldId, typeId, challenge } = require('./schemas');
 
@@ -54,6 +55,14 @@ const entry = z
           'default: { rumours: "Tells only rumours about the smugglers." }. It must be one the ' +
           'type offers (interactions).'
       ),
+    interactionPrices: z
+      .partialRecord(z.enum(Object.keys(npcTypes.INTERACTIONS)), z.number())
+      .optional()
+      .describe(
+        'What one of the interactions it offers costs (L-762), paid to the person asked, in the ' +
+          'world’s smallest coin: { blessing: 10 }. The world needs its coins first ' +
+          '(set_currency). Left out, asking is free.'
+      ),
     enforcesLaw: z
       .boolean()
       .optional()
@@ -84,6 +93,9 @@ function typeRow(world, type) {
     ...(Object.keys(type.interactionRules || {}).length
       ? { interactionRules: type.interactionRules }
       : {}),
+    ...(Object.keys(type.interactionPrices || {}).length
+      ? { interactionPrices: type.interactionPrices }
+      : {}),
     ...(type.enforcesLaw ? { enforcesLaw: true } : {}),
     ...(type.challenge ? { challenge: type.challenge } : {}),
     rules: type.rules,
@@ -103,7 +115,7 @@ function npcTypeTools({ writer }) {
         ') renamed, hidden or given other rules, and types of the world’s own added. A type ' +
         'says what its people offer in the click menu (interactions: rumours, way, work, ' +
         'blessing; each answered from the lore its person would know, and its rule changed per ' +
-        'type with interactionRules) and how the game master plays them (rules); one that enforcesLaw makes its ' +
+        'type with interactionRules, its price with interactionPrices) and how the game master plays them (rules); one that enforcesLaw makes its ' +
         'people respond to crimes, with its challenge. `set` gives each type’s settings, by ' +
         'id, whole (they replace what the world had for it); a world’s own is marked custom: ' +
         'true and needs a label. `remove` takes a world’s own away (refused while anyone has ' +
@@ -129,6 +141,15 @@ function npcTypeTools({ writer }) {
           const remove = args.remove || [];
           if (!Object.keys(set).length && !remove.length) {
             throw new ToolError('Give something to set or remove.');
+          }
+          const costly = Object.keys(set).filter(
+            (id) => Object.keys(set[id].interactionPrices || {}).length
+          );
+          if (costly.length && !currency.coinsOf(world).length) {
+            throw new ToolError(
+              `${costly.join(', ')}: this world has no money to pay a price in. set_currency ` +
+                'gives it its coins.'
+            );
           }
           for (const id of remove) {
             const own = (world.npcTypes || {})[id];

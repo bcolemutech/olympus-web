@@ -299,6 +299,7 @@ async function commitTurn(params) {
       ? story.apply(here, save, itemChanges, {
           present,
           ruled: Boolean(resolution.item),
+          paid: (resolution.payments || []).length > 0,
           // What a fall leaves behind lies where they fell, not where they
           // were carried to and woke (L-778).
           fell: (resolution.fallen && resolution.fallen.at) || null,

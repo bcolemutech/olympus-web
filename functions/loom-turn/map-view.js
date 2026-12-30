@@ -581,7 +581,8 @@ function combatView(canonWorld, save) {
 
 /**
  * The custom actions a thing's menu offers (L-743; click-actions.md §4.4):
- * `{ actions: [{ id, label, category, cost? }] }`, or nothing. On a battle
+ * `{ actions: [{ id, label, category, cost?, price? }] }`, or nothing, `price`
+ * what it costs in the world's coins (L-762; ./custom.js viewOf). On a battle
  * map `cost` is what this character pays (their traits and conditions in
  * it, the action's own `ap` or the system's price for using an object),
  * left out with AP off. Never the rule or what it requires (A5).

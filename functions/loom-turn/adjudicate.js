@@ -2052,8 +2052,9 @@ function evaluateAction(proposedAction, characterState, dice, canonWorld) {
 // A custom action (L-743; planning/click-actions.md §4.4): one an author
 // gave a character, a place or a feature, chosen from the click menu.
 // Turned down plainly, spending nothing, when its target isn't there, is out
-// of sight or reach, or what it requires isn't met; otherwise paid for like
-// using an object, and its rule handed to NARRATE for the GM to play out.
+// of sight or reach, what it requires isn't met or its price is more than they
+// have (L-762); otherwise paid for like using an object, its price taken, and
+// its rule handed to NARRATE for the GM to play out.
 function evaluateCustom(proposedAction, characterState, canonWorld) {
   const customs = require('./custom');
   const plain = (line) => ({ ...blocked(line), plain: true });
@@ -2074,11 +2075,13 @@ function evaluateCustom(proposedAction, characterState, canonWorld) {
     longKey(proposedAction)
   );
   if (paid.refused) return plain(paid.refused);
+  const charged = customs.charge(canonWorld, characterState, located, action);
   const label = action.label.charAt(0).toLowerCase() + action.label.slice(1);
   return {
     outcome: 'success',
-    mutations: paid.free ? [] : [turnSet(paid.turn)],
-    constraints: droppedLines(paid).concat(['You ' + label + '.']),
+    mutations: (paid.free ? [] : [turnSet(paid.turn)]).concat(charged ? charged.mutations : []),
+    constraints: droppedLines(paid).concat(['You ' + label + '.'], charged ? [charged.line] : []),
+    ...(charged ? { payments: [charged.payment] } : {}),
     custom: {
       label: action.label,
       on: located.name,
@@ -2873,6 +2876,9 @@ function evaluate(
       : {}),
     // A custom action used (L-743) and its rule, for the GM.
     ...(resolution.custom ? { custom: Object.freeze({ ...resolution.custom }) } : {}),
+    // Money that changed hands by the rules (L-762), for the record, and so that
+    // the GM telling it doesn't charge for it again.
+    ...(resolution.payments ? { payments: Object.freeze(resolution.payments.slice()) } : {}),
     // What was done with an item (L-774), so that the GM telling it doesn't do
     // it again (L-776).
     ...(resolution.item ? { item: Object.freeze({ act: resolution.item.act }) } : {}),

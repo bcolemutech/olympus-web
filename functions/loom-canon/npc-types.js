@@ -14,6 +14,8 @@
  *   rules?         text for the GM, in place of the built-in's
  *   hidden?        true: not used in this world (a priest in a godless one)
  *   interactions?  what it offers, from INTERACTIONS, in place of the built-in's
+ *   interactionPrices? { interaction: amount }: what one it offers costs, in
+ *                      the world's smallest coin, paid to the person (L-762)
  *   interactionRules?  { interaction: rule }: the GM's rule for one it offers,
  *                  in place of the default (L-754)
  *   enforcesLaw?   whether its people respond to crimes (a guard's does)
@@ -46,6 +48,8 @@
  *
  * Pure.
  */
+
+const { MAX_VALUE } = require('./items');
 
 const ID = /^[a-z0-9][a-z0-9-]{0,39}$/;
 const MAX_LABEL = 40;
@@ -118,6 +122,11 @@ const INTERACTIONS = Object.freeze({
       'keeping with their faith and manner: a blessing is words and a gesture. This is ' +
       'told in narration only: it heals nothing and gives no bonus, and no coin or gift is ' +
       'taken.',
+    // One with a price (L-762).
+    paidRule:
+      'The player pays for a blessing or healing. Give it in the character’s own voice, in ' +
+      'keeping with their faith and manner: a blessing is words and a gesture. This is told ' +
+      'in narration only: it heals nothing and gives no bonus.',
   },
 });
 
@@ -271,6 +280,15 @@ function ruleOverrides(given) {
   return out;
 }
 
+// A world's prices per interaction for a type (L-762): the valid ones.
+const goodPrice = (n) => Number.isInteger(n) && n >= 1 && n <= MAX_VALUE;
+function pricesFor(given) {
+  if (!isObject(given)) return {};
+  return Object.fromEntries(
+    Object.entries(given).filter(([id, amount]) => INTERACTIONS[id] && goodPrice(amount))
+  );
+}
+
 /** A type resolved: the built-in with the world's entry over it, or a world's own. */
 function resolve(id, builtIn, own) {
   const entry = isObject(own) ? own : {};
@@ -284,6 +302,7 @@ function resolve(id, builtIn, own) {
       ? entry.interactions.filter((i) => INTERACTIONS[i])
       : copy(base.interactions || []),
     interactionRules: ruleOverrides(entry.interactionRules),
+    interactionPrices: pricesFor(entry.interactionPrices),
     enforcesLaw:
       typeof entry.enforcesLaw === 'boolean' ? entry.enforcesLaw : Boolean(base.enforcesLaw),
     builtIn: Boolean(builtIn),
@@ -335,7 +354,7 @@ function lawChallengeOf(world, person) {
  * label, category: 'talk', rule, interaction, knows: ['lore'|'places'] }`,
  * each once, from `types` (their active types, primary first, less any set
  * aside in the save) in order, a type's own rule for it in place of the
- * default.
+ * default, and with its `price` when the type sets one (L-762).
  */
 function interactionActions(types) {
   const out = [];
@@ -345,11 +364,13 @@ function interactionActions(types) {
       const base = INTERACTIONS[name];
       if (!base || seen.has(name)) continue;
       seen.add(name);
+      const amount = (type.interactionPrices || {})[name];
       out.push({
         id: 'ask-' + name,
         label: base.label,
         category: 'talk',
-        rule: (type.interactionRules || {})[name] || base.rule,
+        rule: (type.interactionRules || {})[name] || (amount && base.paidRule) || base.rule,
+        ...(amount ? { price: { amount } } : {}),
         interaction: name,
         knows: ['lore', 'places'].filter((k) => base[k]),
       });
@@ -432,6 +453,7 @@ const ENTRY_FIELDS = [
   'hidden',
   'interactions',
   'interactionRules',
+  'interactionPrices',
   'enforcesLaw',
   'challenge',
   'custom',
@@ -500,13 +522,36 @@ function checkEntry(id, entry, system) {
       }
     }
   }
+  const offered = Array.isArray(entry.interactions)
+    ? entry.interactions
+    : (BUILT_IN_BY_ID[id] || {}).interactions || [];
+  if (entry.interactionPrices !== undefined) {
+    if (!isObject(entry.interactionPrices)) {
+      problems.push(`${at}.interactionPrices must be { interaction: amount }.`);
+    } else {
+      for (const [i, amount] of Object.entries(entry.interactionPrices)) {
+        if (!INTERACTIONS[i]) {
+          problems.push(
+            `${at}.interactionPrices: no interaction "${i}" (${Object.keys(INTERACTIONS).join(', ')}).`
+          );
+        } else if (!offered.includes(i)) {
+          problems.push(
+            `${at}.interactionPrices: ${at} doesn't offer "${i}": add it to interactions first.`
+          );
+        }
+        if (!goodPrice(amount)) {
+          problems.push(
+            `${at}.interactionPrices.${i} must be a whole number of the smallest coin, from 1 ` +
+              `to ${MAX_VALUE}.`
+          );
+        }
+      }
+    }
+  }
   if (entry.interactionRules !== undefined) {
     if (!isObject(entry.interactionRules)) {
       problems.push(`${at}.interactionRules must be { interaction: rule }.`);
     } else {
-      const offered = Array.isArray(entry.interactions)
-        ? entry.interactions
-        : (BUILT_IN_BY_ID[id] || {}).interactions || [];
       for (const [i, rule] of Object.entries(entry.interactionRules)) {
         if (!INTERACTIONS[i]) {
           problems.push(

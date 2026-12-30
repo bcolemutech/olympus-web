@@ -228,6 +228,26 @@ const customAction = z
       .max(custom.MAX_AP)
       .optional()
       .describe('Its own cost in action points on a battle map, in place of using an object’s.'),
+    price: z
+      .strictObject({
+        amount: z
+          .number()
+          .describe('In the world’s smallest coin (get_world shows its currency), 1 or more.'),
+        to: z
+          .string()
+          .regex(/^[A-Za-z0-9_-]{1,80}$/)
+          .optional()
+          .describe(
+            'For a place or a feature: the character it is paid to (id from get_world); left ' +
+              'out, nobody. On a character, they are paid themselves: leave it out.'
+          ),
+      })
+      .optional()
+      .describe(
+        'What it costs in money (L-762): { amount, to? }. The menu shows it in the world’s ' +
+          'coins, greyed when the player can’t pay; the rules take it exactly, with change, and ' +
+          'the game master is told it is paid. The world needs its coins first (set_currency).'
+      ),
     crime: z
       .strictObject({
         law: z.string().trim().min(1).max(custom.MAX_CRIME_LAW),
@@ -240,7 +260,7 @@ const customAction = z
           'player, or turns hostile at violence ("Pocket the purse": { law: "theft" }).'
       ),
   })
-  .describe('A custom action: { id, label, category?, rule, requires?, ap?, crime? }.');
+  .describe('A custom action: { id, label, category?, rule, requires?, ap?, price?, crime? }.');
 const customActions = z.array(customAction).max(custom.MAX_ACTIONS);
 
 // NPC types (L-751; loom-canon/npc-types.js): what a character or a group of

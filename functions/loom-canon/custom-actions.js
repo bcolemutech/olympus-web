@@ -12,7 +12,7 @@
  *                 interest (a location)
  *   features      `actions` on a battle map's feature
  *
- * An action is `{ id, label, category?, rule, requires?, ap?, crime? }`:
+ * An action is `{ id, label, category?, rule, requires?, ap?, price?, crime? }`:
  *
  *   id          lowercase letters, digits and dashes, unique on its thing
  *   label       what the menu says: "Pull the lever"
@@ -24,6 +24,10 @@
  *               { door: { map, id, state } } a door in a state
  *   ap          its own cost on a battle map, in place of the system's for
  *               using an object
+ *   price       what it costs in money (L-762; planning/currency.md §4.4):
+ *               { amount, to? }, the amount in the world's smallest coin, paid
+ *               to the person it is on, else to the character `to`, else to
+ *               nobody. In a world with no money it costs nothing
  *   crime       the law it breaks (L-756; planning/npc-types.md §4.4):
  *               { law, kind? }, kind violence or other (the default), as
  *               INTERPRET marks a typed one, so a click can be a theft that
@@ -36,9 +40,14 @@
  *   find(thing, id)       one by id, or null
  *   forPlayer(action)     what the page is sent: { id, label, category }
  *   requirementOf(action) { item } | { door } | null
+ *   priceProblems(world, action, { person })
+ *                         what the world says against its price
  *
  * Pure.
  */
+
+const currency = require('./currency');
+const { MAX_VALUE } = require('./items');
 
 const TARGETS = Object.freeze(['character', 'place', 'location', 'feature']);
 const CATEGORIES = Object.freeze(['interact', 'talk', 'inspect', 'move']);
@@ -54,6 +63,7 @@ const MAX_CRIME_LAW = 160;
 const CRIME_KINDS = Object.freeze(['violence', 'other']);
 
 const ID = /^[a-z0-9][a-z0-9-]{0,39}$/;
+const PERSON = /^[A-Za-z0-9_-]{1,80}$/;
 const isObject = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
 const text = (v) => (typeof v === 'string' ? v.trim() : '');
 
@@ -119,6 +129,28 @@ function checkCrime(crime, where) {
   return problems.length ? { problems } : { crime: { law, kind: crime.kind || 'other' } };
 }
 
+/** The problems with `price`, or none; and it as stored: `{ amount, to? }`. */
+function checkPrice(price, where) {
+  if (!isObject(price)) return { problems: [`${where}price must be { amount, to? }.`] };
+  const problems = [];
+  for (const key of Object.keys(price)) {
+    if (key !== 'amount' && key !== 'to') {
+      problems.push(`${where}price has no "${key}": it is { amount, to? }.`);
+    }
+  }
+  if (!Number.isInteger(price.amount) || price.amount < 1 || price.amount > MAX_VALUE) {
+    problems.push(
+      `${where}price.amount must be a whole number of the smallest coin, from 1 to ${MAX_VALUE}.`
+    );
+  }
+  if (price.to !== undefined && !(typeof price.to === 'string' && PERSON.test(price.to))) {
+    problems.push(`${where}price.to must be the id of the character it is paid to.`);
+  }
+  return problems.length
+    ? { problems }
+    : { price: { amount: price.amount, ...(price.to ? { to: price.to } : {}) } };
+}
+
 /**
  * One action as stored, from what a tool was given: `{ action }`, or
  * `{ problems }` naming each fault. Only the fields it has are kept.
@@ -127,7 +159,7 @@ function normaliseOne(raw, where = '') {
   const problems = [];
   if (!isObject(raw)) return { problems: [`${where}must be { id, label, rule }.`] };
   const prefix = where ? `${where}: ` : '';
-  const known = ['id', 'label', 'category', 'rule', 'requires', 'ap', 'crime'];
+  const known = ['id', 'label', 'category', 'rule', 'requires', 'ap', 'price', 'crime'];
   for (const key of Object.keys(raw)) {
     if (!known.includes(key)) problems.push(`${prefix}"${key}" is not a field of an action.`);
   }
@@ -161,6 +193,11 @@ function normaliseOne(raw, where = '') {
     const checked = checkRequires(raw.requires, prefix);
     if (checked.problems) problems.push(...checked.problems);
     else out.requires = checked.requires;
+  }
+  if (raw.price !== undefined) {
+    const checked = checkPrice(raw.price, prefix);
+    if (checked.problems) problems.push(...checked.problems);
+    else out.price = checked.price;
   }
   if (raw.crime !== undefined) {
     const checked = checkCrime(raw.crime, prefix);
@@ -253,6 +290,26 @@ function requirementOf(action) {
   return null;
 }
 
+/**
+ * What a world says against an action's price, whose shape is right: it has no
+ * money, or no such character to pay. `person`: the action is on a character,
+ * who is paid it themselves.
+ */
+function priceProblems(world, action, { person = false } = {}) {
+  if (!action || !action.price) return [];
+  const at = `Action "${action.id}": `;
+  const { to } = action.price;
+  if (!currency.coinsOf(world).length) {
+    return [`${at}this world has no money to pay a price in. set_currency gives it its coins.`];
+  }
+  if (to === undefined) return [];
+  if (person) return [`${at}its price is paid to the character it is on: leave out price.to.`];
+  const payee = ((world && world.characters) || {})[to];
+  return payee && !payee.retired
+    ? []
+    : [`${at}price.to "${to}" is no character. get_world shows them.`];
+}
+
 module.exports = {
   TARGETS,
   CATEGORIES,
@@ -271,4 +328,5 @@ module.exports = {
   find,
   forPlayer,
   requirementOf,
+  priceProblems,
 };
