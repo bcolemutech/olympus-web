@@ -1,6 +1,6 @@
 # The Loom — Inventory — Design Document v0.1
 
-**Status:** Decided (2026-10-11); **refreshed 2026-12-27** (§3.1), since combat, sheets, effects, action points, usable objects and types have all shipped since. Sub-issues L-771 to L-779 filed (§6). **L-771 built 2026-12-27:** each world's catalog, over MCP. **L-772 built 2026-12-27:** a save's items, starting gear, and what they weigh; the page draws none of it until L-775, and nothing can be picked up until L-774. **L-773 built 2026-12-27:** items on maps, in containers and on people, what a save takes and leaves, and the grading criteria (rubric 20). **L-774 built 2026-12-28:** pick up, take, put in, search the fallen, wear, wield, stow, drop and read, from the map's menu. **L-775 built 2026-12-28:** the Inventory panel, with dragging, cards and the open chest or someone searched beside the pack. **L-776 built 2026-12-28:** the GM told of the player's things and what lies in sight, `itemChanges` checked by COMMIT, and soft items on the work list. **L-777 built 2026-12-28:** wielded weapons' attacks, worn things' modifiers, ammunition and Use; the systems' starting attacks retired, and starting gear set in the three published worlds.
+**Status:** **Shipped (2026-12-30)**; decided 2026-10-11, **refreshed 2026-12-27** (§3.1), since combat, sheets, effects, action points, usable objects and types have all shipped since. Sub-issues L-771 to L-779 filed (§6). **L-771 built 2026-12-27:** each world's catalog, over MCP. **L-772 built 2026-12-27:** a save's items, starting gear, and what they weigh; the page draws none of it until L-775, and nothing can be picked up until L-774. **L-773 built 2026-12-27:** items on maps, in containers and on people, what a save takes and leaves, and the grading criteria (rubric 20). **L-774 built 2026-12-28:** pick up, take, put in, search the fallen, wear, wield, stow, drop and read, from the map's menu. **L-775 built 2026-12-28:** the Inventory panel, with dragging, cards and the open chest or someone searched beside the pack. **L-776 built 2026-12-28:** the GM told of the player's things and what lies in sight, `itemChanges` checked by COMMIT, and soft items on the work list. **L-777 built 2026-12-28:** wielded weapons' attacks, worn things' modifiers, ammunition and Use; the systems' starting attacks retired, and starting gear set in the three published worlds. **L-778 passed 2026-12-30:** played on The Border March; it added picking up at 1 AP and everything at once (RI17), gear left where a player falls, the fall card and slower foes' turns (combat DF9, UI4), rests on the Character panel, and bodies that don't stop a walk. **L-779 done 2026-12-30:** full catalogs in The Corpse Tide and Nisia (§4.9).
 **Project:** Olympus (`olympus-dfa00`)
 **Epic:** L-770 (#530)
 **Phase:** 8 — People and trade ([`roadmap.md`](./roadmap.md) §4). **First of the trade epics:** inventory, then currency (L-760, whose coins are items), then businesses (L-780).
@@ -181,6 +181,17 @@ This epic adds ([`the-loom-grading.md`](./the-loom-grading.md) §4.3):
 - **Character:** carries something (10, shared with "sells" from L-780).
 
 They go in with L-773, when all of them can be met.
+
+### 4.9 The other two worlds' catalogs (L-779)
+
+Written over MCP on 2026-12-30, into the published worlds. Both meet the item catalog criterion with no misfits, and each one's starting gear gives an attack that works.
+
+- **The Corpse Tide** (`corpse-tide-d20`): 75 items, on 25 of its own maps, carried by 16 stat blocks and 28 notable people. It carries `10 * STR` lb. A new game starts with a sword in hand and a bow with 20 arrows.
+- **Nisia** (`wanderlust`): 97 items, on all 30 of its own maps, carried by its 4 stat blocks, 5 figure groups and everyone else who has a name. It carries `10 * RESOLVE` lb. Its weapons don't kill, as fits a world with death off, and a new game starts with the Starflare worn, which strikes from the neck.
+- **Keys** are named as the locked doors and chests name them (RI12), and each is somewhere a player can find it.
+- **Maps made from templates** hold no items, since every place that uses one would have the same things.
+- **Values are 0** until a currency exists (§4.1). Nisia's money is already items (Stapland silver, filed imperial silver, Sudbuse slate-money), for L-761 to make coins of.
+- **No item has a picture yet**, so the art criterion (5) is unmet in both.
 
 ---
 
