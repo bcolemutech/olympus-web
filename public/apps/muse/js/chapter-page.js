@@ -50,13 +50,13 @@
     }
   }
 
-  // Where the bars kept in sight stop: under the app's header, the reading
-  // bar; under that, the editor's toolbar.
+  // Where the editor's toolbar stops: under the reading bar, which stops at
+  // the top of the screen (the app's header scrolls away with the page).
   function stickyOffsets() {
-    var page = Muse.$('muse-chapter');
-    var header = document.querySelector('#appHeader > *');
-    page.style.setProperty('--muse-sticky-top', (header ? header.offsetHeight : 0) + 'px');
-    page.style.setProperty('--muse-ch-bar-h', Muse.$('muse-ch-readbar').offsetHeight + 'px');
+    Muse.$('muse-chapter').style.setProperty(
+      '--muse-ch-bar-h',
+      Muse.$('muse-ch-readbar').offsetHeight + 'px'
+    );
   }
 
   function applyReading() {
@@ -73,7 +73,6 @@
     Muse.$('muse-ch-larger').disabled = reading.size === SIZES.length - 1;
     Muse.$('muse-ch-narrower').disabled = reading.width === 0;
     Muse.$('muse-ch-wider').disabled = reading.width === WIDTHS.length - 1;
-    stickyOffsets();
   }
 
   function nudge(key, by, list) {
@@ -526,7 +525,11 @@
           placeholder: 'Write here. Type @ to link an element; a line of *** is a scene break.',
         });
         plain = false;
-        writer.goToLine(line);
+        // Clear of the two bars kept in sight.
+        writer.goToLine(
+          line,
+          Muse.$('muse-ch-readbar').offsetHeight + Muse.$('muse-ch-bar').offsetHeight + 16
+        );
         var focusedNow = document.activeElement;
         if (!focusedNow || focusedNow === focusedAtOpen || focusedNow === document.body) {
           writer.focus();
@@ -823,7 +826,9 @@
     init: function () {
       loadReading();
       applyReading();
-      window.addEventListener('resize', stickyOffsets);
+      // Measured whenever the bar shows, wraps or changes: it has no height
+      // while the page is hidden.
+      new window.ResizeObserver(stickyOffsets).observe(Muse.$('muse-ch-readbar'));
       Muse.$('muse-ch-smaller').addEventListener('click', function () {
         nudge('size', -1, SIZES);
       });

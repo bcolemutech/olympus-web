@@ -2731,7 +2731,7 @@ html.muse-sc-locked body {
 
 .muse-ch-bar {
   position: sticky;
-  top: var(--muse-sticky-top, 0px);
+  top: 0;
   z-index: 9;
   display: flex;
   flex-wrap: wrap;
@@ -2875,7 +2875,7 @@ html.muse-sc-locked body {
 
 .muse-ed-bar {
   position: sticky;
-  top: calc(var(--muse-sticky-top, 0px) + var(--muse-ch-bar-h, 0px));
+  top: var(--muse-ch-bar-h, 0px);
   z-index: 30;
   display: flex;
   flex-wrap: nowrap;
