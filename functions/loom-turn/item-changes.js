@@ -170,7 +170,7 @@ function inCatalog(world, item) {
 
 // A soft item of the GM's own: a name and what it is like, and no numbers.
 function invented(world, change) {
-  const kinds = items.kindsOf(world).map((k) => k.id);
+  const kinds = items.softKindsOf(world).map((k) => k.id);
   return carried.softItem({
     name: change.item.slice(0, items.MAX_NAME).trim(),
     kind: kinds.includes(change.kind) ? change.kind : 'other',
@@ -459,7 +459,7 @@ function narrateSection(
   if (looking) return things;
   const own = handable(world, save, near, present);
   const listed = own.slice(0, MAX_LISTED);
-  const kinds = items.kindsOf(world).map((k) => k.id);
+  const kinds = items.softKindsOf(world).map((k) => k.id);
   return (
     things +
     (listed.length

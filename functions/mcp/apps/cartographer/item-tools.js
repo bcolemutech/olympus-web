@@ -5,6 +5,7 @@ const { FieldValue } = require('firebase-admin/firestore');
 const { ToolError } = require('../../registry');
 const { normalizeName } = require('../../../loom-turn/interpret');
 const items = require('../../../loom-canon/items');
+const currency = require('../../../loom-canon/currency');
 const { systemOf } = require('../../../loom-canon/checks');
 const { slotsOf } = require('../../../loom-modules/items/settings');
 const placed = require('../../../loom-modules/items/placed');
@@ -17,7 +18,8 @@ const { worldId } = require('./schemas');
 // away with retire_entity, pictured with studio_assign (target item), and
 // what a character can carry, the world's own kinds and a new character's
 // gear are update_world's (carry, itemKinds, startingItems), from the
-// schemas and `worldFields` here.
+// schemas and `worldFields` here. Coins are set_currency's (L-761,
+// ./currency-tools.js): these tools leave their kind and value alone.
 
 const MAX_ADD = 50;
 const MAX_COPY = 100;
@@ -32,12 +34,13 @@ const words = (max) => z.string().trim().max(max);
 // Each field of an item, as the tools take it; loom-canon/items.js checks it.
 const FIELDS = {
   name: words(items.MAX_NAME).min(1).describe('Its name, unique among the world’s items.'),
-  kind: z
-    .string()
-    .describe(
-      `What it is: ${items.KINDS.map((k) => k.id).join(', ')}, or one of the world’s own kinds ` +
-        '(update_world itemKinds).'
-    ),
+  kind: z.string().describe(
+    `What it is: ${items
+      .softKindsOf(null)
+      .map((k) => k.id)
+      .join(', ')}, or one of the world’s own kinds ` +
+      '(update_world itemKinds). Coins are made with set_currency.'
+  ),
   description: words(items.MAX_DESCRIPTION).describe('What it looks like and what it is for.'),
   value: z
     .number()
@@ -297,6 +300,8 @@ function row(world, item, { full = false } = {}) {
   };
 }
 
+const COINS_ELSEWHERE = 'Coins, and what they are worth, are set with set_currency.';
+
 /** What get_world says of a world's items. */
 function overview(world) {
   const system = systemOf(world);
@@ -314,6 +319,9 @@ function overview(world) {
 
 /** Refuses to take an item away while something names it. */
 function itemStillNeeded(world, item) {
+  if (currency.isCoin(world, item.id)) {
+    throw new ToolError(`${item.name} is one of the world’s coins. ${COINS_ELSEWHERE}`);
+  }
   const users = items.usersOf(world, item.id);
   if (users.ammoOf.length) {
     throw new ToolError(
@@ -451,6 +459,7 @@ function itemTools({ writer, worldFor }) {
           for (const { at, item } of adding) {
             const other = nameTaken(catalog, item);
             if (other) problems.push(`${at}: ${other.id} already has that name.`);
+            if (item.kind === items.COIN) problems.push(`${at}: ${COINS_ELSEWHERE}`);
             const wrong = items.validateItem(system, item, {
               items: catalog,
               kinds: items.kindsOf(world),
@@ -499,6 +508,10 @@ function itemTools({ writer, worldFor }) {
           const after = { ...world, items: { ...world.items, [item.id]: item } };
           const other = nameTaken(after.items, item);
           const problems = other ? [`${other.id} already has that name.`] : [];
+          const isCoin = currency.isCoin(world, item.id);
+          if ((item.kind === items.COIN) !== isCoin || (isCoin && item.value !== before.value)) {
+            problems.push(COINS_ELSEWHERE);
+          }
           problems.push(...items.misfitsOf(after, system, item));
           for (const weapon of items.usersOf(world, item.id).ammoOf) {
             if (!item.stackable)
@@ -586,6 +599,12 @@ function itemTools({ writer, worldFor }) {
               skipped.push({ id, name: item.name, why: 'its id is already here' });
             } else if (nameTaken(catalog, item)) {
               skipped.push({ id, name: item.name, why: 'its name is already here' });
+            } else if (item.kind === items.COIN) {
+              skipped.push({
+                id,
+                name: item.name,
+                why: 'it is a coin there: use set_currency here',
+              });
             } else {
               catalog[id] = item;
               copied.push(item);
@@ -635,6 +654,9 @@ function itemTools({ writer, worldFor }) {
 
 module.exports = {
   itemTools,
+  stored,
+  nameTaken,
+  idFrom,
   worldShapes,
   worldFields,
   overview,

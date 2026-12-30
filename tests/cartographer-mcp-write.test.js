@@ -216,6 +216,7 @@ test('exposes the write tools with honest hints', async () => {
     'set_area_ground',
     'set_art',
     'set_battle_map',
+    'set_currency',
     'set_doors',
     'set_encounters',
     'set_entries',

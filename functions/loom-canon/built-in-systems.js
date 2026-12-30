@@ -29,7 +29,6 @@ const FANTASY = {
     health: 'Hit points',
     level: 'Level',
     rank: 'Proficiency',
-    currency: 'Gold',
   },
   sheet: {
     attributes: [
@@ -268,7 +267,6 @@ const SCIFI = {
     health: 'Health',
     stress: 'Stress',
     ship: 'Hull',
-    currency: 'Credits',
     level: 'Rank',
     rank: 'Training',
   },

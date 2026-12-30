@@ -84,7 +84,7 @@ function worldProblems(world, entry, at) {
     return item.unique && qtyOf(entry) > 1 ? [`${at}: there is one ${item.name}.`] : [];
   }
   const kind = entry.soft && entry.soft.kind;
-  const kinds = items.kindsOf(world).map((k) => k.id);
+  const kinds = items.softKindsOf(world).map((k) => k.id);
   return kind === undefined || kinds.includes(kind)
     ? []
     : [`${at}.soft.kind must be one of ${kinds.join(', ')}.`];
