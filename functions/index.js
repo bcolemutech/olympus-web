@@ -1375,90 +1375,83 @@ exports.loomPlayTurn = onCall(async (request) => {
             action:
               action.verb === 'travel'
                 ? travelOf(action)
-                : action.verb === 'trade'
-                  ? readTrade(action)
-                  : action.verb === 'token'
-                    ? {
-                        verb: 'token',
-                        token: action.token && {
-                          ...(action.token.image ? { image: action.token.image } : {}),
-                          ...(action.token.crop
+                : action.verb === 'token'
+                  ? {
+                      verb: 'token',
+                      token: action.token && {
+                        ...(action.token.image ? { image: action.token.image } : {}),
+                        ...(action.token.crop
+                          ? {
+                              crop: Object.fromEntries(
+                                ['x', 'y', 'zoom']
+                                  .filter((k) => action.token.crop[k] !== undefined)
+                                  .map((k) => [k, action.token.crop[k]])
+                              ),
+                            }
+                          : {}),
+                      },
+                    }
+                  : action.verb === 'levelUp'
+                    ? { verb: 'levelUp', choices: action.choices }
+                    : action.verb === 'suggested'
+                      ? {
+                          verb: 'suggested',
+                          text: action.text.trim(),
+                          ...(action.act
                             ? {
-                                crop: Object.fromEntries(
-                                  ['x', 'y', 'zoom']
-                                    .filter((k) => action.token.crop[k] !== undefined)
-                                    .map((k) => [k, action.token.crop[k]])
-                                ),
+                                act: {
+                                  verb: action.act.verb,
+                                  ...(action.act.target ? { target: action.act.target } : {}),
+                                },
                               }
                             : {}),
-                        },
-                      }
-                    : action.verb === 'levelUp'
-                      ? { verb: 'levelUp', choices: action.choices }
-                      : action.verb === 'suggested'
-                        ? {
-                            verb: 'suggested',
-                            text: action.text.trim(),
-                            ...(action.act
-                              ? {
-                                  act: {
-                                    verb: action.act.verb,
-                                    ...(action.act.target ? { target: action.act.target } : {}),
-                                  },
-                                }
-                              : {}),
-                          }
-                        : action.verb === 'look'
-                          ? lookOf(action)
-                          : action.verb === 'enter'
-                            ? { verb: 'enter', place: action.place }
-                            : action.verb === 'custom'
-                              ? { verb: 'custom', target: action.target, actionId: action.actionId }
-                              : action.verb === 'object'
-                                ? { verb: 'object', object: action.object, act: action.act }
-                                : action.verb === 'door'
-                                  ? { verb: 'door', door: action.door, open: action.open }
-                                  : action.verb === 'rest'
-                                    ? { verb: 'rest', rest: action.rest }
-                                    : [
-                                          'dash',
-                                          'dodge',
-                                          'withdraw',
-                                          'stand',
-                                          'ready',
-                                          'use',
-                                        ].includes(action.verb)
+                        }
+                      : action.verb === 'look'
+                        ? lookOf(action)
+                        : action.verb === 'enter'
+                          ? { verb: 'enter', place: action.place }
+                          : action.verb === 'custom'
+                            ? { verb: 'custom', target: action.target, actionId: action.actionId }
+                            : action.verb === 'object'
+                              ? { verb: 'object', object: action.object, act: action.act }
+                              : action.verb === 'door'
+                                ? { verb: 'door', door: action.door, open: action.open }
+                                : action.verb === 'rest'
+                                  ? { verb: 'rest', rest: action.rest }
+                                  : ['dash', 'dodge', 'withdraw', 'stand', 'ready', 'use'].includes(
+                                        action.verb
+                                      )
+                                    ? {
+                                        verb: action.verb,
+                                        ...(action.attack ? { attack: action.attack } : {}),
+                                        ...(action.target ? { target: action.target } : {}),
+                                        ...(action.feature ? { feature: action.feature } : {}),
+                                      }
+                                    : action.verb === 'attack'
                                       ? {
-                                          verb: action.verb,
+                                          verb: 'attack',
+                                          target: action.target,
                                           ...(action.attack ? { attack: action.attack } : {}),
-                                          ...(action.target ? { target: action.target } : {}),
-                                          ...(action.feature ? { feature: action.feature } : {}),
+                                          ...(action.subdue ? { subdue: true } : {}),
                                         }
-                                      : action.verb === 'attack'
-                                        ? {
-                                            verb: 'attack',
-                                            target: action.target,
-                                            ...(action.attack ? { attack: action.attack } : {}),
-                                            ...(action.subdue ? { subdue: true } : {}),
-                                          }
-                                        : action.verb === 'end-turn' ||
-                                            action.verb === 'continue' ||
-                                            action.verb === 'confirm' ||
-                                            action.verb === 'search'
-                                          ? { verb: action.verb }
-                                          : action.verb === 'item'
-                                            ? itemActions.read(action)
-                                            : action.point !== undefined
-                                              ? {
-                                                  verb: action.verb,
-                                                  point: { x: action.point.x, y: action.point.y },
-                                                }
-                                              : typeof action.target === 'string'
-                                                ? { verb: action.verb, target: action.target }
-                                                : {
-                                                    verb: 'move',
-                                                    cell: { x: action.cell.x, y: action.cell.y },
-                                                  },
+                                      : action.verb === 'end-turn' ||
+                                          action.verb === 'continue' ||
+                                          action.verb === 'confirm' ||
+                                          action.verb === 'search'
+                                        ? { verb: action.verb }
+                                        : action.verb === 'item' || action.verb === 'trade'
+                                          ? itemActions.read(action) || readTrade(action)
+                                          : action.point !== undefined
+                                            ? {
+                                                verb: action.verb,
+                                                point: { x: action.point.x, y: action.point.y },
+                                              }
+                                            : typeof action.target === 'string'
+                                              ? { verb: action.verb, target: action.target }
+                                              : {
+                                                  verb: 'move',
+                                                  cell: { x: action.cell.x, y: action.cell.y },
+                                                },
           }
         : { actionText: actionText.trim() }),
     });
