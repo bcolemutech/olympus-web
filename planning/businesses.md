@@ -1,6 +1,6 @@
 # The Loom — Businesses — Design Document v0.1
 
-**Status:** Decided (2026-10-11). The gap sheet (§3) is answered. Sub-issues are planned (§6) and are filed when this epic is next.
+**Status:** Decided (2026-10-11); **refreshed 2026-12-31** (§3.1), since types, items, coins, rests and priced actions have all shipped since. Sub-issues L-781 to L-788 filed (§6). L-781 is next.
 **Project:** Olympus (`olympus-dfa00`)
 **Epic:** L-780 (#531)
 **Phase:** 8 — People and trade ([`roadmap.md`](./roadmap.md) §4). **Last of the trade epics.**
@@ -18,25 +18,27 @@
 
 ## 1. Purpose
 
-A business is a place with a proprietor.
+People trade.
 
-- **Trade:** it sells from its stock and buys anything at half its value, while its till can pay.
-- **Services:** it can offer a room for the night, a meal, or passage by ship.
-- **Hours and stock:** it keeps opening hours, and its stock runs down and restocks on game time.
-- **Defaults:** a place's kind gives it a starting business (market, tavern, smithy, temple, specialist shop), and Claude refines it.
-- **The trade window:** you trade in a window opened from the proprietor's menu. The GM narrates the deal.
-
-Stock lives in a locked container, so theft can come later.
+- **Anyone can be a trader:** a smith at the fort gate, a landlord behind the bar, a stallholder with no name.
+- **They sell from their stock** and buy anything at half its value, while their till can pay.
+- **They offer services:** a room for the night, healing, small jobs, passage by ship.
+- **They keep hours,** and their stock runs down and restocks on game time.
+- **The trade window** is opened from their menu. Asking in words makes the same sale, by the same rules.
+- **Defaults** come from the kind of place they are at, and Claude refines them.
 
 ---
 
-## 2. What there is today, and after its dependencies
+## 2. What there is today (2026-12-31)
 
-- **Places in town** have a kind (market, temple, harbour, …) and a cast.
-- **Proprietors:** after L-750, characters have types (merchant, innkeeper, crafter, priest, …).
-- **Money:** after L-760, everyone carries coins, and `pay` makes change.
-- **Items:** after L-770, items have value and weight, and containers can be locked.
-- **Time:** after L-370, the game has hours and days; L-374 adds waiting and sleeping, and L-373 travel time.
+- **Types** (L-750): merchant, innkeeper, crafter and priest, each with hints from the kind of place. A merchant's rules say they haggle.
+- **Items** (L-770): a catalog with values in all three worlds (L-765), carrying limits, and the Inventory panel with its cards and drag and drop.
+- **Coins** (L-760): purses, change, and `pay` with a strict mode for tills, built and tested but not used yet.
+- **The GM can already sell things in words** (L-763): it names a price, the player agrees, and it hands over an item from the catalog or one it made up. Nothing says what a trader really has, or keeps two prices the same.
+- **Priced actions** (L-762): Mag Arden's sharpening, and a priced blessing that is words only.
+- **Rests** (L-827): a long rest restores health, anywhere, for nothing. In a town nothing is dangerous, so a room for the night would add nothing.
+- **Sailing** is as free as walking: a sea route is travelled like a road.
+- **A place needn't have anyone in it.** Of Thornwall's five places, four are empty, its market among them. Mag Arden trades at a gate, and Hatham's chandlery is Old Tobin, in the net sheds.
 
 ---
 
@@ -58,76 +60,101 @@ Settled with the user through the trade questionnaire (2026-10-11), plus the int
 | **BU9** | Theft                             | **Later.** The locked stock makes room for it                                                                                                                                                              |
 | **O4**  | Exit criterion                    | **As in #531** (§5)                                                                                                                                                                                        |
 
+### 3.1 Refreshed (2026-12-31)
+
+Put to the user before L-781. Items marked † took the recommendation without a question of their own. Where one departs from §3, this one holds.
+
+- **RB1 — A shop belongs to the person who trades** (replaces "a place with a proprietor"). Anyone can have one, wherever they stand; a market can hold several; and unnamed figures can have one too. The kind of place still suggests what they sell (BU1).
+- **RB2 — Buying in words is a real sale:** the shop's price, its stock and its till, as in the window. The GM can't sell what a trader hasn't got. Someone who isn't a trader can still sell a thing in the story, as now.
+- **RB3 — Haggling: one roll, a small discount** (replaces BU3's "no"). Once a day with each trader. A success takes 10% off what they sell that day, a great success 20%, and a bad failure means no more haggling today. The rules set the numbers.
+- **RB4 — A bed is needed in town.** In a settlement a long rest needs a room, or a bed someone offers. Outside, camping stays free, with its risks. A short rest is free anywhere.
+- **RB5 — Sailing costs where someone sells it:** when a port has someone selling passage on that route, the player pays to sail. Where nobody does, it stays free, so no route breaks.
+- **RB6 — Services: a room, healing, small jobs, and passage** (changes BU7). Healing restores health or clears a condition, by the rules potions use. A small job has only a story effect (sharpening a blade). Food and drink are items in stock, not a service. Hiring waits for companions (L-790).
+- **RB7 — They buy anything at half value** (BU2, kept, now that the fallen can be searched), until the till is empty.
+- **RB8 — Testing mode** (#1128: no damage, free buying, instant travel) comes later, not before shops.
+- **RB9 † — Stock is a list of its own,** not a locked chest (replaces BU9's): traders stand on maps with no chest, or on no map. Theft from it stays later.
+- **RB10 † — Where nobody in a settlement sells a room,** a long rest stays as it is today, so no world breaks before its inns are written.
+- **RB11 † — A closed shop is shown, not hidden:** greyed, with when it opens, as a price that can't be paid is (L-762).
+- **RB12 † — No AP, and never in a fight.** A deal takes five minutes of game time.
+- **RB13 † — What isn't bought:** coins, things worth nothing, and what the trader couldn't pay a coin for. Whether goods were stolen isn't tracked.
+- **RB14 † — Prices** are the item's value times the trader's own `markup` (1 unless set), or a price set for that item.
+- **RB15 † — A module** (`functions/loom-modules/trade/`): its settings are the share they buy at, the haggling check and its discounts, and whether a bed is needed in town. Tested on both built-in systems.
+- **RB16 † — A world with no money** has no trade.
+- **RB17 † — The three worlds' traders, and a test by hand,** are stories of their own, as in L-760 and L-770.
+
 ---
 
 ## 4. Design
 
-### 4.1 A business
+### 4.1 A trader
 
-- **`place.business`** holds:
-  - `proprietorId`;
-  - `kind`;
-  - `stock: [{ itemId, qty, price, restock: 'daily' | 'weekly' | null }]`;
-  - `buyShare` (0.5 by default, BU2);
-  - `till` (the coins it keeps on hand, as an amount);
-  - `services: [{ id: 'room' | 'meal' | 'passage', price, to? }]`;
-  - `hours: { open, close } | 'dawn-dusk'`.
-- **Stock** sits in a locked container at the place, so it is a real container (L-770) that theft can open later.
-- **The till** is coins in that container, so the business pays and makes change with `pay` (L-760), strictly: it can run out, and then the smallest overpayment is offered (currency RC2).
-- **The proprietor** must have a type that fits: merchant, innkeeper, crafter or priest, or any type a world marks as trading.
+- **`business`** on a character, or on a group of figures on a battle map (each figure has its own stock):
+  - `kind`: market, tavern, smithy, temple or shop, with `name?` ("Tobin's chandlery");
+  - `stock: [{ itemId, qty, price?, restock: 'daily' | 'weekly' | null }]`;
+  - `markup?` (Thornwall's prices are high) and `buyShare?`, over the module's;
+  - `till`, an amount;
+  - `services: [{ id, kind: 'room' | 'healing' | 'job' | 'passage', label, price, … }]` (§4.5);
+  - `hours: { open, close } | 'dawn-dusk'`, by default its kind's.
+- **Checked when set:** every item exists, isn't a coin and has a price; the till and prices are whole amounts; a passage's port is on a sea route from where they are; what healing restores fits the system.
+- **`functions/loom-canon/business.js`** holds this, pure.
 
 ### 4.2 Defaults and MCP
 
-- **`set_business`** sets or changes a business. With `fromDefaults`, it fills stock and services from the place's kind (BU1), using catalog items that match the kind's goods. Claude then refines it.
-- **Defaults:**
+- **`set_business`** sets, changes or removes one, for a character or a figure group. With `fromDefaults` it is filled from the kind of place they are at, else from their type, using items of the world's catalog:
 
-  | Kind            | Sells                            | Services   | Hours        |
-  | --------------- | -------------------------------- | ---------- | ------------ |
-  | Market          | general goods, food, trade goods | —          | 08–18        |
-  | Tavern or inn   | food, drink                      | room, meal | 10–02        |
-  | Smithy          | weapons, armour, tools           | —          | 08–18        |
-  | Temple          | holy items                       | —          | dawn to dusk |
-  | Specialist shop | its specialty                    | —          | 08–18        |
+  | Kind            | Sells (item kinds)               | Services    | Hours        |
+  | --------------- | -------------------------------- | ----------- | ------------ |
+  | Market          | trade goods, tools, consumables  | —           | 08–18        |
+  | Tavern or inn   | consumables that are food, drink | room        | 10–02        |
+  | Smithy          | weapons, armour, tools           | a small job | 08–18        |
+  | Temple          | consumables that heal            | healing     | dawn to dusk |
+  | Specialist shop | nothing until told               | —           | 08–18        |
 
-- **Passage:** `services` can add `passage` with a destination port and price, on any business (†).
-- **The work list** hints at missing businesses from place kinds, and groups businesses with empty stock.
+  It answers with what it chose, for Claude to refine. A world's food and drink can't be told from its potions by kind, so taverns and temples want a second look.
 
-### 4.3 Per save
+- **`get_character`, `get_battle_map` and `list_work`** show traders. The work list names places whose kind suggests a trader and have none, and traders with nothing to sell.
 
-- **What a save keeps:** `save.businesses[placeId] = { stock, till, lastRestockAt }`, starting from canon when the player first visits (BU6).
-- **Restock (BU5):** on each visit, the business restocks to canon's levels for every daily or weekly item whose time has come, by game time (L-370). The till refills too. Unique items never return.
-- **Hours (BU4):** outside its hours, Trade and services are hidden from the menu, and the GM is told the place is closed.
+### 4.3 In a save
+
+- **`save.businesses[key] = { stock, till, restockedAt, haggled? }`**, made from canon at the first deal or look. `key` is the character's id, or for a figure the place and the figure, since a generic map serves several places.
+- **Restock (BU5):** when the player next looks, everything due by the clock since `restockedAt` is back at canon's level, and so is the till. A thing sold to them is theirs to sell on until the next weekly restock. Unique items never return.
+- **An author's later change** to a published world reaches a shop at its next restock.
+- **Hours (BU4):** closed, Trade and services are greyed with when they open (RB11), and the GM is told it is shut.
+- **A trader who is down, dead, hostile or has fled** doesn't trade.
 
 ### 4.4 Trading
 
-- **Opening the window:** Trade appears in the proprietor's menu (L-741) during opening hours. It opens the trade window (BU8):
-  - their stock with prices;
-  - your items with what they'd pay (`buyShare` × value);
-  - a basket and the running total in coins (L-764), with Buy and Sell.
-- **Confirming** sends one structured `trade` action: `{ buy: [...], sell: [...] }`.
-  - **ADJUDICATE** checks stock, the till, your purse, and your carrying limit.
-  - **COMMIT** moves the items, and the coins by `pay`, with change.
-  - **NARRATE** narrates the deal briefly.
-  - The trade uses your action for the turn.
-- **Prices** are fixed (BU3). The GM can't change a price or a stock level.
+- **Trade** is in the trader's menu (L-741), within talking distance (6 squares).
+- **The window** is built from the Inventory panel's own parts: their stock with prices beside the player's things with what they would fetch, a basket each way, the total in coins, the weight after, and Buy and Sell as one deal. On a phone, two tabs.
+- **Confirming** sends `{ verb: 'trade', with, buy: [{ item, qty }], sell: [{ entry, qty }], total }`. The server works the sum out again, and a `total` that has changed (a restock, the shop shutting) is shown for a new yes.
+- **The rules** check stock, hours, reach, the purse and the carrying limit, then move the items and the coins by strict `pay`. When the till can't make change, the smallest overpayment is offered. When it can't pay for what is sold, the deal says how much it can.
+- **The GM tells the deal briefly** (BU8), one call for the whole basket, told that it is settled: it can't change a price, hand over more or charge again. Without the model, the rules' own line stands.
+- **In words (RB2):** INTERPRET marks an action that buys from or sells to a trader (`params.trade`), with what and how many, matched to the stock by the rules.
+  - A clear request ("I'll take the shortbow") makes the deal, which NARRATE then tells.
+  - Something they haven't got is refused in the story: NARRATE is told what they do have.
+  - Asking what they sell or what it costs is talk: NARRATE is told the stock and prices.
+- **The GM's own path is closed for traders:** COMMIT refuses an agreed payment to a trader with goods handed over in the same turn. Gifts, rewards, fines and robbery stay as they are.
+- **Haggling (RB3):** in the window, or in words. A check the system's settings name (d20: Persuasion, Moderate; the dice pool: its nearest), rolled on a card as any is. The discount holds for that trader until midnight.
 
 ### 4.5 Services
 
-- **A room for the night:** pay, then sleep until morning, a `wait` until dawn (L-374).
-- **A meal or a drink:** pay; narrated, and it takes a few minutes of game time.
-- **Passage:** pay, then travel to the destination port by sea, with the travel time of L-373, and arrive at its harbour.
+Listed under the goods in the trade window, and each in the trader's menu.
+
+- **A room** `{ price }`: paid, then a long rest there, until morning at the earliest. Or paid now and slept in later that night.
+- **The bed rule (RB4):** in a settlement where someone sells a room, a long rest is refused without one, saying who has rooms and what they cost. A bed offered in the story counts: the GM records it (`bed: { by, reason }`), good for that night. Nobody is stuck: a player with no money can camp outside the walls, or ask.
+- **Healing** `{ price, use }`: `use` as a consumable's (L-777), `{ restore?, clears? }`. Refused, unpaid, when it would do nothing.
+- **A small job** `{ price, rule }`: as a priced custom action (L-762), told by the GM, with no effect in the rules. Those already on a feature stay as they are.
+- **Passage** `{ price, to }`: paid, then the journey by sea as today, with its time and its arrival. From a port where someone sells passage to that place, travelling there by sea asks for it, with the price; if they are shut, it says when they open.
 
 ### 4.6 Grading
 
-This epic adds ([`the-loom-grading.md`](./the-loom-grading.md) §4.3):
+This epic adds ([`the-loom-grading.md`](./the-loom-grading.md) §4.3), in L-781:
 
-- **Settlement:** businesses for its size (10).
-  - Village: 1, a tavern or a market.
-  - Town: 3, including a tavern and a market.
-  - City: 5, adding a smithy and a temple.
-  - Great city: 7.
-- **Place in town:** a business where its kind suggests one (10): tavern, market, smithy, temple, shop.
-- **Character:** sells something, for proprietors (shared with "carries" from L-770, 10).
+- **Settlement:** traders for its size (10): a village 1, a tavern or a market; a town 3, with both; a city 5, adding a smithy and a temple; a great city 7. They count by kind, wherever in town they stand.
+- **Place in town:** a trader where its kind suggests one (10).
+- **Character:** selling something meets the criterion for carrying something (10).
+
+A new criterion lowers a world's score until its traders are written, in L-787.
 
 ---
 
@@ -135,21 +162,40 @@ This epic adds ([`the-loom-grading.md`](./the-loom-grading.md) §4.3):
 
 A player buys a sword from the smith in the world's own coin; it lands in their inventory, and the shop's stock drops. Coming back at night, the shop is shut.
 
+**Refreshed (RB1–RB7):** on The Border March, on a desktop and an iPad, the player also:
+
+- asks Mag Arden in words for something she has, and gets it at the window's price, and for something she hasn't, and doesn't;
+- haggles, and the lower price holds for the day;
+- sells a bandit's sword at half its value, until the till can pay no more;
+- is refused a long rest in Millbrook's street, takes a room at the Drowned Rat, and wakes healed;
+- pays for healing;
+- comes back days later to find the stock and the till restored.
+
+Sailing is tried in a world with ports.
+
 ---
 
-## 6. Sub-issues (planned; filed when this epic is next)
+## 6. Sub-issues
 
-| ID    | Story                                                                                                                     | Depends on          | Model  |
-| ----- | ------------------------------------------------------------------------------------------------------------------------- | ------------------- | ------ |
-| L-781 | **Businesses in canon:** data, defaults by kind, `set_business`, locked stock and till, work-list hints, grading criteria | L-773, L-761, L-751 | Sonnet |
-| L-782 | **Per save, hours and restock:** a save's stock and till, opening hours, restocking by game time                          | L-781, L-371        | Opus   |
-| L-783 | **The trade window and the `trade` action:** buy and sell, checks, coins and change, narration                            | L-782, L-762, L-775 | Opus   |
-| L-784 | **Services:** a room for the night, meals, passage by ship                                                                | L-782, L-374, L-373 | Sonnet |
+Filed 2026-12-31, in build order.
+
+| ID    | Story                                                                                                                                                                                        | Issue | Depends on   | Model  |
+| ----- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----- | ------------ | ------ |
+| L-781 | **Traders in a world:** Anyone in a world can be given a shop: what they sell, their prices, till, services and hours, written over the Cartographer connector. Nothing in play uses it yet. | #1149 | L-770, L-760 | Sonnet |
+| L-782 | **Stock, tills and opening hours in a game:** Each game keeps its own stock and till for every trader, which restock on game time, and a shop knows when it is shut.                         | #1150 | L-781        | Opus   |
+| L-783 | **The trade window:** The player buys and sells in one window, with a basket, a total in coins and change from a real till.                                                                  | #1151 | L-782        | Opus   |
+| L-784 | **Buying in words, and haggling:** Asking a trader for something in words makes the same sale as the window, and one roll a day can bring the price down.                                    | #1152 | L-783        | Opus   |
+| L-785 | **Rooms, healing and small jobs:** Traders sell services: a room for the night, which a long rest in town now needs, healing, and small jobs.                                                | #1153 | L-783        | Opus   |
+| L-786 | **Passage by ship:** Where someone in port sells passage, the player pays to sail.                                                                                                           | #1154 | L-785        | Sonnet |
+| L-787 | **Traders for the three worlds:** The Border March, The Corpse Tide and Nisia get their shops, inns, healers and captains.                                                                   | #1155 | L-786, live  | Sonnet |
+| L-788 | **Testing L-780 by hand:** The epic's refreshed exit criterion, played on The Border March.                                                                                                  | #1156 | L-787        | Sonnet |
 
 ---
 
 ## 7. Later
 
 - **Theft** from stock and tills (BU9).
-- **Healing, repairs, training and hiring** as services, once condition, durability, skills and companions exist.
+- **Repairs and training** as services, once condition and trainers exist; **hiring**, with companions (L-790).
+- **Traders who go home** when they shut: until L-790 moves people, they stay where they stand.
+- **Prices that move** with the seasons, a war or how much the player sells.
 - **Harbours** as a default business.
