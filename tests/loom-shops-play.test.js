@@ -210,11 +210,20 @@ describe.each(['d20-fantasy', 'pool-scifi'])('Mira’s shop under %s', (id) => {
     const two = await game('two');
     expect(await has(one)).toEqual(LEFT);
     expect(await has(two)).toEqual({ ale: 10, knife: 2, crown: 1, till: 100 });
-    expect(await shopOf(two)).toEqual({
+    // Beside her, what she has left in each is what the page is sent (L-783).
+    expect(await shopOf(two)).toMatchObject({
       kind: 'tavern',
       name: 'The Gull and Anchor',
       open: true,
+      till: 100,
     });
+    const left = async (ref) => (await shopOf(ref)).stock.map((row) => [row.id, row.qty]);
+    expect(await left(one)).toEqual([['ale', 2]]);
+    expect(await left(two)).toEqual([
+      ['ale', 10],
+      ['knife', 2],
+      ['crown', 1],
+    ]);
     expect((await dataOf(two)).businesses).toBeUndefined();
   });
 
