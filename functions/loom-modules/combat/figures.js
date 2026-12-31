@@ -93,6 +93,7 @@ function instancesOf(system, group, world = null) {
     ...(Array.isArray(group.types) && group.types.length ? { types: [...group.types] } : {}),
     ...(group.rules ? { rules: group.rules } : {}),
     ...(carries.length ? { carries: copyOf(carries) } : {}),
+    ...(group.business ? { business: copyOf(group.business) } : {}),
     sheet: copyOf(sheet),
   }));
 }
