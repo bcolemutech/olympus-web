@@ -1,8 +1,12 @@
 ---
 name: Idea
-about: A feature or enhancement to stage for a later planning session. Only the title is needed.
+about: A feature or enhancement to stage for a later planning session. Only the title
+  is needed.
 title: 'Idea: '
 labels: idea
+assignees: ''
+type: Idea
+
 ---
 
 <!-- Everything below is optional. Delete what you don't need. -->

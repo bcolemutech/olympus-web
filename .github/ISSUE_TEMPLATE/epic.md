@@ -1,8 +1,11 @@
 ---
 name: Epic
 about: An epic, filed from its design doc in planning/ once the gap sheet is answered.
-title: 'L-x00 — [Epic] '
-labels: loom
+title: 'X-#00 — [Epic] '
+labels: ''
+assignees: ''
+type: Epic
+
 ---
 
 ## Overview
