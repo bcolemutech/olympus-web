@@ -300,9 +300,12 @@ async function commitTurn(params) {
     // Things and money the GM gave and took (L-776, inventory RI14; L-763,
     // currency §4.5), each checked and applied where the save now stands; what
     // it refused is recorded too. Money first: what isn't paid for isn't given.
-    const asked = here
-      ? money.split(here, save, moneyChanges, itemChanges)
-      : { money: [], items: [] };
+    // A deal with a trader is settled whole by the rules (L-783): the story moves
+    // nothing besides.
+    const asked =
+      here && !resolution.trade
+        ? money.split(here, save, moneyChanges, itemChanges)
+        : { money: [], items: [] };
     const moving = {
       present,
       ruled: Boolean(resolution.item),
@@ -317,8 +320,8 @@ async function commitTurn(params) {
     });
     const given = story.apply(here, save, asked.items, { ...moving, unpaid: moved.unpaid });
     // A price the rules took (L-762) is told as any payment is (L-764).
-    const lines = (resolution.payments || [])
-      .map((payment) => money.paidLine(here, payment))
+    const lines = ((resolution.trade || {}).lines || [])
+      .concat((resolution.payments || []).map((payment) => money.paidLine(here, payment)))
       .concat(moved.lines, given.lines);
 
     const recorded = Object.assign(

@@ -31,7 +31,7 @@
   //   groups them by category (§4.1), a category of one showing its item.
   // - An action with `group` in place of `build` opens a menu of its own: the
   //   entries group(ctx, thing) gives (L-774: Your things).
-  // - Later epics register their own (trade, hiring; §4.2).
+  // - Later epics register their own (hiring; §4.2).
   //
   // Pure but for perform(), so its available and build are unit-tested in
   // Node (tests/loom-actions.test.js).
@@ -386,6 +386,34 @@
     },
     build: function (ctx, thing) {
       return { verb: 'talk', target: thing.person.id, said: 'talk to ' + thing.person.name };
+    },
+  });
+
+  // Trade (L-783): opens the trade window with someone who keeps a shop, from
+  // within talking range; shut, it says when they open (RB11), as a price that
+  // can't be paid does.
+  register({
+    id: 'battle.trade',
+    label: function (ctx, thing) {
+      return 'Trade with ' + thing.person.name;
+    },
+    category: 'talk',
+    appliesTo: ['battle:person'],
+    available: function (ctx, thing) {
+      var shop = thing.person.shop;
+      if (!shop) return false;
+      if (ctx.fight) return 'Not in a fight.';
+      if (!shop.open) return 'Shut: opens ' + shop.opens + '.';
+      if (distance(thing.here, thing.cell) > TALK_RANGE) {
+        return 'Get closer: within ' + TALK_RANGE + ' squares.';
+      }
+      return true;
+    },
+    note: function (ctx, thing) {
+      return thing.person.shop.name || '';
+    },
+    build: function (ctx, thing) {
+      return { verb: 'trade', with: thing.person.id };
     },
   });
 
@@ -1728,6 +1756,9 @@
         return;
       case 'read':
         window.Loom.reader.open(built.item);
+        return;
+      case 'trade':
+        window.Loom.trade.open(built.with);
         return;
       case 'custom':
         play.customAction(built.target, built.actionId, built.said);

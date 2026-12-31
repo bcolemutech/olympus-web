@@ -223,11 +223,13 @@ function withNarration(answer, narration) {
 /**
  * The character the player talks to this turn: the first target of a speech
  * verb (above), when they are present; or the one they asked something of by
- * a type's interaction (L-754); else null.
+ * a type's interaction (L-754), or dealt with (L-783); else null.
  */
 function talkingTo(proposedAction, present, resolution = null) {
   const asked = resolution && resolution.custom && resolution.custom.interaction;
   if (asked && (present || []).includes(resolution.custom.target)) return resolution.custom.target;
+  const dealt = resolution && resolution.trade && resolution.trade.with;
+  if (dealt && (present || []).includes(dealt)) return dealt;
   const verb = String((proposedAction && proposedAction.verb) || '')
     .toLowerCase()
     .split(/[_\s-]/)[0];
@@ -241,11 +243,12 @@ function talkingTo(proposedAction, present, resolution = null) {
  * What NARRATE is told of the one the player speaks to (`talkingTo`, #1146):
  * that they answer, this turn, what was said. Plain talk leaves no hard fact
  * for it to tell, and without this a turn could end on their expression. ''
- * for nobody, or when what the player tried didn't happen.
+ * for nobody, when what the player tried didn't happen, or for a deal, which is
+ * told briefly (L-783; ./trading.js).
  */
 function answerSection(world, id, resolution = null) {
   const person = id && ((world && world.characters) || {})[id];
-  if (!person || (resolution && resolution.outcome === 'blocked')) return '';
+  if (!person || (resolution && (resolution.outcome === 'blocked' || resolution.trade))) return '';
   const name = person.name || id;
   return (
     `THE PLAYER IS SPEAKING TO ${name} (${id}). ${name} answers in this narration, out loud, ` +

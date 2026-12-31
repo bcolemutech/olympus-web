@@ -2795,6 +2795,246 @@ body.loom-playing .app-divider {
   }
 }
 
+/* The trade window (BU8; L-783), in the Inventory panel's frame: their goods
+   beside yours, a row each, and the deal along the foot, always in view. */
+.loom-rules.loom-trade {
+  width: min(58rem, 100%);
+  height: min(44rem, 100%);
+}
+
+.loom-trade-tabs {
+  display: none;
+  gap: 0.4rem;
+  padding: 0.6rem 1rem 0;
+}
+
+.loom-trade-tabs .loom-inv-tab {
+  flex: 1;
+}
+
+.loom-rules-body.loom-trade-body {
+  display: grid;
+  flex: 1;
+  grid-template-columns: 1fr 1fr;
+  gap: 1.25rem;
+  align-items: start;
+  min-height: 0;
+  padding-top: 0.6rem;
+}
+
+.loom-trade-side {
+  min-width: 0;
+}
+
+.loom-trade-side .loom-rules-heading {
+  margin-top: 0;
+}
+
+.loom-trade-rows {
+  display: flex;
+  flex-direction: column;
+  gap: 0.4rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.loom-trade-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 0.3rem 0.5rem;
+  align-items: center;
+  padding: 0.3rem 0.5rem;
+  border: 1px solid var(--loom-edge);
+  border-radius: 8px;
+  background: var(--loom-raised);
+}
+
+.loom-trade-row.is-in {
+  border-color: var(--loom-accent);
+}
+
+.loom-trade-row.is-not {
+  opacity: 0.6;
+}
+
+.loom-trade-what {
+  -webkit-tap-highlight-color: transparent;
+  display: flex;
+  gap: 0.6rem;
+  align-items: center;
+  min-width: 0;
+  min-height: 2.75rem;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--loom-text);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.loom-trade-what .loom-inv-icon,
+.loom-trade-what .loom-inv-picture {
+  width: 1.9rem;
+  height: 1.9rem;
+}
+
+.loom-trade-name {
+  min-width: 0;
+  font-size: 0.92rem;
+  line-height: 1.25;
+  overflow-wrap: anywhere;
+}
+
+.loom-trade-qty,
+.loom-trade-note,
+.loom-trade-price {
+  color: var(--loom-muted);
+  font-size: 0.82rem;
+}
+
+.loom-trade-price {
+  display: block;
+  color: var(--loom-text-soft);
+  font-variant-numeric: tabular-nums;
+}
+
+.loom-trade-step {
+  display: inline-flex;
+  align-items: stretch;
+}
+
+.loom-trade-step button,
+.loom-trade-step input {
+  box-sizing: border-box;
+  width: 2.2rem;
+  height: 2.2rem;
+  margin: 0;
+  padding: 0;
+  border: 1px solid var(--loom-edge);
+  background: transparent;
+  color: var(--loom-text);
+  font: inherit;
+  text-align: center;
+}
+
+.loom-trade-step button {
+  font-size: 1.1rem;
+  cursor: pointer;
+}
+
+.loom-trade-step button[aria-disabled='true'] {
+  color: var(--loom-muted);
+  cursor: default;
+}
+
+.loom-trade-less {
+  border-radius: 6px 0 0 6px;
+}
+
+.loom-trade-more {
+  border-radius: 0 6px 6px 0;
+}
+
+.loom-trade-step input {
+  width: 2.8rem;
+  border-width: 1px 0;
+  border-radius: 0;
+  font-size: 1rem; /* no zoom on a focused field on a phone */
+  font-variant-numeric: tabular-nums;
+  appearance: textfield;
+}
+
+.loom-trade-step input::-webkit-inner-spin-button {
+  display: none;
+}
+
+.loom-trade-what:focus-visible,
+.loom-trade-step button:focus-visible,
+.loom-trade-step input:focus-visible {
+  outline: 2px solid var(--loom-accent);
+  outline-offset: 1px;
+}
+
+.loom-trade-about {
+  grid-column: 1 / -1;
+  padding-bottom: 0.3rem;
+}
+
+.loom-trade-foot {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 0.3rem 1rem;
+  align-items: end;
+}
+
+.loom-trade-deal p {
+  margin: 0 0 0.15rem;
+  overflow-wrap: anywhere;
+}
+
+.loom-trade-deal .loom-trade-total {
+  font-family: var(--loom-serif);
+  font-size: 1.15rem;
+}
+
+.loom-trade-foot .loom-inv-message {
+  grid-column: 1 / -1;
+  order: -1;
+}
+
+.loom-trade-do {
+  flex-direction: column;
+  gap: 0.1rem;
+  justify-content: center;
+  min-width: 9rem;
+  max-width: 16rem;
+  border-color: var(--loom-accent);
+}
+
+.loom-trade-do[aria-disabled='true'] {
+  border-color: var(--loom-edge);
+}
+
+@media (pointer: coarse) {
+  .loom-trade-step button,
+  .loom-trade-step input {
+    height: 2.75rem;
+  }
+
+  .loom-trade-step button {
+    width: 2.75rem;
+  }
+}
+
+@media (max-width: 599px) {
+  .loom-rules.loom-trade {
+    height: 100%;
+    max-height: 100%;
+  }
+
+  .loom-trade-tabs {
+    display: flex;
+  }
+
+  .loom-rules-body.loom-trade-body {
+    display: block;
+  }
+
+  .loom-trade-side:not(.is-on) {
+    display: none;
+  }
+
+  .loom-trade-foot {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .loom-trade-do {
+    max-width: none;
+  }
+}
+
 /* The rules reference (SY7; L-805): a panel over the play view, from the
    menu bar's Rules button. */
 .loom-rules-backdrop {

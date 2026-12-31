@@ -31,6 +31,7 @@ const speakers = require('./speakers');
 const people = require('./people');
 const law = require('./law');
 const interact = require('./interact');
+const trading = require('./trading');
 const itemChanges = require('./item-changes');
 const moneyChanges = require('./money-changes');
 const currency = require('../loom-canon/currency');
@@ -912,6 +913,8 @@ function buildUserMessage(params) {
   const namedSection = buildNamedSection(resolution);
   const eventSection = buildEventSection(resolution);
   const customSection = buildCustomSection(resolution, canonWorld);
+  // A deal done with a trader (L-783).
+  const tradeSection = trading.narrateSection(canonWorld, resolution);
 
   const constraintsText =
     (resolution.constraints || []).map((c) => '- ' + c).join('\n') || '(none)';
@@ -931,6 +934,7 @@ function buildUserMessage(params) {
     '\n\n' +
     (rollSection ? rollSection + '\n\n' : '') +
     (customSection ? customSection + '\n\n' : '') +
+    (tradeSection ? tradeSection + '\n\n' : '') +
     // The law's response to a crime seen (L-753): it must be narrated.
     (lawSection ? lawSection + '\n\n' : '') +
     (fightSection ? fightSection + '\n\n' : '') +
@@ -1228,11 +1232,16 @@ async function narrateResolution(params) {
         itemsSection: itemChanges.narrateSection(
           canonWorld,
           Object.assign(itemChanges.after(save, resolution), position),
-          { inSight: view && view.inSight, present, ruled: Boolean(resolution.item), looking }
+          {
+            inSight: view && view.inSight,
+            present,
+            ruled: Boolean(resolution.item || resolution.trade),
+            looking,
+          }
         ),
         moneySection: moneyChanges.narrateSection(canonWorld, itemChanges.after(save, resolution), {
           mark: moneyChanges.agreed(proposedAction, resolution),
-          paid: (resolution.payments || []).length > 0,
+          paid: Boolean(resolution.trade) || (resolution.payments || []).length > 0,
           looking,
         }),
         lawSection: law.lawSection(canonWorld, save, resolution.lawResponse, checkName(canonWorld)),
