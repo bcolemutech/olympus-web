@@ -1,6 +1,6 @@
 # The Muse — Design Document v0.1
 
-**Status:** Decided 2026-11-20. Epics M-100 (#888), M-200 (#895), M-300 (#896), M-400 (#897) and M-500 (#898) filed. **M-100 shipped 2026-11-23** (M-101 to M-107, #889–#894 and #906). **M-200 shipped 2026-11-25** (M-201 to M-203, #914–#916). **M-300's details decided 2026-11-25** (§3, "M-300 details"), its sub-issues M-301 to M-304 filed as #922–#925 (§7); M-301 built 2026-11-26, M-302 built 2026-11-28, M-303 built 2026-11-30, M-304 checked by hand 2026-12-03, and **M-300 shipped 2026-12-03**. **M-600, a quieter Muse,** added and decided 2026-12-04 (§3, "M-600 details"), filed as #971 with M-601 to M-604 (#972–#975); M-601 built 2026-12-04, M-602 and M-603 built 2026-12-04, M-604 checked by hand, and **M-600 shipped 2026-12-05**. **M-400's details decided 2026-12-07** (§3, "M-400 details"), its sub-issues M-401 to M-404 filed as #992–#995 (§7); M-401, M-402 and M-403 built 2026-12-07; M-404 checked by hand, with two fixes to the export (#1002), and **M-400 shipped 2026-12-08**. **M-500's details decided 2026-12-08** (§3, "M-500 details"), its sub-issues M-501 to M-505 filed as #1004–#1008 (§7); M-501 built 2026-12-09, M-502 built 2026-12-09, M-503 built 2026-12-09, M-504 built 2026-12-10; M-505 checked by hand 2026-12-12, its one bug filed (#1024), and **M-500 shipped 2026-12-12**. Every epic in this design has shipped.
+**Status:** Decided 2026-11-20. Epics M-100 (#888), M-200 (#895), M-300 (#896), M-400 (#897) and M-500 (#898) filed. **M-100 shipped 2026-11-23** (M-101 to M-107, #889–#894 and #906). **M-200 shipped 2026-11-25** (M-201 to M-203, #914–#916). **M-300's details decided 2026-11-25** (§3, "M-300 details"), its sub-issues M-301 to M-304 filed as #922–#925 (§7); M-301 built 2026-11-26, M-302 built 2026-11-28, M-303 built 2026-11-30, M-304 checked by hand 2026-12-03, and **M-300 shipped 2026-12-03**. **M-600, a quieter Muse,** added and decided 2026-12-04 (§3, "M-600 details"), filed as #971 with M-601 to M-604 (#972–#975); M-601 built 2026-12-04, M-602 and M-603 built 2026-12-04, M-604 checked by hand, and **M-600 shipped 2026-12-05**. **M-400's details decided 2026-12-07** (§3, "M-400 details"), its sub-issues M-401 to M-404 filed as #992–#995 (§7); M-401, M-402 and M-403 built 2026-12-07; M-404 checked by hand, with two fixes to the export (#1002), and **M-400 shipped 2026-12-08**. **M-500's details decided 2026-12-08** (§3, "M-500 details"), its sub-issues M-501 to M-505 filed as #1004–#1008 (§7); M-501 built 2026-12-09, M-502 built 2026-12-09, M-503 built 2026-12-09, M-504 built 2026-12-10; M-505 checked by hand 2026-12-12, its one bug filed (#1024), and **M-500 shipped 2026-12-12**. **M-700, reading mode,** added and its details decided 2026-12-31 (§3, "M-700 details"), from idea #1161; not yet filed.
 **Project:** Olympus (`olympus-dfa00`)
 **Phase:** The Muse, its own app and phase (milestone #27), prefix **M-**, label `muse`. From idea #873.
 **Depends on:** the Image Studio (L-700, [`the-image-studio.md`](./the-image-studio.md)), the MCP host (MCP Initiative 1, [`initiative-1-mcp-foundation.md`](./initiative-1-mcp-foundation.md)).
@@ -71,7 +71,7 @@ Answered 2026-11-20.
 
 - **MS1** — CodeMirror 6, loaded from a CDN as ES modules: Markdown styled as you type, fast on long chapters, with exact lines for bookmarks. A reading view shows the text rendered.
 - **MS2** — Text wraps at a comfortable reading width, about 70 characters and adjustable, however wide the window.
-- **MS3** — Where you left off is kept on each device. Named bookmarks are kept with the manuscript, so they follow you. Both are by chapter and line.
+- **MS3** — Where you left off is kept on each device. Named bookmarks are kept with the manuscript, so they follow you. Both are by chapter and line. _(Changed by RD2: the reading place follows you.)_
 - **MS4** — Word counts per chapter, act and manuscript, plus words written each day and an optional goal. _(The goal dropped 2026-12-08, ST2.)_
 - **MS5** — MCP can read chapters (by range of lines) and write them. Every MCP write first keeps a version, marked as made by a client.
 
@@ -221,6 +221,43 @@ What was there: no manuscript code; MS1–MS5 decided 2026-11-20. Every question
 - **Full-text search covers chapters,** their text and notes (EL5), and `lookup` lists the chapters that mention a thing.
 - **In the export,** each manuscript is a folder with a README of its contents, a numbered page per chapter (in a folder per act when it has acts), its notes in the front matter, so the page below is only the text.
 
+### M-700 details (answered 2026-12-31)
+
+From idea #1161: long chapters are hard to keep a place in, and a bookmark has to be set and clicked. An e-reader's pages, with the last one opened kept by itself, are wanted instead. Every question was answered as recommended.
+
+**What was there.** The chapter page keeps the line at its top as it scrolls (M-503), but only the "Continue" link goes back to it. Opening the chapter from the contents starts at its top and the next scroll writes over the place; opening another chapter does so at once. The place is on one device only.
+
+**What the research found:**
+
+- **Paging:** CSS multi-column layout is how Readium, epub.js and foliate-js page a book. foliate-js (MIT) says its own API may change at any time, and our text is already HTML, so the pages are ours.
+- **An EPUB in another app** is a copy, exported again after each edit. Apple Books is reported to import a newer one as a separate book. Kept as an idea of its own (#1164).
+- **Speech:** Safari doesn't give web pages the downloadable or Siri voices, so the browser's speech would sound worse than the iPhone's reader. Cloud voices would cost about $12–18 for a 100,000-word novel, and need a player and stored audio. The owner uses the iPhone's **Speak Screen**, so the reader is made to work with that.
+- **Not known:** whether Speak Screen reads on past the page in sight, and whether the page follows it. People report it stopping at page turns even in Apple Books. It can only be tried on a real device, so it is the first story.
+
+**Answers:**
+
+- **RD1** — **A Read button** on the manuscript's and the chapter's pages opens a full-screen paged reader, and "Continue reading" opens it at your place. The chapter page stays as it is, for editing, notes and bookmarks.
+- **RD2** — **Your place follows you:** one per manuscript, saved to the account after a short pause in turning pages. The latest reading wins. _(Changes MS3, which kept it on each device.)_
+- **RD3** — **A linked name looks like plain text,** and a tap on it shows a small card: its picture, its short description and a link to its page.
+- **RD4** — **EPUB later,** as idea #1164.
+- **RD5** — **If Speak Screen can't read on through the pages, the reader gets a Pages / Scroll switch:** Scroll shows the chapter as one long text, with the same place and look.
+- **RD6** — **Two pages side by side** where there is room for two comfortable columns (a landscape iPad, a desktop); one otherwise.
+- **RD7** — **Dark, sepia and light,** kept on each device; dark to begin with.
+- **RD8** — **Not offline.** The whole manuscript is read when the reader opens, so a connection lost while reading does no harm; opening it needs one.
+- **RD9** — **No speech of our own.**
+
+**M-700, decided in design (not asked):**
+
+- **Turning a page:** a tap at the right or left side, a swipe, or the arrow keys, Page Up, Page Down and Space. A tap in the middle shows or hides the bars. A page past a chapter's end is the next chapter's first, across acts. No turning animation when the device asks for less motion.
+- **The bars** hold Close, the chapter's title, the contents, a bookmark, the look (theme and text size) and Edit; below them, "Page 4 of 12 · 37% of the manuscript". Pages are counted for the chapter at the present size; the percentage is by words, so it doesn't change with the size.
+- **Edit in the reader** opens the chapter's editor at the paragraph at the top of the page.
+- **The place is a point in the text, not a page number:** the chapter, the paragraph's first line, how many characters into it the page starts, and the paragraph's first words. So it holds when the text size, the screen or the text above it changes, and in a paragraph longer than a page. A moved paragraph is found by its first words, as a bookmark's is (`bookmarks.js` `locate`).
+- **Reading and writing keep separate places.** Only the reader moves the reading place. "Continue writing" is M-503's, on this device, and is now moved only by typing: scrolling the chapter page, or opening it from the contents, no longer writes over it. **Opening a chapter to read from the contents starts it at its top,** unless it is the chapter your place is in.
+- **A place changed elsewhere never moves the page by itself.** Coming back to a reader left open offers "Go to Ch. 5, where you read last".
+- **The reader shows the live chapters in order,** whatever their status, without their notes, laid out one chapter at a time so a long manuscript opens fast. Images fit within a page.
+- **It fills the screen by its own layer,** as full-screen writing does, since an iPhone gives web pages no full screen, and keeps clear of the notch and home bar.
+- **The connector gains nothing:** a place is the reader's own. Claude has the named bookmarks.
+
 ### Decided in design (not asked)
 
 - **D1 — The page writes to Firestore itself,** under owner-only rules that check each document's shape, as the Symposium does.
@@ -279,6 +316,7 @@ All under `muse_projects/{projectId}`. Owner only: rules check `resource.data.ow
 - **`manuscripts/{id}`** (M-501): `title`, `peek` (the sneak peek, Markdown), `order`, `acts` (an ordered list of `{ id, title }`), `contents` (a map keyed by chapter id of `{ act, place, title, status, words }`), `createdAt`, `updatedAt`. Its words are its lines' sum, worked out when read (decided while building M-501).
 - **`chapters/{id}`** (M-501): `manuscript`, `title`, `status` (idea, draft, revised or done), `text` (Markdown), `notes` (Markdown), `words`, `mentions`, `images` (the studio images in the text, M-502), `retired`, `createdAt`, `updatedAt`. Its act and place are its line's in the contents only.
 - **`bookmarks/{id}`** (M-503): `manuscript`, `chapter`, `line`, `name`, `text` (the line's first words).
+- **`places/{manuscriptId}`** (M-700, RD2): where you are reading: `chapter`, `line`, `char` (characters into the paragraph), `text` (its first words), `updatedAt`.
 - **`days/{yyyy-mm-dd}`** (M-503): `start` (the manuscripts' words at the day's first write) and `words` (the latest), in the project's `timeZone`.
 
 **Text in Markdown.** A link to an element is written `[King Peter](muse:el/<id>)`, and to a class `[Longsword](muse:cl/<id>)` (M-201). The page shows it as a link, and its name and aliases found elsewhere in the text are shown as links too, on the page only (EL6).
@@ -366,6 +404,15 @@ Details decided 2026-12-08 (§3, "M-500 details").
 - **Bookmarks and words** (MS3, MS4, ST1, ST2; M-503): where you left off per device, named bookmarks, words per chapter, act and manuscript, and words a day. No goal.
 - **The book and the export** (BK1, EX1, MU3; M-504): a book layout for PDF, and chapters in the Markdown export.
 
+### M-700 Reading mode
+
+Details decided 2026-12-31 (§3, "M-700 details"), from idea #1161.
+
+- **The paging test** (RD5; M-701): a plain page of sample text laid out a few ways, tried by hand on the owner's iPhone and iPad with Speak Screen. It settles the layout, and whether the Scroll view is built.
+- **The reader** (RD1, RD6, RD7, RD8; M-702): full screen, paged, one page or two, across chapters, with its bars, contents, text size and themes; the Scroll view if M-701 calls for it.
+- **Your place** (RD2; M-703): kept by itself and followed across devices, "Continue reading" on the manuscript's row and page, and bookmarks made and opened in the reader.
+- **Name cards** (RD3; M-704).
+
 ---
 
 ## 6. Exit criteria
@@ -379,6 +426,7 @@ Details decided 2026-12-08 (§3, "M-500 details").
 - **M-600:** on a phone and a desktop, a project opens to its cover, summary, stats and group tiles; a tile opens its list and a row its element's page; every page reads with nothing to change in sight, and photos can still be browsed; one Edit on each page brings every change control back, and Done hides them. Nothing the Muse could do before is lost.
 - **M-400:** an element reverted to a version saved before an MCP write, a PDF of a character, and the project's Markdown export opened in another tool with its links working.
 - **M-500:** a chapter written on the iPad and continued on the desktop at its bookmark, the day's words counted, and Claude reading and editing a chapter over MCP, with the edit revertable.
+- **M-700:** a long chapter read on the iPhone, closed without setting anything, and opened on the iPad at the same passage; a name tapped for its card; and a chapter listened to with Speak Screen to its end without starting it again on each page.
 
 ---
 
@@ -612,3 +660,18 @@ M-503 and M-504 can be built side by side once M-502 is in.
 - **The book is printed from the manuscript's page** (a card with A5 or 6 × 9 in and a Print button), like the project's PDF: the live chapters' text is read, laid out in `#muse-print-sheet` with `data-kind="book"`, and printed. The page size is an `@page` rule injected for the print and taken off at `afterprint`, since `@page { size }` can't be set from a class; page numbers are `@bottom-center` margin boxes (Chrome), none on the title page.
 - **Title page, contents, then acts and chapters,** each act and chapter starting a new page. Chapters are numbered across the manuscript, as in the export. Notes and retired chapters are not in the book. A line of `***` is a centred ⁂; images are fitted to the page with their captions.
 - **In the export, a manuscript is a folder** `Manuscripts/<title>/` with a `README.md` (its sneak peek and contents with acts and words) and a page per live chapter, `NN <title>.md`, numbered across the whole manuscript, in an `Act N - <title>/` folder when it has acts. A chapter's front matter holds the manuscript, act, chapter, status, words and notes, so the text under it is only the text. Retired chapters are left out; the project's README lists the manuscripts. The connector's `export` carries all of this.
+
+### M-700 (to be filed)
+
+| ID    | Story                              | Issue | Depends on  | Model  |
+| ----- | ---------------------------------- | ----- | ----------- | ------ |
+| M-701 | The paging test, with Speak Screen | —     | M-500       | Sonnet |
+| M-702 | The reader                         | —     | M-701       | Opus   |
+| M-703 | Your place, on every device        | —     | M-702       | Opus   |
+| M-704 | Name cards                         | —     | M-702       | Sonnet |
+| M-705 | Testing the epic by hand           | —     | M-701–M-704 | Sonnet |
+
+- **M-701:** the test page has only sample text and needs no sign-in, so it opens from a PR's preview channel; nothing links to it, and M-702 deletes it. It tries (a) a whole chapter as one strip of columns moved by the page, (b) only the page in sight given to the device's reader, turned when it is done, and (c) one long scroll. For each: does Speak Screen read past the page, does the page follow, does it go on into the next chapter, and does it go on with the screen locked? What is found is recorded here.
+- **M-702:** headless checks that no text is lost or cut between pages at each size, on a phone, an iPad both ways and a desktop, and that a page turn crosses chapters and acts.
+- **M-703:** rules tests for `places`; headless checks that a place made in one browser context opens in another, holds when the text size changes, and is found again after text is added above it; and that scrolling a chapter page leaves both places alone.
+- **M-704:** headless checks that a name's tap opens its card and doesn't turn the page.
