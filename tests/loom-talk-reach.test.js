@@ -113,6 +113,16 @@ describe.each(['d20-fantasy', 'pool-scifi'])('talk reach under %s', (id) => {
     expect(act('talk', 'odo', save).outcome).toBe('success');
   });
 
+  test('telling someone the work is done is talk too: no roll, nor any walk (#1146)', () => {
+    const save = at({ x: 5, y: 5 });
+    for (const verb of ['report', 'inform', 'announce']) {
+      expect(walk(verb, 'odo', save)).toBeNull();
+      const done = act(verb, 'odo', save);
+      expect(done.outcome).toBe('success');
+      expect(done.roll).toBeUndefined();
+    }
+  });
+
   test('at 6 squares still; at 7 not', () => {
     expect(act('ask', 'odo', at({ x: 4, y: 6 })).outcome).toBe('success');
     expect(act('ask', 'odo', at({ x: 4, y: 7 }))).toMatchObject({

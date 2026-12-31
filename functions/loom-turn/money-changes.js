@@ -450,6 +450,11 @@ function narrateSection(world, save, { mark = false, paid = false, looking = fal
     '"force", and they get only what the other really has. Never narrate money changing hands ' +
     'without its change, never put coins in itemChanges, and never give more than the story ' +
     'earns. Most turns have none.\n' +
+    'WORK DONE IS PAID: when the player tells someone that work they asked for, or offered a ' +
+    'reward for, is done, and the story shows it is, they pay it then and there: what they ' +
+    'offered, else a fair sum for the work from someone like them. If they pay in some other ' +
+    'way, or not at all, they say so and why. Never for work the story does not show done, ' +
+    'and never twice.\n' +
     (paid
       ? 'THE PRICE IS PAID already, by the rules: list no moneyChanges this turn.'
       : mark

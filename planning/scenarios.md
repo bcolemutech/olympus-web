@@ -40,7 +40,7 @@ A D&D-style game: a party travels a realm of roads and wilds, takes work in town
 | Short and long rests; recovering resources                 | —                                                           | ❓      |
 | Falling to 0, dying, defeat                                | —                                                           | ❓      |
 | Experience and levels                                      | L-840 Advancement (§5)                                      | ❓      |
-| Quests and a journal                                       | "Not yet placed"                                            | ❓      |
+| Quests and a journal                                       | L-990 (#1148)                                               | ❓      |
 
 ### 2.2 Steampunk sword and sorcery: guns, machines, trains and airships
 

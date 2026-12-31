@@ -1,6 +1,6 @@
 # The Loom — Currency — Design Document v0.1
 
-**Status:** Decided (2026-10-11); **refreshed 2026-12-30** (§3.1), since items, custom actions and the GM's recorded changes have all shipped since. Sub-issues L-761 to L-766 filed (§6). **L-761 built 2026-12-30:** a world's coins and starting money, over MCP. **L-762 built 2026-12-30:** paying with change, and actions with a price. **L-763 built 2026-12-30:** money from the story. **L-764 built 2026-12-30:** showing money. **L-765 done 2026-12-30:** the three worlds' coins and values (§4.7). L-766, the hand test, is next.
+**Status:** Decided (2026-10-11); **refreshed 2026-12-30** (§3.1), since items, custom actions and the GM's recorded changes have all shipped since. Sub-issues L-761 to L-766 filed (§6). **L-761 built 2026-12-30:** a world's coins and starting money, over MCP. **L-762 built 2026-12-30:** paying with change, and actions with a price. **L-763 built 2026-12-30:** money from the story. **L-764 built 2026-12-30:** showing money. **L-765 done 2026-12-30:** the three worlds' coins and values (§4.7). **L-766 played 2026-12-30:** all passed but the reward: Captain Morrow, asked for one, never answered (#1146). The epic closes once that is seen to work.
 **Project:** Olympus (`olympus-dfa00`)
 **Epic:** L-760 (#529)
 **Phase:** 8 — People and trade ([`roadmap.md`](./roadmap.md) §4). **Second of the trade epics:** after inventory (L-770), before businesses (L-780).
