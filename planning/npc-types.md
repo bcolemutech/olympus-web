@@ -224,7 +224,7 @@ Clicking a guard and an innkeeper offers different actions. The guard acts as th
 
 ## 7. Later
 
-- **Quests and a journal** (IN4): work taken on, from whom, and its progress. On the roadmap's "Not yet placed" list.
+- **Quests and a journal** (IN4): work taken on, from whom, and its progress. Now L-990 (#1148), designed in [`quests.md`](./quests.md).
 - **Conversations** (CK3): a conversation mode in the panel, which interactions may later open.
 - **Interactions that need money or items:** trade (L-780), rent a room and meals (L-780), hire a mercenary and train (L-760, L-780).
 - **Creatures** as their own kind, with combat (L-202).
