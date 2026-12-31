@@ -2,9 +2,10 @@
 name: Story
 about: A story under an epic, filed from its design doc's sub-issue table. Set the
   phase milestone and attach it to its epic.
-title: 'L-xxx · '
-labels: enhancement, loom
+title: 'X-### · '
+labels: ''
 assignees: ''
+type: Story
 
 ---
 
