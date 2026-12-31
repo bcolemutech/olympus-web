@@ -43,6 +43,7 @@ const depth = require('./depth');
 const wildJourneys = require('./wild-journeys');
 const law = require('./law');
 const itemActions = require('./item-actions');
+const trading = require('./trading');
 
 // A lock's difficulty when its door gives none (L-626).
 const DEFAULT_LOCK_DIFFICULTY = 15;
@@ -1927,6 +1928,10 @@ function evaluateAction(proposedAction, characterState, dice, canonWorld) {
   const handled =
     proposedAction.verb === 'item' && itemActions.read({ ...proposedAction.params, verb: 'item' });
   if (handled) return itemActions.resolve(canonWorld, characterState, handled, { dice });
+  // A deal from the trade window (L-783): the rules' own, told by the GM.
+  const deal =
+    proposedAction.verb === 'trade' && trading.read({ ...proposedAction.params, verb: 'trade' });
+  if (deal) return evaluateTrade(deal, characterState, canonWorld, dice);
   // Dodge, Withdraw and Ready (L-823; TN5): the rules' own, unnarrated;
   // Use something beside you, narrated. Each its cost (L-832).
   const tactic = combatAction(proposedAction, characterState, canonWorld, inFight);
@@ -2094,6 +2099,51 @@ function evaluateCustom(proposedAction, characterState, canonWorld) {
       // The law it breaks (L-756): a click that is a crime, for afterCrime.
       ...(action.crime ? { crime: action.crime } : {}),
     },
+  };
+}
+
+// A deal with a trader (L-783; planning/businesses.md §4.4; ./trading.js): all
+// of it or none, for no AP (RB12) and five minutes, whose turns the player's
+// conditions tick for as a wait's do. One that can't be done, or that wants a new
+// yes, is turned down plainly, and nothing has moved.
+function evaluateTrade(deal, characterState, canonWorld, dice) {
+  const done = trading.plan(canonWorld, characterState, deal);
+  if (done.refused) {
+    const { total, offer } = done;
+    return {
+      ...blocked(done.refused),
+      plain: true,
+      ...(total === undefined
+        ? {}
+        : { trade: { total, ...(offer === undefined ? {} : { offer }) } }),
+    };
+  }
+  const now = clock.timeOf(characterState);
+  const time = travel.timeSpent(now, trading.SECONDS);
+  const { map } = maps.positionOf(canonWorld || {}, characterState);
+  const turnSeconds = clock.turnSeconds(canonWorld, Boolean(map));
+  const ticked = tickConditions(characterState, canonWorld, (system, sheet) =>
+    effects.overTurns(system, sheet, {
+      from: now,
+      to: time.to,
+      turns: Math.max(1, Math.floor(trading.SECONDS / turnSeconds)),
+      turnSeconds,
+      dice,
+    })
+  );
+  return {
+    outcome: 'success',
+    mutations: [
+      ...done.mutations,
+      { target: 'save', op: 'set-flag', path: 'time', value: time.to },
+      ...ticked.mutations,
+    ],
+    constraints: [done.line].concat(ticked.lines),
+    fallback: [done.line].concat(ticked.lines).join(' '),
+    ...(ticked.roll ? { roll: ticked.roll } : {}),
+    ...(done.payment ? { payments: [done.payment] } : {}),
+    trade: done.trade,
+    time,
   };
 }
 
@@ -2880,6 +2930,10 @@ function evaluate(
     // Money that changed hands by the rules (L-762), for the record, and so that
     // the GM telling it doesn't charge for it again.
     ...(resolution.payments ? { payments: Object.freeze(resolution.payments.slice()) } : {}),
+    // A deal with a trader (L-783), done or wanting a new yes; and its own line,
+    // told as it is when there is no model.
+    ...(resolution.trade ? { trade: Object.freeze({ ...resolution.trade }) } : {}),
+    ...(resolution.fallback ? { fallback: resolution.fallback } : {}),
     // What was done with an item (L-774), so that the GM telling it doesn't do
     // it again (L-776).
     ...(resolution.item ? { item: Object.freeze({ act: resolution.item.act }) } : {}),

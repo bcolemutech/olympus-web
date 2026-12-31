@@ -676,6 +676,12 @@ async function runTurnPipeline(params) {
     const { verb, ...params } = action;
     actionText = itemActions.saysOf(canonWorld, save, params);
     proposedAction = { verb, targets: itemActions.targetsOf(params), params };
+  } else if (action && action.verb === 'trade') {
+    // A deal from the trade window (L-783): no model reads it (./trading.js).
+    const { verb, ...params } = action;
+    const trader = (canonWorld.characters || {})[action.with];
+    actionText = 'trade with ' + (trader ? trader.name : 'them');
+    proposedAction = { verb, targets: [action.with], params };
   } else if (action && action.verb === 'object') {
     // An object's action chosen from its menu (L-926): no model reads it.
     const here = maps.positionOf(canonWorld, save).map;
@@ -834,6 +840,8 @@ async function runTurnPipeline(params) {
     }
     return {
       ...(resolution.ask ? { asked: resolution.ask } : {}),
+      // A deal that wants a new yes (L-783): what it comes to now, or the offer.
+      ...(resolution.trade ? { trade: resolution.trade } : {}),
       narration: resolution.constraints[0],
       stateSummary: save.recentSummary || '',
       suggestedActions: [],

@@ -1,6 +1,6 @@
 # The Muse — Design Document v0.1
 
-**Status:** Decided 2026-11-20. Epics M-100 (#888), M-200 (#895), M-300 (#896), M-400 (#897) and M-500 (#898) filed. **M-100 shipped 2026-11-23** (M-101 to M-107, #889–#894 and #906). **M-200 shipped 2026-11-25** (M-201 to M-203, #914–#916). **M-300's details decided 2026-11-25** (§3, "M-300 details"), its sub-issues M-301 to M-304 filed as #922–#925 (§7); M-301 built 2026-11-26, M-302 built 2026-11-28, M-303 built 2026-11-30, M-304 checked by hand 2026-12-03, and **M-300 shipped 2026-12-03**. **M-600, a quieter Muse,** added and decided 2026-12-04 (§3, "M-600 details"), filed as #971 with M-601 to M-604 (#972–#975); M-601 built 2026-12-04, M-602 and M-603 built 2026-12-04, M-604 checked by hand, and **M-600 shipped 2026-12-05**. **M-400's details decided 2026-12-07** (§3, "M-400 details"), its sub-issues M-401 to M-404 filed as #992–#995 (§7); M-401, M-402 and M-403 built 2026-12-07; M-404 checked by hand, with two fixes to the export (#1002), and **M-400 shipped 2026-12-08**. **M-500's details decided 2026-12-08** (§3, "M-500 details"), its sub-issues M-501 to M-505 filed as #1004–#1008 (§7); M-501 built 2026-12-09, M-502 built 2026-12-09, M-503 built 2026-12-09, M-504 built 2026-12-10; M-505 checked by hand 2026-12-12, its one bug filed (#1024), and **M-500 shipped 2026-12-12**. **M-700, reading mode,** added and its details decided 2026-12-31 (§3, "M-700 details"), from idea #1161; not yet filed.
+**Status:** Decided 2026-11-20. Epics M-100 (#888), M-200 (#895), M-300 (#896), M-400 (#897) and M-500 (#898) filed. **M-100 shipped 2026-11-23** (M-101 to M-107, #889–#894 and #906). **M-200 shipped 2026-11-25** (M-201 to M-203, #914–#916). **M-300's details decided 2026-11-25** (§3, "M-300 details"), its sub-issues M-301 to M-304 filed as #922–#925 (§7); M-301 built 2026-11-26, M-302 built 2026-11-28, M-303 built 2026-11-30, M-304 checked by hand 2026-12-03, and **M-300 shipped 2026-12-03**. **M-600, a quieter Muse,** added and decided 2026-12-04 (§3, "M-600 details"), filed as #971 with M-601 to M-604 (#972–#975); M-601 built 2026-12-04, M-602 and M-603 built 2026-12-04, M-604 checked by hand, and **M-600 shipped 2026-12-05**. **M-400's details decided 2026-12-07** (§3, "M-400 details"), its sub-issues M-401 to M-404 filed as #992–#995 (§7); M-401, M-402 and M-403 built 2026-12-07; M-404 checked by hand, with two fixes to the export (#1002), and **M-400 shipped 2026-12-08**. **M-500's details decided 2026-12-08** (§3, "M-500 details"), its sub-issues M-501 to M-505 filed as #1004–#1008 (§7); M-501 built 2026-12-09, M-502 built 2026-12-09, M-503 built 2026-12-09, M-504 built 2026-12-10; M-505 checked by hand 2026-12-12, its one bug filed (#1024), and **M-500 shipped 2026-12-12**. **M-700, reading mode,** added and its details decided 2026-12-31 (§3, "M-700 details"), from idea #1161, filed as #1165 with M-701 to M-705 (#1166–#1170, §7).
 **Project:** Olympus (`olympus-dfa00`)
 **Phase:** The Muse, its own app and phase (milestone #27), prefix **M-**, label `muse`. From idea #873.
 **Depends on:** the Image Studio (L-700, [`the-image-studio.md`](./the-image-studio.md)), the MCP host (MCP Initiative 1, [`initiative-1-mcp-foundation.md`](./initiative-1-mcp-foundation.md)).
@@ -661,15 +661,15 @@ M-503 and M-504 can be built side by side once M-502 is in.
 - **Title page, contents, then acts and chapters,** each act and chapter starting a new page. Chapters are numbered across the manuscript, as in the export. Notes and retired chapters are not in the book. A line of `***` is a centred ⁂; images are fitted to the page with their captions.
 - **In the export, a manuscript is a folder** `Manuscripts/<title>/` with a `README.md` (its sneak peek and contents with acts and words) and a page per live chapter, `NN <title>.md`, numbered across the whole manuscript, in an `Act N - <title>/` folder when it has acts. A chapter's front matter holds the manuscript, act, chapter, status, words and notes, so the text under it is only the text. Retired chapters are left out; the project's README lists the manuscripts. The connector's `export` carries all of this.
 
-### M-700 (to be filed)
+### M-700 (filed 2026-12-31)
 
 | ID    | Story                              | Issue | Depends on  | Model  |
 | ----- | ---------------------------------- | ----- | ----------- | ------ |
-| M-701 | The paging test, with Speak Screen | —     | M-500       | Sonnet |
-| M-702 | The reader                         | —     | M-701       | Opus   |
-| M-703 | Your place, on every device        | —     | M-702       | Opus   |
-| M-704 | Name cards                         | —     | M-702       | Sonnet |
-| M-705 | Testing the epic by hand           | —     | M-701–M-704 | Sonnet |
+| M-701 | The paging test, with Speak Screen | #1166 | M-500       | Sonnet |
+| M-702 | The reader                         | #1167 | M-701       | Opus   |
+| M-703 | Your place, on every device        | #1168 | M-702       | Opus   |
+| M-704 | Name cards                         | #1169 | M-702       | Sonnet |
+| M-705 | Testing the epic by hand           | #1170 | M-701–M-704 | Sonnet |
 
 - **M-701:** the test page has only sample text and needs no sign-in, so it opens from a PR's preview channel; nothing links to it, and M-702 deletes it. It tries (a) a whole chapter as one strip of columns moved by the page, (b) only the page in sight given to the device's reader, turned when it is done, and (c) one long scroll. For each: does Speak Screen read past the page, does the page follow, does it go on into the next chapter, and does it go on with the screen locked? What is found is recorded here.
 - **M-702:** headless checks that no text is lost or cut between pages at each size, on a phone, an iPad both ways and a desktop, and that a page turn crosses chapters and acts.
