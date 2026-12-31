@@ -3,6 +3,8 @@ name: Bug
 about: Something that doesn't work as it should.
 title: 'Bug: '
 labels: bug
+assignees: ''
+
 ---
 
 ### What happened
