@@ -902,6 +902,7 @@ function buildUserMessage(params) {
     moneySection,
     lawSection,
     answerSection,
+    waresSection,
   } = params;
   const rollSection = buildRollSection(resolution, canonWorld);
   const effectsSection = params.save
@@ -960,6 +961,8 @@ function buildUserMessage(params) {
     (speakersSection ? '\n\n' + speakersSection : '') +
     // What those here are and how to play them, and the laws (L-752).
     (peopleSection ? '\n\n' + peopleSection : '') +
+    // What traders here have, and that only the rules sell it (L-784).
+    (waresSection ? '\n\n' + waresSection : '') +
     // The one spoken to answers (#1146): last, so it isn't lost.
     (answerSection ? '\n\n' + answerSection : '')
   );
@@ -1241,9 +1244,21 @@ async function narrateResolution(params) {
         ),
         moneySection: moneyChanges.narrateSection(canonWorld, itemChanges.after(save, resolution), {
           mark: moneyChanges.agreed(proposedAction, resolution),
-          paid: Boolean(resolution.trade) || (resolution.payments || []).length > 0,
+          // A deal done; one refused, or haggling (L-784), pays nothing.
+          paid:
+            Boolean(
+              resolution.trade && !resolution.trade.haggle && resolution.outcome === 'success'
+            ) || (resolution.payments || []).length > 0,
           looking,
         }),
+        waresSection: looking
+          ? ''
+          : trading.waresSection(
+              canonWorld,
+              Object.assign(itemChanges.after(save, resolution), position),
+              present,
+              talking
+            ),
         lawSection: law.lawSection(canonWorld, save, resolution.lawResponse, checkName(canonWorld)),
         answerSection: speakers.answerSection(canonWorld, talking, resolution),
         save,

@@ -34,6 +34,7 @@ const mapObjects = require('../loom-canon/objects');
 const customs = require('./custom');
 const moneyChanges = require('./money-changes');
 const itemActions = require('./item-actions');
+const trading = require('./trading');
 const storyItems = require('./item-changes');
 const mapPaths = require('../loom-canon/map-paths');
 const { systemOf } = require('../loom-canon/checks');
@@ -676,11 +677,12 @@ async function runTurnPipeline(params) {
     const { verb, ...params } = action;
     actionText = itemActions.saysOf(canonWorld, save, params);
     proposedAction = { verb, targets: itemActions.targetsOf(params), params };
-  } else if (action && action.verb === 'trade') {
-    // A deal from the trade window (L-783): no model reads it (./trading.js).
+  } else if (action && (action.verb === 'trade' || action.verb === 'haggle')) {
+    // A deal from the trade window (L-783), or haggling there (L-784): no model
+    // reads it (./trading.js).
     const { verb, ...params } = action;
     const trader = (canonWorld.characters || {})[action.with];
-    actionText = 'trade with ' + (trader ? trader.name : 'them');
+    actionText = verb + ' with ' + (trader ? trader.name : 'them');
     proposedAction = { verb, targets: [action.with], params };
   } else if (action && action.verb === 'object') {
     // An object's action chosen from its menu (L-926): no model reads it.
@@ -757,6 +759,11 @@ async function runTurnPipeline(params) {
   // numbers count.
   if (!action || action.verb === 'suggested') {
     proposedAction = itemActions.typed(canonWorld, save, proposedAction) || proposedAction;
+    // And "I'll take the shortbow", said to a trader, is a deal as the window makes
+    // it (L-784); once read, it stays as it was when they said yes to it.
+    if (!params.proposed) {
+      proposedAction = trading.typed(canonWorld, save, proposedAction) || proposedAction;
+    }
   }
   // A typed look at something on the battle map (#672) is "What's here?";
   // at something not seen, it goes on as before ("You don't see that here.").
@@ -796,6 +803,18 @@ async function runTurnPipeline(params) {
         proposedAction,
         plan && !plan.refused ? plan : null
       );
+    }
+  }
+
+  // A deal in words that the till can't make change for (L-784): what they could
+  // settle at is asked first, as in the window.
+  const deal = proposedAction.verb === 'trade' && (proposedAction.params || {}).words;
+  if (deal && !params.confirmed) {
+    const bargain = trading.read({ ...proposedAction.params, verb: 'trade' });
+    const { offer } = bargain ? trading.plan(canonWorld, save, bargain) : {};
+    if (offer !== undefined) {
+      const at = { ...proposedAction, params: { ...proposedAction.params, pay: offer } };
+      return previewTurn({ save, saveRef, canonWorld }, actionText, at, null);
     }
   }
 
@@ -1209,17 +1228,29 @@ async function previewTurn({ save, saveRef, canonWorld }, actionText, proposedAc
   } else if (walk && walk.kind === 'town') {
     lines.push('Go to ' + walk.placeName + ', where ' + walk.name + ' is.');
   }
-  const roll = rollWords(canonWorld, proposedAction);
+  // A deal says what it comes to; it has no roll and costs no AP (L-784).
+  const bargain =
+    proposedAction.verb === 'trade' &&
+    trading.read({ ...proposedAction.params, verb: proposedAction.verb });
+  const dealing = Boolean(bargain) || (proposedAction.params || {}).words === true;
+  const roll = dealing ? null : rollWords(canonWorld, proposedAction);
   lines.push(
-    (walk ? 'Then: ' : '') + actionText.charAt(0).toUpperCase() + actionText.slice(1) + '.'
+    (walk ? 'Then: ' : '') +
+      (bargain
+        ? trading.saysOf(canonWorld, save, bargain)
+        : actionText.charAt(0).toUpperCase() + actionText.slice(1)) +
+      '.'
   );
+  if (bargain && bargain.pay !== undefined) lines.push('The till has no change for less.');
   if (roll) lines.push(roll + '.');
   // What it costs in AP where it's done (L-832): on this battle map, when
   // there's no walk to somewhere else first.
   const price =
-    moving || (walk && walk.kind === 'town') ? null : priceOf(proposedAction, save, canonWorld);
+    moving || dealing || (walk && walk.kind === 'town')
+      ? null
+      : priceOf(proposedAction, save, canonWorld);
   // With AP off (L-838) it is the turn's action, as before AP.
-  if (!moving && apRules.isOff(systemOf(canonWorld))) lines.push('Uses your action.');
+  if (!moving && !dealing && apRules.isOff(systemOf(canonWorld))) lines.push('Uses your action.');
   else if (price && price.long)
     lines.push('Takes ' + price.long + ' AP, over more than one turn if need be.');
   else if (price) lines.push('Costs ' + price.cost + ' AP.');

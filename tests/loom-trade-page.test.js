@@ -16,6 +16,8 @@
  *     deal can't be done is on its button before it is asked;
  *   - done, the window shuts; a changed price is shown for a new yes, and
  *     nothing has moved; without change in the till the nearest sum is offered;
+ *   - haggled with, once, every price comes down with the old one struck through
+ *     and the window stays open (L-784);
  *   - nothing overflows, and on a touch screen everything is big enough.
  *
  * It needs Playwright and its Chromium; where the browser is missing the suite
@@ -172,7 +174,7 @@ function gameOf({
       items: things.map((e, i) => ({ id: `i${i + 1}`, qty: 1, where: 'pack', ...e })),
     },
   };
-  const game = { world, save, sent: [] };
+  const game = { world, save, sent: [], dice: () => 1 };
   game.call = async (name, data) => {
     if (name === 'loomGetMap') {
       return clone({
@@ -187,18 +189,18 @@ function gameOf({
     game.sent.push(data.action);
     if (game.before) game.before();
     game.before = null;
-    const { with: who, ...params } = trading.read(data.action);
+    const { verb, with: who, ...params } = trading.read(data.action);
     const r = evaluate(
-      { verb: 'trade', targets: [who], params: { with: who, ...params } },
+      { verb, targets: [who], params: { with: who, ...params } },
       {},
       save,
-      () => 1,
+      game.dice,
       world
     );
     const narration = r.constraints.join(' ');
-    if (r.outcome !== 'success') return { narration, refused: true, trade: r.trade };
+    if (r.outcome === 'blocked') return { narration, refused: true, trade: r.trade };
     applyStateMutations(save, r.mutations);
-    return { narration, itemLines: r.trade.lines };
+    return { narration, itemLines: r.trade.lines, trade: r.trade, roll: r.roll };
   };
   game.has = (itemId) =>
     save.character.items.reduce((n, e) => n + (e.itemId === itemId ? e.qty : 0), 0);
@@ -465,6 +467,65 @@ describe('what can’t be done is said, and nothing moves', () => {
       await shut(page);
       expect(game.sent.pop()).toMatchObject({ total: 5, pay: 8 });
       expect([game.has('rope'), game.money()]).toEqual([1, 12]);
+    }
+  );
+});
+
+describe.each(Object.keys(SCREENS))('haggling on a %s', (screen) => {
+  onPage(
+    'won, every price comes down, the old one struck through, and it buys at that',
+    () => {
+      const game = gameOf();
+      game.dice = (sides) => sides;
+      return game;
+    },
+    async (page, game) => {
+      expect(await text(page, '#loom-trade-haggle')).toBe('Haggle Roll Persuasion, once a day');
+      if (SCREENS[screen].hasTouch) {
+        const { height } = await (await page.$('#loom-trade-haggle')).boundingBox();
+        expect(height).toBeGreaterThanOrEqual(44);
+      }
+      // What was chosen stays chosen, at the new price.
+      await press(page, screen, `${row('buy', 'sword')} .loom-trade-more`);
+      await press(page, screen, '#loom-trade-haggle');
+      await page.waitForSelector('#loom-trade-haggled');
+      expect(await text(page, '#loom-trade-haggled')).toBe(
+        'Haggled: 20% off what they sell until midnight.'
+      );
+      expect(await page.$('#loom-trade-haggle')).toBeNull();
+      expect(await text(page, '#loom-trade-message')).toBe(
+        'Mag Arden takes 20% off everything they sell you until midnight.'
+      );
+      expect(await page.$('#loom-trade-message.is-refused')).toBeNull();
+      expect(await text(page, `${row('buy', 'sword')} .loom-trade-price`)).toBe(
+        'was 6 silver pennies 4 silver pennies, 8 coppers each'
+      );
+      expect(await text(page, '#loom-trade-total')).toBe('You pay 4 silver pennies, 8 coppers');
+      if (process.env.TRADE_SHOTS) {
+        await page.screenshot({ path: `${process.env.TRADE_SHOTS}/haggled-${screen}.png` });
+      }
+      await press(page, screen, '#loom-trade-do');
+      await shut(page);
+      expect(game.sent.map((a) => a.verb)).toEqual(['haggle', 'trade']);
+      expect(game.money()).toBe(32);
+    },
+    { screen }
+  );
+});
+
+describe('haggling', () => {
+  onPage(
+    'lost, the prices stand and there is no second try',
+    () => gameOf(),
+    async (page) => {
+      await page.click('#loom-trade-haggle');
+      await page.waitForSelector('#loom-trade-haggled');
+      expect(await text(page, '#loom-trade-haggled')).toBe(
+        'Haggled today: their prices stand until midnight.'
+      );
+      expect(await text(page, '#loom-trade-message')).toMatch(/won't bring the prices down today/);
+      expect(await page.$('#loom-trade s')).toBeNull();
+      expect(await page.$('#loom-trade-haggle')).toBeNull();
     }
   );
 });

@@ -317,6 +317,11 @@ async function commitTurn(params) {
       ...moving,
       paid: (resolution.payments || []).length > 0,
       mark: money.agreed(proposedAction, resolution),
+      // Goods handed over for it, by a trader: no sale of the story's (L-784).
+      goods: asked.items.some(
+        (c) => c.change === 'add' && !/^(item|object|person):/.test(c.item || '')
+      ),
+      talkingTo,
     });
     const given = story.apply(here, save, asked.items, { ...moving, unpaid: moved.unpaid });
     // A price the rules took (L-762) is told as any payment is (L-764).
@@ -388,6 +393,10 @@ async function commitTurn(params) {
         ...(talking ? { talking } : {}),
         // The die, for the panel's roll card (L-726); kept in the turn record too.
         ...(resolution.roll ? { roll: resolution.roll } : {}),
+        // What haggling came to (L-784), for the trade window.
+        ...((resolution.trade || {}).haggle
+          ? { trade: { haggle: resolution.trade.haggle, says: resolution.trade.says } }
+          : {}),
         // Everyone else's turns, to play out on the map (L-828; combat UI3).
         ...(resolution.playback ? { turns: resolution.playback } : {}),
         // The player's fall and what came of it, for its own moment on the

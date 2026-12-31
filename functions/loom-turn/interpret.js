@@ -15,6 +15,7 @@ const { attacksOf } = require('../loom-modules/combat/attacks');
 const law = require('./law');
 const itemChanges = require('./item-changes');
 const moneyChanges = require('./money-changes');
+const trading = require('./trading');
 
 /**
  * Stage 2 — INTERPRET (design doc §5).
@@ -70,6 +71,8 @@ function buildSystemInstruction(knownEntities, save, canonWorld, asked = null) {
     itemChanges.interpretSection(canonWorld, save) +
     // Their money, and marking an action that pays (L-763; ./money-changes.js).
     moneyChanges.interpretSection(canonWorld, save) +
+    // Who trades here, and marking a deal with them (L-784; ./trading.js).
+    trading.interpretSection(canonWorld, save) +
     // The laws where the player stands, and marking a crime (L-753; ./law.js).
     law.interpretSection(canonWorld, save) +
     // Letting time pass (L-374; game time T12).

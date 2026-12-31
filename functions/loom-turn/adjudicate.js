@@ -82,7 +82,7 @@ const CLOSE = /^(whisper|examine|inspect|study|read)/;
 // needs them in sight and within TALK_RANGE squares, not beside, as their
 // custom actions do (./custom.js). So does paying them (L-763).
 const TALKING =
-  /^(talk|speak|ask|tell|report|inform|announce|say|greet|chat|question|haggle|bargain|pay|buy|purchase|hire|rent)/;
+  /^(talk|speak|ask|tell|report|inform|announce|say|greet|chat|question|haggle|bargain|pay|buy|purchase|hire|rent|trade)/;
 const TALK_RANGE = 6;
 
 /**
@@ -1928,10 +1928,12 @@ function evaluateAction(proposedAction, characterState, dice, canonWorld) {
   const handled =
     proposedAction.verb === 'item' && itemActions.read({ ...proposedAction.params, verb: 'item' });
   if (handled) return itemActions.resolve(canonWorld, characterState, handled, { dice });
-  // A deal from the trade window (L-783): the rules' own, told by the GM.
-  const deal =
-    proposedAction.verb === 'trade' && trading.read({ ...proposedAction.params, verb: 'trade' });
-  if (deal) return evaluateTrade(deal, characterState, canonWorld, dice);
+  // A deal with a trader or haggling, from the trade window (L-783) or in words
+  // (L-784): the rules' own, told by the GM.
+  const bargain = trading.read({ ...proposedAction.params, verb: proposedAction.verb });
+  if (bargain || (proposedAction.verb === 'trade' && (proposedAction.params || {}).words)) {
+    return evaluateBargain(proposedAction, bargain, characterState, canonWorld, dice);
+  }
   // Dodge, Withdraw and Ready (L-823; TN5): the rules' own, unnarrated;
   // Use something beside you, narrated. Each its cost (L-832).
   const tactic = combatAction(proposedAction, characterState, canonWorld, inFight);
@@ -2106,10 +2108,39 @@ function evaluateCustom(proposedAction, characterState, canonWorld) {
 // of it or none, for no AP (RB12) and five minutes, whose turns the player's
 // conditions tick for as a wait's do. One that can't be done, or that wants a new
 // yes, is turned down plainly, and nothing has moved.
-function evaluateTrade(deal, characterState, canonWorld, dice) {
-  const done = trading.plan(canonWorld, characterState, deal);
+//
+// In words (L-784; `params.words`, ./trading.js typed), what can't be done is told
+// by the trader, not turned down plainly, unless it wants an answer: a question
+// of which thing was meant, or an offer. In a fight nobody stops to say so.
+function evaluateBargain(proposedAction, bargain, characterState, canonWorld, dice) {
+  const { words, with: who, no, which } = proposedAction.params;
+  const inStory = words && !combat.play.fightOf(characterState);
+  const refuse = (line) =>
+    inStory ? { ...blocked(line), trade: { with: who } } : { ...blocked(line), plain: true };
+  // Too far off to be answered at all.
+  const person = ((canonWorld || {}).characters || {})[who];
+  const far = inStory && person && trading.farFrom(canonWorld, characterState, person);
+  if (far) return { ...blocked(far), plain: true };
+  if (words && which) return { ...blocked(which), plain: true, ask: which };
+  if (words && no) return refuse(no);
+  if (!bargain) return refuse('There is nothing to deal for.');
+  if (bargain.verb === 'haggle') {
+    const done = trading.haggling(canonWorld, characterState, who, dice);
+    if (done.refused) return refuse(done.refused);
+    const system = checks.systemOf(canonWorld);
+    return {
+      outcome: done.haggle.off ? 'success' : 'failure',
+      roll: rolled(done.roll, done.roll.rung, system),
+      mutations: done.mutations,
+      constraints: [done.line],
+      fallback: done.line,
+      trade: { with: who, haggle: done.haggle, says: done.line },
+    };
+  }
+  const done = trading.plan(canonWorld, characterState, bargain);
   if (done.refused) {
     const { total, offer } = done;
+    if (offer === undefined && inStory) return refuse(done.refused);
     return {
       ...blocked(done.refused),
       plain: true,

@@ -1,6 +1,6 @@
 # The Loom — Businesses — Design Document v0.1
 
-**Status:** Decided (2026-10-11); **refreshed 2026-12-31** (§3.1), since types, items, coins, rests and priced actions have all shipped since. Sub-issues L-781 to L-788 filed (§6). **L-781 built 2026-12-31:** traders in a world, over MCP, with the trade module's settings and the grading criteria. **L-782 built 2026-12-31:** each game's stock, tills and opening hours. **L-783 built 2026-12-31:** the trade window. L-784 is next.
+**Status:** Decided (2026-10-11); **refreshed 2026-12-31** (§3.1), since types, items, coins, rests and priced actions have all shipped since. Sub-issues L-781 to L-788 filed (§6). **L-781 built 2026-12-31:** traders in a world, over MCP, with the trade module's settings and the grading criteria. **L-782 built 2026-12-31:** each game's stock, tills and opening hours. **L-783 built 2026-12-31:** the trade window. **L-784 built 2026-12-31:** buying in words, and haggling. L-785 is next.
 **Project:** Olympus (`olympus-dfa00`)
 **Epic:** L-780 (#531)
 **Phase:** 8 — People and trade ([`roadmap.md`](./roadmap.md) §4). **Last of the trade epics.**
@@ -156,6 +156,13 @@ Put to the user before L-781. Items marked † took the recommendation without a
   - Conditions tick for the five minutes, as they do for a wait.
   - Dragging was left out: each thing has − and +, or a number typed.
 - **Haggling (RB3):** in the window, or in words. A check the system's settings name (d20: Persuasion, Moderate; the dice pool: its nearest), rolled on a card as any is. The discount holds for that trader until midnight.
+- **As built (L-784; `trading.js` `typed`, `haggling`, `waresSection`):**
+  - INTERPRET is given the stock of up to four traders in sight, with ids, and names what is wanted. The rules match a name too, whole first, then by its words. A name that fits two things, or "it", is asked about and spends nothing.
+  - What a trader hasn't got, the player can't afford, or shut hours, is told by the trader. Too far off, or in a fight, is turned down plainly.
+  - A suggestion to buy, or a till without change, shows a card with what it comes to, for a yes.
+  - NARRATE is told the stock only of the trader the player is speaking to; of the others, only that what they sell is the rules'.
+  - COMMIT refuses an agreed payment to a trader only when goods are handed over in the same turn. Paying one for something that isn't goods stands, until services are sold (L-785).
+  - A roll costs no AP and no time. Lost, it is still the day's one try, so a bad failure is no worse than a plain one. The discount is on what they sell only, rounded to the nearest coin, never below one.
 
 ### 4.5 Services
 
