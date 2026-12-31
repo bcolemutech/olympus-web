@@ -544,9 +544,12 @@ function buildExitsSection(canonWorld, position, save, resolution, view) {
 // The time once this resolves, and what passed on the way (L-375; game time
 // T14): the resolution's own account (L-373), or none.
 function buildTimeSection(save, resolution) {
+  return 'TIME (final):\n' + clock.timeLine(timeAfter(save, resolution), resolution.time || null);
+}
+
+function timeAfter(save, resolution) {
   const change = (resolution.mutations || []).find((m) => m.target === 'save' && m.path === 'time');
-  const now = change ? change.value : clock.timeOf(save);
-  return 'TIME (final):\n' + clock.timeLine(now, resolution.time || null);
+  return change ? change.value : clock.timeOf(save);
 }
 
 // The land the player stands in once this resolves (L-716; worlds-without-
@@ -1214,7 +1217,13 @@ async function narrateResolution(params) {
         whereSection: buildWhereSection(canonWorld, position, save),
         sheetSection: buildSheetSection(save, canonWorld),
         speakersSection: buildSpeakersSection(canonWorld, present),
-        peopleSection: people.peopleSection(canonWorld, save, position, present),
+        peopleSection: people.peopleSection(
+          canonWorld,
+          save,
+          position,
+          present,
+          timeAfter(save, resolution)
+        ),
         // Their things as this leaves them, and where they then stand.
         itemsSection: itemChanges.narrateSection(
           canonWorld,

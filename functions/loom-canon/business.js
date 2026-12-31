@@ -24,7 +24,8 @@
  *              before it opens, or 'dawn-dusk'; its kind's when left out (BU4)
  *
  * Every amount is in the world's smallest coin, so a world with no money has
- * no trade (RB16). What a save has sold and taken is the save's own (L-782).
+ * no trade (RB16). What a save has sold and taken is the save's own (L-782;
+ * ../loom-modules/trade/shops.js).
  *
  *   isOn(world)                       whether anyone can trade in it
  *   validate(world, system, business, holder)  what's wrong with one
@@ -35,6 +36,7 @@
  *   hoursOf(business)                 its own hours, or its kind's
  *   sells(person)                     whether they have anything to sell
  *   tradersOf(world)                  everyone with a business
+ *   hostsOf(world, map)               the places a battle map is the map of
  *   newProblems(before, after, …)     what a change to a world breaks
  *   kindFor(kind), SPREAD             what grading asks for (§4.6)
  *
@@ -163,7 +165,7 @@ function placesOnMaps(world) {
   return Object.assign({}, play.locations, ...Object.values(play.regionLocations || {}));
 }
 
-// The places a group's battle map is the map of.
+/** The places a group's battle map is the map of. */
 function hostsOf(world, map) {
   const uses = (e) => live(e) && e.battleMap && e.battleMap.mapId === map.id;
   const towns = Object.values(world.places || {}).filter(uses);
@@ -539,7 +541,8 @@ function defaults(world, system, holder, kind) {
 /** Everyone with a business: `[{ target, id, name, business, holder }]`, figures by "<mapId>/<groupId>". */
 function tradersOf(world) {
   const people = Object.values((world && world.characters) || {})
-    .filter((c) => live(c) && isObject(c.business))
+    // One who has fled in a save still owns what they left (`gone`).
+    .filter((c) => (live(c) || c.gone) && isObject(c.business))
     .map((c) => ({
       target: 'character',
       id: c.id,
@@ -597,5 +600,6 @@ module.exports = {
   kindFor,
   defaults,
   tradersOf,
+  hostsOf,
   newProblems,
 };

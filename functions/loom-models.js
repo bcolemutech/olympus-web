@@ -13,6 +13,7 @@ const clock = require('./loom-canon/clock');
 const { DEFAULT_AP, MAX_AP, sheetOf } = require('./loom-canon/sheets');
 const carried = require('./loom-modules/items/carried');
 const placed = require('./loom-modules/items/placed');
+const shops = require('./loom-modules/trade/shops');
 
 // ── Mutation vocabulary (design doc §8, §10 L-401) ─────────────────────────
 // state_mutations are deltas, never whole-document overwrites, so retried
@@ -500,6 +501,8 @@ function validateSave(data) {
   }
   // What it has taken from the world and left there (L-773).
   errors.push(...placed.problemsOf(data));
+  // What its traders have left (L-782).
+  errors.push(...shops.problemsOf(data));
   // The people it has met (L-732); older saves have none and fill it as they play on.
   if (data.met !== undefined && !validMet(data.met)) {
     errors.push(
@@ -683,6 +686,9 @@ function makeSave(fields) {
     ...(fields.carried !== undefined ? { carried: fields.carried } : {}),
     // The fallen it has searched (L-774; ../loom-turn/item-actions.js).
     ...(fields.searched !== undefined ? { searched: fields.searched } : {}),
+    // The stock and tills of the traders it has dealt with (L-782;
+    // ./loom-modules/trade/shops.js).
+    ...(fields.businesses !== undefined ? { businesses: fields.businesses } : {}),
     // The people it has met (L-732; ../loom-turn/people.js).
     ...(fields.met !== undefined ? { met: fields.met } : {}),
     // Types the GM set aside in this save (L-752; ../loom-turn/people.js).

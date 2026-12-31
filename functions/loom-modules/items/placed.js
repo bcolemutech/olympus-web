@@ -237,8 +237,9 @@ function carriedBy(world, save, person) {
 
 /**
  * Where each of the world's `unique` items is in a save, but for what the
- * player carries: a Map of its id to `{ map, object? }` or `{ person }`, hidden
- * things and maps never visited counted. One that isn't in it is nowhere: the
+ * player carries: a Map of its id to `{ map, object? }`, `{ person }` or, for
+ * sale, `{ shop }`, their trader (L-782), hidden things and maps never visited
+ * counted. One that isn't in it is nowhere: the
  * world never placed it, or this save took it and has it no more (L-776).
  */
 function uniquesIn(world, save) {
@@ -267,6 +268,20 @@ function uniquesIn(world, save) {
   }
   for (const person of Object.values((world && world.characters) || {})) {
     if (live(person) || person.gone) note(carriedBy(world, save, person), { person });
+  }
+  // For sale: what a shop has left, in each place a shared map is the map of.
+  const { tradersOf, hostsOf } = require('../../loom-canon/business');
+  const shops = require('../trade/shops');
+  for (const { business, holder } of tradersOf(world)) {
+    const { character, map, group } = holder;
+    if (character && character.figure) continue; // with its group, below
+    const keys = character
+      ? [character.id]
+      : hostsOf(world, map).map((host) => shops.figureKey(host.id, `fig-${group.id}`));
+    for (const { itemId } of listOf(business.stock)) {
+      const kept = keys.some((key) => shops.stillHas(world, save, business, key, itemId));
+      if (kept) note([{ itemId }], { shop: character || group });
+    }
   }
   return out;
 }

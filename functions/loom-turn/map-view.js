@@ -31,6 +31,7 @@ const clock = require('../loom-canon/clock');
 const checks = require('../loom-canon/checks');
 const carried = require('../loom-modules/items/carried');
 const placed = require('../loom-modules/items/placed');
+const shops = require('../loom-modules/trade/shops');
 const apRules = require('../loom-canon/ap');
 const advancement = require('../loom-modules/advancement');
 const levelUp = require('../loom-modules/advancement/level-up');
@@ -711,6 +712,8 @@ function battleView(canonWorld, save, record) {
             ...(token ? { token } : {}),
             // What they are, and what this save has set aside (L-752).
             ...metPeople.typesView(canonWorld, save, c),
+            // Their shop, open or shut and when it opens (L-782).
+            ...shops.viewOf(canonWorld, save, c),
             // What an author made them do (L-743), and what their types
             // offer (L-754), a group of figures' too.
             ...customView(canonWorld, save, c, { onMap: true, person: true }),

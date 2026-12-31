@@ -1,6 +1,6 @@
 # The Loom — Businesses — Design Document v0.1
 
-**Status:** Decided (2026-10-11); **refreshed 2026-12-31** (§3.1), since types, items, coins, rests and priced actions have all shipped since. Sub-issues L-781 to L-788 filed (§6). **L-781 built 2026-12-31:** traders in a world, over MCP, with the trade module's settings and the grading criteria. L-782 is next.
+**Status:** Decided (2026-10-11); **refreshed 2026-12-31** (§3.1), since types, items, coins, rests and priced actions have all shipped since. Sub-issues L-781 to L-788 filed (§6). **L-781 built 2026-12-31:** traders in a world, over MCP, with the trade module's settings and the grading criteria. **L-782 built 2026-12-31:** each game's stock, tills and opening hours. L-783 is next.
 **Project:** Olympus (`olympus-dfa00`)
 **Epic:** L-780 (#531)
 **Phase:** 8 — People and trade ([`roadmap.md`](./roadmap.md) §4). **Last of the trade epics.**
@@ -122,11 +122,18 @@ Put to the user before L-781. Items marked † took the recommendation without a
 
 ### 4.3 In a save
 
-- **`save.businesses[key] = { stock, till, restockedAt, haggled? }`**, made from canon at the first deal or look. `key` is the character's id, or for a figure the place and the figure, since a generic map serves several places.
+- **`save.businesses[key] = { stock, till, sold?, restockedAt, haggled? }`**, made from canon at the first deal. `key` is the character's id, or for a figure the place and the figure, since a generic map serves several places.
 - **Restock (BU5):** when the player next looks, everything due by the clock since `restockedAt` is back at canon's level, and so is the till. A thing sold to them is theirs to sell on until the next weekly restock. Unique items never return.
 - **An author's later change** to a published world reaches a shop at its next restock.
 - **Hours (BU4):** closed, Trade and services are greyed with when they open (RB11), and the GM is told it is shut.
 - **A trader who is down, dead, hostile or has fled** doesn't trade.
+- **As built (L-782; `functions/loom-modules/trade/shops.js`):**
+  - The record is made at the first deal, not at a look, and time is worked out from the clock when someone looks. So looking writes nothing, and a shop nobody has dealt with follows its author at once.
+  - `restockedAt` is `{ daily, weekly }`, since the two run out at different times. Each is counted from the first deal after it was last full: what is bought is back at most a day, or a week, later.
+  - The till is back daily. More of a daily thing sold to them stays until the week is out.
+  - `sold` counts what never restocks. Sold back to them, a unique item is theirs again for good.
+  - While a unique item is for sale, the GM can't hand it out.
+  - Hours are given as a part of the day and how long until then ("in the morning, in about 3 hours"), since the game shows no clock times.
 
 ### 4.4 Trading
 

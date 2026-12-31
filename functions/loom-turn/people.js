@@ -4,6 +4,7 @@ const tokens = require('../loom-canon/tokens');
 const npcTypes = require('../loom-canon/npc-types');
 const realms = require('../loom-canon/realms');
 const seen = require('./seen');
+const shops = require('../loom-modules/trade/shops');
 
 /**
  * The people a save has met (planning/portraits-and-tokens.md §4.1, §4.6,
@@ -260,11 +261,14 @@ function lawsHere(world, position) {
 }
 
 // One person's line in PEOPLE: their types and those types' rules, their own
-// rules (which win), and what this save has set aside.
-function personLine(world, save, ids, person) {
+// rules (which win), whether their shop is open once this resolves (L-782), and
+// what this save has set aside.
+function personLine(world, save, ids, person, now) {
   const { active, setAside } = typesIn(world, save, person);
   const own = typeof person.rules === 'string' ? person.rules.trim() : '';
-  if (!active.length && !setAside.length && !own) return null;
+  // One of a group may be down while the rest still trade.
+  const shop = ids.map((id) => shops.lineFor(world, save, { ...person, id }, now)).find(Boolean);
+  if (!active.length && !setAside.length && !own && !shop) return null;
   const parts = [];
   parts.push(
     active.length
@@ -273,6 +277,7 @@ function personLine(world, save, ids, person) {
   );
   for (const t of active) if (t.rules) parts.push(`As ${t.label.toLowerCase()}: ${t.rules}`);
   if (own) parts.push(`Their own rules, which win over their types': ${own}`);
+  if (shop) parts.push(shop);
   if (setAside.length) {
     parts.push(
       'Set aside in this game, giving nothing: ' +
@@ -290,10 +295,11 @@ function personLine(world, save, ids, person) {
  * (`present`, ids of characters and figures in `world`, as WHO CAN SPEAK
  * lists them) with a type or rules of their own, what they are and how to
  * play them; figures of one group on one line. Then the laws where the
- * player stands (RU4), and how to set a type aside (TY6). Null when nobody is
- * present.
+ * player stands (RU4), and how to set a type aside (TY6). `now` is the time once
+ * the turn resolves, by which a shop is open or shut (L-782). Null when nobody
+ * is present.
  */
-function peopleSection(world, save, position, present) {
+function peopleSection(world, save, position, present, now) {
   const characters = (world && world.characters) || {};
   const ids = (present || []).filter((id) => characters[id]);
   if (!ids.length) return null;
@@ -311,7 +317,7 @@ function peopleSection(world, save, position, present) {
     if (plain) byGroup.set(c.figure, row);
     rows.push(row);
   }
-  const lines = rows.map((r) => personLine(world, save, r.ids, r.person)).filter(Boolean);
+  const lines = rows.map((r) => personLine(world, save, r.ids, r.person, now)).filter(Boolean);
   const laws = lawsHere(world, position);
   const lawsFrom =
     laws.from === 'realm'
