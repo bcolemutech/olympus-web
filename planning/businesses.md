@@ -1,6 +1,6 @@
 # The Loom — Businesses — Design Document v0.1
 
-**Status:** Decided (2026-10-11); **refreshed 2026-12-31** (§3.1), since types, items, coins, rests and priced actions have all shipped since. Sub-issues L-781 to L-788 filed (§6). **L-781 built 2026-12-31:** traders in a world, over MCP, with the trade module's settings and the grading criteria. **L-782 built 2026-12-31:** each game's stock, tills and opening hours. L-783 is next.
+**Status:** Decided (2026-10-11); **refreshed 2026-12-31** (§3.1), since types, items, coins, rests and priced actions have all shipped since. Sub-issues L-781 to L-788 filed (§6). **L-781 built 2026-12-31:** traders in a world, over MCP, with the trade module's settings and the grading criteria. **L-782 built 2026-12-31:** each game's stock, tills and opening hours. **L-783 built 2026-12-31:** the trade window. L-784 is next.
 **Project:** Olympus (`olympus-dfa00`)
 **Epic:** L-780 (#531)
 **Phase:** 8 — People and trade ([`roadmap.md`](./roadmap.md) §4). **Last of the trade epics.**
@@ -147,6 +147,14 @@ Put to the user before L-781. Items marked † took the recommendation without a
   - Something they haven't got is refused in the story: NARRATE is told what they do have.
   - Asking what they sell or what it costs is talk: NARRATE is told the stock and prices.
 - **The GM's own path is closed for traders:** COMMIT refuses an agreed payment to a trader with goods handed over in the same turn. Gifts, rewards, fines and robbery stay as they are.
+- **As built (L-783; `functions/loom-turn/trading.js`, `public/apps/loom/js/trade.js`):**
+  - A till is an amount, not a count of coins. It is held as a shopkeeper would hold it, plenty of small change and the rest in larger coins, so change runs short only when the till hasn't that much.
+  - An overpayment that is agreed to goes in the till. It is sent as `pay` beside the `total`, so a price can't change under it.
+  - A trader pays half rounded down, so what is worth a single coin isn't bought.
+  - The goods and prices are sent to the page only when the player could deal: open, in sight, within 6 squares and out of a fight.
+  - The turn of a deal takes no item or money changes from the GM at all.
+  - Conditions tick for the five minutes, as they do for a wait.
+  - Dragging was left out: each thing has − and +, or a number typed.
 - **Haggling (RB3):** in the window, or in words. A check the system's settings name (d20: Persuasion, Moderate; the dice pool: its nearest), rolled on a card as any is. The discount holds for that trader until midnight.
 
 ### 4.5 Services

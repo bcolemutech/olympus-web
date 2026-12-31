@@ -115,6 +115,7 @@
       Loom.rules.mount(); // L-805: the rules reference, from the menu bar
       Loom.character.mount(); // L-814: the Character panel, beside it
       Loom.inventory.mount(); // L-775: the Inventory panel, after it
+      Loom.trade.mount(); // L-783: the trade window, from a trader's menu
       Loom.people.mount(); // L-732: the People panel, after that
       Loom.worlds.renderWorldList();
       Loom.map.init();

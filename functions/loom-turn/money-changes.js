@@ -193,9 +193,16 @@ function coinsIn(world, coins) {
 const cap = (text) => text.charAt(0).toUpperCase() + text.slice(1);
 const nameOf = (who) => (who && who.name) || null;
 
-/** "You paid 3 silver pennies to Edda.", for a payment as the turn records it (L-764). */
-function paidLine(world, { amount, to, name }) {
-  const person = ((world && world.characters) || {})[to];
+/**
+ * "You paid 3 silver pennies to Edda.", for a payment as the turn records it
+ * (L-764); "Edda paid you 3 silver pennies." for one to the player (L-783).
+ */
+function paidLine(world, { amount, from, to, name }) {
+  const people = (world && world.characters) || {};
+  if (to === PLAYER && people[from]) {
+    return `${cap(people[from].name)} paid you ${currency.say(world, amount)}.`;
+  }
+  const person = people[to];
   const whom = person ? person.name : name;
   return `You paid ${currency.say(world, amount)}${whom ? ` to ${whom}` : ''}.`;
 }

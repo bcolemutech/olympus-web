@@ -142,10 +142,10 @@ function sells(person) {
 /** A business's hours: its own, or its kind's (BU4). */
 const hoursOf = (business) => business.hours || (KINDS[business.kind] || KINDS.shop).hours;
 
-/** What a trader asks for one of something in their stock (RB14). */
-function priceOf(world, business, { itemId, price }) {
+/** What a trader asks for one of something they have, of the catalog or `soft` (RB14); 0, it isn't for sale. */
+function priceOf(world, business, { itemId, soft, price }) {
   if (price !== undefined) return price;
-  const item = items.itemOf(world, itemId);
+  const item = soft || items.itemOf(world, itemId);
   const markup = business.markup === undefined ? 1 : business.markup;
   return item && item.value ? Math.max(1, Math.round(item.value * markup)) : 0;
 }

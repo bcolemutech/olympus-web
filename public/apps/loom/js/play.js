@@ -165,6 +165,8 @@
             refused: Boolean(data.refused),
             confirm: Boolean(data.confirm),
             plain: Boolean(data.step || data.ruled),
+            // A deal that wants a new yes (L-783): { total, offer? }.
+            trade: data.trade || null,
           };
         });
       })
@@ -277,6 +279,14 @@
   }
 
   /**
+   * A deal from the trade window (L-783; trade.js): { with, buy, sell, total,
+   * pay? }, amounts in the smallest coin. All of it is done or none.
+   */
+  function trade(deal, label) {
+    return playTurn({ action: Object.assign({ verb: 'trade' }, deal) }, label, { keep: true });
+  }
+
+  /**
    * A custom action an author gave a character, a place or a feature
    * (L-743): `target` is "feature:<id>" for a feature of this map, else the
    * id of the character or place; the rules check reach and what it needs,
@@ -379,6 +389,7 @@
     doorAction: doorAction,
     objectAction: objectAction,
     itemAction: itemAction,
+    trade: trade,
     customAction: customAction,
     suggest: suggest,
     confirm: confirm,

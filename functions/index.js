@@ -21,6 +21,7 @@ const creation = require('./loom-canon/creation');
 const tokens = require('./loom-canon/tokens');
 const { rollDie } = require('./loom-turn/adjudicate');
 const itemActions = require('./loom-turn/item-actions');
+const { read: readTrade } = require('./loom-turn/trading');
 const { mapView } = require('./loom-turn/map-view');
 const { firstLook, seenRef } = require('./loom-turn/seen');
 const { seenTownRef } = require('./loom-turn/town-seen');
@@ -1275,6 +1276,8 @@ exports.loomPlayTurn = onCall(async (request) => {
       /^[a-z0-9][a-z0-9-]{0,39}$/.test(action.actionId);
     // Something done with items (L-774): picked up, worn, stowed, searched for.
     const handling = typeof action === 'object' && itemActions.read(action);
+    // A deal from the trade window (L-783).
+    const trading = typeof action === 'object' && readTrade(action);
     // "What's here?" on a battle map (#672), and Look at anything (L-742).
     const looking = typeof action === 'object' && action.verb === 'look' && lookOf(action);
     // Enter (L-742): onto a place's map from where the save stands.
@@ -1317,6 +1320,7 @@ exports.loomPlayTurn = onCall(async (request) => {
       !door &&
       !objecting &&
       !handling &&
+      !trading &&
       !custom &&
       !moving &&
       !attacking &&
@@ -1338,6 +1342,8 @@ exports.loomPlayTurn = onCall(async (request) => {
           '{ verb: "object", object: <object id>, act: <action id> }, ' +
           '{ verb: "item", act: "take" | "put" | "search" | "drop" | "equip" | "unequip" | "stow" | "use", ' +
           'item?, from?, to?, slot?, qty?, forGood? }, ' +
+          '{ verb: "trade", with: <character id>, buy: [{ item, qty }], sell: [{ entry, qty }], ' +
+          'total, pay? }, ' +
           '{ verb: "custom", target: <id> | "feature:<id>", actionId: <action id> }, ' +
           '{ verb: "look", cell: { x, y } | door: <door id> | object: <object id> | ' +
           'person: <character id> | place: <place id> | route: { from, to } | ' +
@@ -1433,8 +1439,8 @@ exports.loomPlayTurn = onCall(async (request) => {
                                           action.verb === 'confirm' ||
                                           action.verb === 'search'
                                         ? { verb: action.verb }
-                                        : action.verb === 'item'
-                                          ? itemActions.read(action)
+                                        : action.verb === 'item' || action.verb === 'trade'
+                                          ? itemActions.read(action) || readTrade(action)
                                           : action.point !== undefined
                                             ? {
                                                 verb: action.verb,

@@ -809,5 +809,11 @@
     });
   }
 
-  Loom.inventory = { mount: mount, open: setOpen, ICONS: ICONS };
+  Loom.inventory = {
+    mount: mount,
+    open: setOpen,
+    ICONS: ICONS,
+    // What the trade window is built from too (L-783; trade.js).
+    parts: { Icon: Icon, slotOf: slotOf, factsOf: factsOf },
+  };
 })();
