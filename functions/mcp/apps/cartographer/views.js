@@ -37,6 +37,7 @@ function tokenView(token) {
     : null;
 }
 const figures = require('../../../loom-modules/combat/figures');
+const { businessView } = require('./business-tools');
 const { systemOf } = require('../../../loom-canon/checks');
 const hazards = require('../../../loom-canon/hazards');
 const { conditionOf } = require('../../../loom-canon/conditions');
@@ -739,6 +740,8 @@ function characterDetail(world, character) {
     ...personTypesView(world, character),
     // What they carry (L-773): their own list, else their stat block's.
     ...carriesView(world, character),
+    // What they sell (L-781; set_business).
+    ...businessView(world, character, { character }),
     // What players can do with them besides (L-743; set_actions).
     ...actionsOn(character),
     tactics: {
@@ -878,6 +881,8 @@ function figureRows(world, map) {
     ...personTypesView(world, g),
     // What each carries (L-773), their own or their stat block's.
     ...carriesView(world, g),
+    // What each sells (L-781).
+    ...businessView(world, g, { map, group: g }),
     role: figures.roleOf(system, {
       ...g,
       sheet: sheetFromStatBlock(system, statBlocks.blockOf(world, g) || {}),

@@ -5,6 +5,7 @@ const { FieldValue } = require('firebase-admin/firestore');
 const { ToolError } = require('../../registry');
 const currency = require('../../../loom-canon/currency');
 const items = require('../../../loom-canon/items');
+const business = require('../../../loom-canon/business');
 const { systemOf } = require('../../../loom-canon/checks');
 const { stored, nameTaken, idFrom } = require('./item-tools');
 const { worldId } = require('./schemas');
@@ -198,7 +199,9 @@ function currencyTools({ writer }) {
               currency.validate(coins, starting),
               ...(asked ? asked.made : []).map(({ item }) =>
                 items.misfitsOf(after, system, item).map((problem) => `${item.name}: ${problem}`)
-              )
+              ),
+              // Nobody sells money (L-781).
+              business.newProblems(world, after, system)
             );
             if (problems.length) {
               throw new ToolError('The currency won’t do:\n- ' + problems.join('\n- '));
@@ -213,12 +216,21 @@ function currencyTools({ writer }) {
           if (!same(after.currency, before)) {
             e.updateWorld({ currency: after.currency || FieldValue.delete() });
           }
+          const traders = business.tradersOf(world);
           return {
             currency: currencyRow(after),
             ...(asked && asked.made.some((m) => m.isNew)
               ? { added: asked.made.filter((m) => m.isNew).map((m) => m.item.id) }
               : {}),
             ...(former.length ? { nowTreasure: former.map(({ id, name }) => ({ id, name })) } : {}),
+            ...(!denominations.length && traders.length
+              ? {
+                  warnings: [
+                    `Nobody trades without money: ${traders.length} shop(s) wait for it (` +
+                      `${traders.map((t) => t.name).join(', ')}).`,
+                  ],
+                }
+              : {}),
           };
         });
       },

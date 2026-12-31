@@ -865,7 +865,8 @@ function mapTools({ writer }) {
         'they act beyond them (rules), what each carries (carries, L-773), and one square each. ' +
         'In play each is numbered ("Bandit 3"), with its own health in each save. The list ' +
         'replaces the map’s figures; an empty list clears them. Each shows its token picture ' +
-        '(token, or set_token), else its stat block’s, else its initials. get_battle_map ' +
+        '(token, or set_token), else its stat block’s, else its initials. A group keeps the ' +
+        'shop it had under the same id (set_business). get_battle_map ' +
         'shows them. ' +
         editNote,
       inputSchema: {
@@ -895,6 +896,9 @@ function mapTools({ writer }) {
               return copy;
             })
           );
+          // A group keeps its shop under the same id (L-781; set_business).
+          const shops = new Map((map.figures || []).map((g) => [g.id, g.business]));
+          for (const g of list) if (shops.get(g.id)) g.business = shops.get(g.id);
           const errors = figures.validateFigures(world, systemOf(world), map, list);
           errors.push(
             ...placed.uniqueProblems(
@@ -902,7 +906,9 @@ function mapTools({ writer }) {
                 ...world,
                 battleMaps: { ...world.battleMaps, [map.id]: { ...map, figures: list } },
               },
-              list.flatMap((g) => (g.carries || []).map((entry) => entry.itemId))
+              list
+                .flatMap((g) => (g.carries || []).concat((g.business || {}).stock || []))
+                .map((entry) => entry.itemId)
             )
           );
           if (errors.length) throw new ToolError(errors.join(' '));

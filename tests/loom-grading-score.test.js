@@ -241,7 +241,7 @@ describe('the registry', () => {
       const [table, key] = c.id.split('.');
       expect(c.weight).toBe(WEIGHTS[table][key]);
     }
-    expect(RUBRIC_VERSION).toBe(20);
+    expect(RUBRIC_VERSION).toBe(21);
   });
 
   test('the weights in the table are the criteria’s, kind by kind', () => {
@@ -1062,7 +1062,9 @@ describe('scores and rollups', () => {
     const graded = gradeLocation(port, port.locations.port, { layers });
     // Its region is a bonus (L-718): over the rest, not part of the total. The
     // fixture's port sits in a painted region, so it earns it.
-    const { region: bonus, ...rest } = WEIGHTS.settlement;
+    // This world has no money, so it isn't asked for traders (L-781).
+    const { region: bonus, traders, ...rest } = WEIGHTS.settlement;
+    expect(traders).toBe(10);
     const total = Object.values(rest).reduce((a, b) => a + b, 0);
     expect(graded.ownScore).toBe(
       Math.round(((total - WEIGHTS.settlement.townArt) / total) * 1000) / 10 + bonus
@@ -1348,6 +1350,26 @@ describe('calibrated on Nisia', () => {
       expect(now.criteria.filter((c) => !NEW.test(c.id))).toEqual(then.criteria);
       expect(now.score).toBeLessThanOrEqual(then.score);
     }
+  });
+
+  test('traders move a score only by their own criteria (rubric 21)', () => {
+    // With money it is asked for traders. With none written yet, each town loses
+    // 3 to 6 points, and the one nearest the bar falls below it until it has some.
+    const paid = {
+      ...w,
+      items: { copper: { id: 'copper', name: 'Copper', kind: 'coin', value: 1 } },
+      currency: { denominations: [{ itemId: 'copper', name: 'copper', plural: 'coppers' }] },
+    };
+    const below = [];
+    for (const s of NISIA.settlements.filter((x) => x.rubric2Rich)) {
+      const then = gradeLocation(w, w.locations[s.id], { layers });
+      const now = gradeLocation(paid, paid.locations[s.id], { layers });
+      expect(now.criteria.filter((c) => c.id !== 'settlement.traders')).toEqual(then.criteria);
+      expect(then.score - now.score).toBeGreaterThan(0);
+      expect(then.score - now.score).toBeLessThan(6);
+      if (now.band !== then.band) below.push(s.name);
+    }
+    expect(below).toEqual(['Sudbuse']);
   });
 
   test('places that met it score Rich too, and what Vivid needs shows', () => {

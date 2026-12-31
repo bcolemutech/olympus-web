@@ -60,7 +60,9 @@
 // types its size wants (L-751).
 // 20: items: a world's catalog and its art, things to find on places' own maps,
 // and what characters carry (L-773).
-const RUBRIC_VERSION = 20;
+// 21: traders: a settlement's for its size, one where a place's kind suggests it,
+// and selling as an answer to carrying something (L-781).
+const RUBRIC_VERSION = 21;
 // The gate. Above it, the score's band.
 // Custom actions (L-743), for the criteria that ask for them.
 const hasActions = (thing) => require('./custom-actions').actionsOf(thing).length > 0;
@@ -116,9 +118,12 @@ const WEIGHTS = Object.freeze({
     region: 5,
     // Its people span the types its size wants (L-751; npc-types AS3).
     types: 10,
+    // Its traders, for its size (L-781; businesses §4.6).
+    traders: 10,
   },
   // actions is a bonus too (L-743).
   // items: things to find there (L-773; inventory §4.8).
+  // trader: one where its kind suggests one (L-781).
   place: {
     ownMap: 15,
     mapArt: 5,
@@ -128,6 +133,7 @@ const WEIGHTS = Object.freeze({
     foes: 10,
     actions: 5,
     items: 10,
+    trader: 10,
   },
   // token is a bonus too (L-934).
   // types (L-751; npc-types §4.7).
@@ -139,7 +145,7 @@ const WEIGHTS = Object.freeze({
     attacks: 15,
     token: 10,
     types: 15,
-    // What they carry (L-773); L-780 adds what they sell.
+    // What they carry (L-773), or sell (L-781).
     carries: 10,
   },
   // art is a bonus: points over the 100 the rest make, capped at 100 (L-947).
@@ -337,6 +343,33 @@ function settlementTypes(world, location) {
   }
   return found;
 }
+
+// Traders (L-781; ./business.js), for the criteria that ask for them: those with
+// something to sell, on the settlement's or place's own maps when they are
+// figures, as types are counted. A world with no money, or whose rules leave
+// trade off, isn't asked.
+const tradesIn = (world) => require('./business').isOn(world);
+const sellers = (people) => people.filter((p) => live(p) && require('./business').sells(p));
+const figuresAt = (world, entity) =>
+  require('./maps').kindOf(world, entity) === 'own'
+    ? (require('./maps').mapOf(world, entity) || {}).figures || []
+    : [];
+
+function settlementTraders(world, location) {
+  const people = residentIds(world, location).map((id) => (world.characters || {})[id]);
+  const figures = townPlaces(world, location.id).flatMap((place) => figuresAt(world, place));
+  return sellers(people.concat(figures));
+}
+
+function tradersAt(world, entity, isPlace) {
+  const people = peopleAt(world, entity, isPlace).map((id) => (world.characters || {})[id]);
+  return sellers(people.concat(figuresAt(world, entity)));
+}
+
+// The kind of shop a place's own kind suggests, or null.
+const shopSuggested = (entity) =>
+  require('./business').kindFor(entity.kind) ||
+  require('./business').kindFor((entity.geo || {}).markerType);
 
 // The kind of place someone is found at, and the type it suggests (AS2).
 function typeHint(world, character) {
@@ -696,6 +729,50 @@ const CRITERIA = Object.freeze([
     },
   },
   {
+    // Its traders (L-781; businesses.md §4.6): as many as its size wants, by the
+    // kinds of shop it needs among them, wherever in town they stand.
+    id: 'settlement.traders',
+    kinds: ['settlement'],
+    weight: WEIGHTS.settlement.traders,
+    feature: 'L-781',
+    label: 'Traders for its size',
+    need: 'traders',
+    tool: 'set_business',
+    applies: (world) => tradesIn(world),
+    check: (world, settlement) => {
+      const { SPREAD } = require('./business');
+      const tier = sizeTier(settlement);
+      const want = SPREAD[tier.name];
+      const found = settlementTraders(world, settlement);
+      const have = found.length;
+      const kinds = new Set(found.map((p) => p.business.kind));
+      const lacking = want.needs
+        .filter((any) => !any.some((kind) => kinds.has(kind)))
+        .map((any) => any.join(' or '));
+      const progress =
+        (share(have, want.count) + share(want.needs.length - lacking.length, want.needs.length)) /
+        2;
+      if (progress >= 1) return met();
+      // Places whose kind suggests a trader and have none.
+      const hints = townPlaces(world, settlement.id)
+        .filter((place) => shopSuggested(place) && !tradersAt(world, place, true).length)
+        .slice(0, 3)
+        .map((place) => `${place.name} (${aOrAn(place.kind)})`);
+      return {
+        progress,
+        have,
+        want: want.count,
+        ...(lacking.length ? { lacking } : {}),
+        message:
+          `A ${tier.name} wants ${want.count} trader${want.count === 1 ? '' : 's'}` +
+          (lacking.length ? `, among them ${lacking.map(aOrAn).join(' and ')}` : '') +
+          ` (it has ${have}).` +
+          (hints.length ? ` Nobody sells anything at ${hints.join('; ')}.` : '') +
+          ' Give people shops with set_business.',
+      };
+    },
+  },
+  {
     // Inside a region (GR1; L-718): in one of the world's live regions, set
     // by hand or taken from the zone it sits in (R6), and that region painted:
     // a region with no shape is a name only. A bonus, as a token picture is
@@ -840,6 +917,27 @@ const CRITERIA = Object.freeze([
           : 'It has no battle map of its own to find anything on.',
       };
     },
+  },
+  {
+    // A trader where its kind suggests one (L-781; businesses.md §4.6): a tavern's
+    // landlord, a market's stallholder, someone there or a figure on its own map.
+    id: 'place.trader',
+    kinds: ['poi', 'place'],
+    weight: WEIGHTS.place.trader,
+    feature: 'L-781',
+    label: 'A trader, where its kind suggests one',
+    need: 'traders',
+    tool: 'set_business',
+    applies: (world, entity) => Boolean(shopSuggested(entity)) && tradesIn(world),
+    check: (world, entity, { kind }) =>
+      tradersAt(world, entity, kind === 'place').length
+        ? met()
+        : {
+            progress: 0,
+            message:
+              `It is ${aOrAn(entity.kind || entity.geo.markerType)}, but nobody sells anything ` +
+              'here: give someone a shop with set_business (fromDefaults fills it in).',
+          },
   },
   {
     // Foes at a dangerous place (L-824; combat GR1): one with danger set has
@@ -1052,24 +1150,26 @@ const CRITERIA = Object.freeze([
   },
 
   {
-    // What they carry (L-773; inventory §4.8): their own, or their stat block's.
-    // What they sell joins it with L-780.
+    // What they carry (L-773; inventory §4.8): their own, or their stat block's;
+    // or what they sell (L-781; businesses.md §4.6).
     id: 'character.carries',
     kinds: ['character'],
     weight: WEIGHTS.character.carries,
     feature: 'L-773',
-    label: 'Carries something',
+    label: 'Carries or sells something',
     need: 'carries',
     tool: 'update_character',
     applies: (world) => itemsOn(world),
     check: (world, character) =>
-      require('../loom-modules/items/placed').carriesOf(world, character).length
+      require('../loom-modules/items/placed').carriesOf(world, character).length ||
+      (tradesIn(world) && require('./business').sells(character))
         ? met()
         : {
             progress: 0,
             message:
               'They carry nothing: say what they have on them with update_character (carries), ' +
-              'or on their stat block.',
+              'or on their stat block' +
+              (tradesIn(world) ? ', or give them a shop with set_business.' : '.'),
           },
   },
 

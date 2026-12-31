@@ -27,6 +27,8 @@
  *     rules?     how they act beyond their types, for the game master
  *     carries?   what each of them carries (L-773; ../items/placed.js), over
  *                their stat block's
+ *     business?  the shop each of them keeps (L-781; ../../loom-canon/business.js),
+ *                set with set_business
  *     cells      the squares they stand on, one each
  *
  * A named character's role, posture and leader are on their canon record

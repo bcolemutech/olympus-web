@@ -21,6 +21,7 @@ const { systemTools } = require('./system-tools');
 const { statBlockTools } = require('./stat-block-tools');
 const { itemTools, overview: itemsOverview } = require('./item-tools');
 const { currencyTools, currencyRow } = require('./currency-tools');
+const { businessTools } = require('./business-tools');
 const { tokenTools, tokenPicture, portraitRows } = require('./token-tools');
 const artOf = require('../../../loom-canon/art');
 const { currentPath } = require('../../../studio/library');
@@ -151,6 +152,7 @@ const NEEDS = [
   'items',
   'itemArt',
   'carries',
+  'traders',
 ];
 const GRADE_HELP =
   'Grades: unbuilt (a layer it needs is missing), stub (import text only), playable ' +
@@ -324,6 +326,7 @@ function cartographerApp({ reader, writer, art, studio, systems }) {
           'everyone has one. ' +
           'softItems lists what the game master has made up and handed out in play that the ' +
           'catalog doesn’t have, most given first: add the ones worth keeping with add_items. ' +
+          'traders lists the shops with nothing to sell, and those that no longer fit the world. ' +
           GRADE_HELP,
         inputSchema: {
           worldId,
@@ -648,6 +651,7 @@ function cartographerApp({ reader, writer, art, studio, systems }) {
           'leading out to the town or the world, or to an entry on another map), features (named ' +
           'spots such as the lever), areas (named stretches such as the back room, each with how ' +
           'many squares it holds), the items lying on it and in its containers (L-773), ' +
+          'its figures and what any of them sells (business, L-781), ' +
           'whether it is generic, whether it has an image (uploaded on ' +
           'the Cartographer page), which places use it and which characters stand where (set ' +
           'with add_character or update_character), and its score, band, what it is missing and ' +
@@ -1145,7 +1149,8 @@ function cartographerApp({ reader, writer, art, studio, systems }) {
         description:
           'One character in full: description, faction, where they are found, their score and ' +
           'band, what they are missing and their checklist (every criterion with its weight and ' +
-          'progress), and lore.',
+          'progress), their shop if they trade (business: stock, prices, till, services and ' +
+          'hours; set_business), and lore.',
         inputSchema: { worldId, characterId: entityId('character', 'get_world') },
         annotations: readOnly,
         handler: async (ctx, args) => {
@@ -1186,6 +1191,8 @@ function cartographerApp({ reader, writer, art, studio, systems }) {
       ...itemTools({ writer, worldFor }),
       // Its money (L-761).
       ...currencyTools({ writer }),
+      // Who trades, and in what (L-781).
+      ...businessTools({ writer }),
       ...townTools({ writer }),
       ...mapTools({ writer }),
       ...levelTools({ writer, worldFor }),

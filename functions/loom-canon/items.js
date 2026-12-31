@@ -198,6 +198,7 @@ function modifierErrors(system, modifiers) {
   return errors;
 }
 
+/** What's wrong with what using something up does; a trader's healing is checked by it too. */
 function useErrors(system, use) {
   if (!isObject(use)) return ['use must be { restore?, effect?, clears?, ap? }.'];
   const errors = [];
@@ -478,6 +479,7 @@ module.exports = {
   nameKey,
   attackOf,
   modifierTargets,
+  useErrors,
   validateItem,
   misfitsOf,
   validateCarry,

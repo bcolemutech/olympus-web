@@ -6,6 +6,7 @@ const { ToolError } = require('../../registry');
 const { normalizeName } = require('../../../loom-turn/interpret');
 const items = require('../../../loom-canon/items');
 const currency = require('../../../loom-canon/currency');
+const business = require('../../../loom-canon/business');
 const { systemOf } = require('../../../loom-canon/checks');
 const { slotsOf } = require('../../../loom-modules/items/settings');
 const placed = require('../../../loom-modules/items/placed');
@@ -228,6 +229,7 @@ function worldFields(world, system, args, { newSystem = false } = {}) {
           '.'
       );
     }
+    warnings.push(...business.newProblems(world, world, systemOf(world), system).slice(0, 10));
   }
   return { fields, warnings };
 }
@@ -269,7 +271,7 @@ const pictureOf = (item) => (item.image ? { imageId: item.image.imageId } : null
 function row(world, item, { full = false } = {}) {
   const misfits = items.misfitsOf(world, systemOf(world), item);
   const users = items.usersOf(world, item.id);
-  // Where it lies or who carries it (L-773); in a row, how many there are.
+  // Where it lies, and who carries or sells it (L-773); in a row, how many there are.
   const places = placed.placesOf(world, item.id).filter((p) => p.where !== placed.GEAR);
   const picture = pictureOf(item);
   const { image, retired, text, ...rest } = item;
@@ -339,7 +341,7 @@ function itemStillNeeded(world, item) {
     const shown = places.slice(0, 5).join('; ') + (places.length > 5 ? '; …' : '');
     throw new ToolError(
       `${item.name} is ${shown}. Take it away there first (set_map_items, set_objects, ` +
-        'update_character, place_figures or set_stat_block).'
+        'update_character, place_figures, set_stat_block or set_business).'
     );
   }
 }
@@ -530,6 +532,8 @@ function itemTools({ writer, worldFor }) {
           if (item.unique && !before.unique) {
             problems.push(...placed.uniqueProblems(after, [item.id]));
           }
+          // What a trader sells must still have a price (L-781).
+          problems.push(...business.newProblems(world, after, system));
           if (problems.length) {
             throw new ToolError(
               `${before.name} wasn’t changed. For this world’s rules (${system.name}):\n- ` +
