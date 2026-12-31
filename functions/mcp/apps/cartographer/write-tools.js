@@ -660,6 +660,25 @@ function deleteFromDraft(e, kind, entity) {
     }
   }
 
+  // Passage sold to a place that is gone (L-781).
+  if (kind === 'location') {
+    const without = (own) => ({ ...own, services: own.services.filter((s) => s.to !== id) });
+    const sails = (person) =>
+      Boolean(person.business) && (person.business.services || []).some((s) => s.to === id);
+    for (const character of Object.values(world.characters || {}).filter(sails)) {
+      patch('character', character.id, 'business', without(character.business));
+    }
+    for (const map of Object.values(world.battleMaps || {})) {
+      if (!(map.figures || []).some(sails)) continue;
+      patch(
+        'battleMap',
+        map.id,
+        'figures',
+        map.figures.map((g) => (sails(g) ? { ...g, business: without(g.business) } : g))
+      );
+    }
+  }
+
   if (kind === 'faction') {
     for (const place of locations) {
       if ((place.factionIds || []).includes(id)) {

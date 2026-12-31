@@ -29,7 +29,7 @@
  *
  *   carriesOf(world, holder)             what canon gives someone
  *   checkThings / checkOwner             what's wrong with them, for the tools
- *   placesOf(world, itemId)              where canon has an item
+ *   placesOf(world, itemId)              where canon has an item, for sale or not
  *   uniqueProblems(world, ids)           unique items in two places
  *   hasItems(map)                        whether there is anything to find on it
  *   lyingOn(map, save)                   what lies on a map in this save
@@ -143,11 +143,14 @@ function placesOf(world, itemId) {
       add(o.container.items, `in "${o.name || o.id}" on ${map.name}`);
     }
     for (const g of map.figures || []) {
-      add(g.carries, `carried by ${g.name} on ${map.name}`, (g.cells || []).length || 1);
+      const many = (g.cells || []).length || 1;
+      add(g.carries, `carried by ${g.name} on ${map.name}`, many);
+      add((g.business || {}).stock, `for sale from ${g.name} on ${map.name}`, many);
     }
   }
   for (const c of Object.values((world && world.characters) || {}).filter(live)) {
     add(c.carries, `carried by ${c.name}`);
+    add((c.business || {}).stock, `for sale from ${c.name}`); // L-781
   }
   for (const block of Object.values((world && world.statBlocks) || {}).filter(live)) {
     add(block.carries, `carried by the stat block ${block.name}`);

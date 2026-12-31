@@ -39,13 +39,17 @@ const SHAPE =
   'A system is an object: id (lowercase letters, digits and dashes), name, credits ' +
   '([{ source, licence, url? }]: openly licensed text only, credited), words ({ health: ' +
   '"Hull" }: names the Loom shows), sheet, checks, creation, advancement ({ experience?: { curve, foe, story, quest, grants, skillMax }, use?: { threshold, skills, attacks, maxRank } }: how characters grow), ' +
-  'modules ({ combat?, wilds?, items? }: each module’s settings; copy a built-in to see them. ' +
+  'modules ({ combat?, wilds?, items?, trade? }: each module’s settings; copy a built-in to see them. ' +
   'wilds, off-road travel: { pace (distance units an hour at speed 1), dayHours (the ' +
   'travel day if left out), eventChance (0–0.95), routeChance (0–1: the share of it kept on a route), discover (distance), navigation: { check: ' +
   '{ skill } | { attribute }, dc (a rung), harder (danger above 1 a rung harder), lost?: ' +
   '{ [degree]: share of the day } } or null }, or false: no off-road travel; ' +
   'items: { slots: [{ id, name, hand?, count? }] } where things are worn, ten places when left ' +
-  'out, or false: nothing is worn; the items themselves are each world’s, add_items) and gmNotes ' +
+  'out, or false: nothing is worn; the items themselves are each world’s, add_items; ' +
+  'trade: { buyShare (0–1: what a trader pays, of a thing’s value; 0.5), haggle: { check: ' +
+  '{ skill } | { attribute }, dc (a rung), discounts?: { [degree]: share off } } or null, ' +
+  'bedInTown (whether a long rest in town needs a bed; true) }, or false: nobody has a shop; ' +
+  'the shops themselves are each world’s, set_business) and gmNotes ' +
   '(tone and pacing for the narrator). A player strikes with their sheet’s own attacks, then ' +
   'the weapons they wield (the world’s items and its startingItems), then combat.unarmed; ' +
   'combat.attacks is retired: accepted with a warning, never read. ' +

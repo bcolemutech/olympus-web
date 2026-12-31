@@ -17,6 +17,8 @@ const {
 const maps = require('../../../loom-canon/maps');
 const layerGeometry = require('../../../loom-canon/layer-geometry');
 const { nameKey } = require('../../../loom-canon/items');
+const business = require('../../../loom-canon/business');
+const { systemOf } = require('../../../loom-canon/checks');
 const positions = require('../../../loom-canon/positions');
 const ground = require('../../../loom-canon/ground');
 const { hopsFrom, usersOf } = require('./views');
@@ -52,6 +54,9 @@ const { hopsFrom, usersOf } = require('./views');
 // position (L-683): a requirement, not a grade, so publishing refuses the
 // world until each has one. Each comes with the default the tools suggest.
 //
+// `traders`, beside it, lists the shops with nothing to sell and those that no
+// longer fit the world (L-781).
+//
 // `softItems`, beside it, lists what the GM has made up and given out in play
 // (L-776), for the catalog.
 //
@@ -61,6 +66,7 @@ const { hopsFrom, usersOf } = require('./views');
 const TIERS = ['frontier', 'closed', 'score'];
 const GROUP_SHOWN = 10;
 const SOFT_SHOWN = 20;
+const TRADERS_SHOWN = 20;
 
 // Items list their needs by name; each need on a page is explained once.
 const HOW_TO = {
@@ -141,6 +147,12 @@ const HOW_TO = {
   carries:
     'Say what people have on them (L-773): update_character with carries, or carries on the ' +
     'stat block they name (set_stat_block), which reaches everyone who names it.',
+  traders:
+    'Give people shops (L-781): set_business for a character, or a group of figures on a ' +
+    'battle map; fromDefaults fills one in from the kind of place or their type, to be looked ' +
+    'over. A village wants a tavern or a market; a town three traders with both; a city five, ' +
+    'with a smithy and a temple; a great city seven. `lacking` names the kinds still wanted. A ' +
+    'shop with nothing to sell doesn’t count.',
   tokens:
     'Give each stat block placed on a battle map a token picture: set_token (target ' +
     'statBlock); `lacking` names them. Make them with studio_generate (from a stat block).',
@@ -531,6 +543,33 @@ function softItemsOf(world, given) {
   };
 }
 
+/**
+ * The shops that want looking at (L-781), or null: those with nothing to sell,
+ * and those that no longer fit the world, each with why.
+ */
+function tradersToFix(world) {
+  const system = systemOf(world);
+  const list = business
+    .tradersOf(world)
+    .map(({ target, id, name, business: own, holder }) => ({
+      target,
+      id,
+      name,
+      ...(business.sells({ business: own }) ? {} : { nothingToSell: true }),
+      misfits: business.validate(world, system, own, holder),
+    }))
+    .filter((t) => t.nothingToSell || t.misfits.length);
+  if (!list.length) return null;
+  return {
+    total: list.length,
+    tool: 'set_business',
+    traders: list.slice(0, TRADERS_SHOWN).map(({ misfits, ...t }) => ({
+      ...t,
+      ...(misfits.length ? { misfits } : {}),
+    })),
+  };
+}
+
 function workList(
   world,
   {
@@ -602,6 +641,8 @@ function workList(
   if (offset + page.length < matching.length) result.nextOffset = offset + page.length;
   const unplaced = unplacedOf(world);
   if (unplaced) result.unplaced = unplaced;
+  const shops = tradersToFix(world);
+  if (shops) result.traders = shops;
   const soft = softItemsOf(world, softItems);
   if (soft) result.softItems = soft;
   return result;

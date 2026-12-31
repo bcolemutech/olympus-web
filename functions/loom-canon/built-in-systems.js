@@ -250,6 +250,18 @@ const FANTASY = {
       discover: 3,
       navigation: { check: { skill: 'Survival' }, dc: 'Moderate', harder: 0.5 },
     },
+    // Trade (L-781; planning/businesses.md RB3, RB4, RB7): traders buy at half
+    // a thing's value; Persuasion against Moderate brings their prices down
+    // for the day; a long rest in town needs a bed.
+    trade: {
+      buyShare: 0.5,
+      haggle: {
+        check: { skill: 'Persuasion' },
+        dc: 'Moderate',
+        discounts: { criticalSuccess: 0.2, success: 0.1, successAtCost: 0.1 },
+      },
+      bedInTown: true,
+    },
   },
   gmNotes:
     'Heroic fantasy: swords, old roads, ruins and the people who live among them. Danger is ' +
@@ -504,6 +516,18 @@ const SCIFI = {
       routeChance: 0.2,
       discover: 3,
       navigation: { check: { skill: 'Survival' }, dc: 'Moderate', harder: 0.5 },
+    },
+    // Trade (L-781; planning/businesses.md RB3, RB4, RB7): traders buy at half
+    // a thing's value; Persuade against Moderate brings their prices down
+    // for the day; a long rest in town needs a bed.
+    trade: {
+      buyShare: 0.5,
+      haggle: {
+        check: { skill: 'Persuade' },
+        dc: 'Moderate',
+        discounts: { criticalSuccess: 0.2, success: 0.1, successAtCost: 0.1 },
+      },
+      bedInTown: true,
     },
   },
   gmNotes:

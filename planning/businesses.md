@@ -1,6 +1,6 @@
 # The Loom — Businesses — Design Document v0.1
 
-**Status:** Decided (2026-10-11); **refreshed 2026-12-31** (§3.1), since types, items, coins, rests and priced actions have all shipped since. Sub-issues L-781 to L-788 filed (§6). L-781 is next.
+**Status:** Decided (2026-10-11); **refreshed 2026-12-31** (§3.1), since types, items, coins, rests and priced actions have all shipped since. Sub-issues L-781 to L-788 filed (§6). **L-781 built 2026-12-31:** traders in a world, over MCP, with the trade module's settings and the grading criteria. L-782 is next.
 **Project:** Olympus (`olympus-dfa00`)
 **Epic:** L-780 (#531)
 **Phase:** 8 — People and trade ([`roadmap.md`](./roadmap.md) §4). **Last of the trade epics.**
@@ -97,6 +97,12 @@ Put to the user before L-781. Items marked † took the recommendation without a
   - `hours: { open, close } | 'dawn-dusk'`, by default its kind's.
 - **Checked when set:** every item exists, isn't a coin and has a price; the till and prices are whole amounts; a passage's port is on a sea route from where they are; what healing restores fits the system.
 - **`functions/loom-canon/business.js`** holds this, pure.
+- **As built (L-781):**
+  - A passage may go to any place that sea routes reach from where the trader is, in one leg or several. Figures on a map that several places share must be able to sail there from each.
+  - A price of zero is refused, so what is worth nothing needs a price of its own. A unique item never restocks, and counts as being where it is for sale.
+  - `restock`, left out, is daily for consumables and weekly for the rest.
+  - Hours are whole hours. The kind's hours aren't stored, so a change of kind changes them.
+  - Haggling: a success at a cost takes 10% off too, unless the system says otherwise.
 
 ### 4.2 Defaults and MCP
 
@@ -110,7 +116,7 @@ Put to the user before L-781. Items marked † took the recommendation without a
   | Temple          | consumables that heal            | healing     | dawn to dusk |
   | Specialist shop | nothing until told               | —           | 08–18        |
 
-  It answers with what it chose, for Claude to refine. A world's food and drink can't be told from its potions by kind, so taverns and temples want a second look.
+  It answers with what it chose, for Claude to refine. A world's food and drink can't be told from its potions by kind, so taverns and temples want a second look. As built, a tavern gets the consumables with no effect in the rules, where there are any, and a temple those that heal; services are priced from the coins and the catalog, and the till could buy the stock back at the trader's share.
 
 - **`get_character`, `get_battle_map` and `list_work`** show traders. The work list names places whose kind suggests a trader and have none, and traders with nothing to sell.
 
@@ -153,6 +159,8 @@ This epic adds ([`the-loom-grading.md`](./the-loom-grading.md) §4.3), in L-781:
 - **Settlement:** traders for its size (10): a village 1, a tavern or a market; a town 3, with both; a city 5, adding a smithy and a temple; a great city 7. They count by kind, wherever in town they stand.
 - **Place in town:** a trader where its kind suggests one (10).
 - **Character:** selling something meets the criterion for carrying something (10).
+
+As built (rubric 21): `settlement.traders`, half for how many and half for the kinds among them; `place.trader`; and `character.carries`, met by either. Only shops with something to sell count, a group of figures as one trader, and only on a place's own map. A world with no money, or whose rules leave trade off, isn't asked.
 
 A new criterion lowers a world's score until its traders are written, in L-787.
 

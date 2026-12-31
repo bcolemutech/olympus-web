@@ -250,9 +250,9 @@ describe('laws', () => {
   });
 });
 
-describe('grading (rubric 20)', () => {
+describe('grading (rubric 21)', () => {
   test('the criteria and their weights', () => {
-    expect(RUBRIC_VERSION).toBe(20);
+    expect(RUBRIC_VERSION).toBe(21);
     expect(WEIGHTS.character.types).toBe(15);
     expect(WEIGHTS.settlement.types).toBe(10);
   });

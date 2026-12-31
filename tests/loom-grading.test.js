@@ -432,7 +432,7 @@ describe('whole worlds', () => {
     const summary = gradeWorld(w);
     expect(summary).toMatchObject({
       graded: true,
-      rubricVersion: 20,
+      rubricVersion: 21,
       inTown: { total: 2, ...none, playable: 2 },
       places: {
         total: 3,
