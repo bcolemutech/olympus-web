@@ -182,6 +182,7 @@ describe('talkingTo: whom the player talks to', () => {
       'guard'
     );
     expect(speakers.talkingTo({ verb: 'Persuade', targets: ['guard'] }, present)).toBe('guard');
+    expect(speakers.talkingTo({ verb: 'report_to', targets: ['guard'] }, present)).toBe('guard');
   });
 
   it('is nobody for another verb, or someone absent', () => {
@@ -324,6 +325,36 @@ describe('NARRATE marks speakers', () => {
     const told = await narrateResolution(params());
     expect(told.speakers).toEqual([]);
     expect(told.talkingTo).toBe('captain-orla-vance');
+  });
+
+  // #1146: asked for a reward, the captain only looked back at the player.
+  it('tells the model the one spoken to answers, and in the last words it reads', async () => {
+    mockCallGemini.mockResolvedValue({ narration: NARRATION });
+    const section = async (overrides) => {
+      mockCallGemini.mockClear();
+      await narrateResolution(params(overrides));
+      return mockCallGemini.mock.calls[0][0].userMessage.split('\n\n').pop();
+    };
+    const asked = await section({
+      actionText: 'to the captain: the ambush is cleared. Is there a reward?',
+      proposedAction: { verb: 'ask', targets: ['captain-orla-vance'], params: {} },
+    });
+    const { name } = COAST.characters['captain-orla-vance'];
+    expect(asked).toContain(`THE PLAYER IS SPEAKING TO ${name} (captain-orla-vance).`);
+    expect(asked).toMatch(/answers in this narration, out loud/);
+    expect(asked).toMatch(/Never end on a look, a nod or a silence/);
+
+    const not = 'THE PLAYER IS SPEAKING TO';
+    // Not for looking at them, for someone absent, or for what didn't happen.
+    expect(
+      await section({ proposedAction: { verb: 'look', targets: ['captain-orla-vance'] } })
+    ).not.toContain(not);
+    expect(
+      await section({ proposedAction: { verb: 'ask', targets: ['commandant-nobody'] } })
+    ).not.toContain(not);
+    expect(
+      await section({ resolution: { outcome: 'blocked', mutations: [], constraints: ['No.'] } })
+    ).not.toContain(not);
   });
 
   it('counts the scene’s characters as present, not places or factions', () => {

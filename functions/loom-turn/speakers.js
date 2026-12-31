@@ -45,6 +45,9 @@ const SPEECH_VERBS = new Set([
   'ask',
   'say',
   'tell',
+  'report',
+  'inform',
+  'announce',
   'greet',
   'chat',
   'converse',
@@ -234,6 +237,26 @@ function talkingTo(proposedAction, present, resolution = null) {
   return target || null;
 }
 
+/**
+ * What NARRATE is told of the one the player speaks to (`talkingTo`, #1146):
+ * that they answer, this turn, what was said. Plain talk leaves no hard fact
+ * for it to tell, and without this a turn could end on their expression. ''
+ * for nobody, or when what the player tried didn't happen.
+ */
+function answerSection(world, id, resolution = null) {
+  const person = id && ((world && world.characters) || {})[id];
+  if (!person || (resolution && resolution.outcome === 'blocked')) return '';
+  const name = person.name || id;
+  return (
+    `THE PLAYER IS SPEAKING TO ${name} (${id}). ${name} answers in this narration, out loud, ` +
+    'in their own voice, and to the point: a question gets its answer, news gets what they ' +
+    'make of it, a request gets a yes, a no, or what they want for it. They may refuse, lie, ' +
+    'dodge or not know, but in words. Never end on a look, a nod or a silence in place of an ' +
+    'answer, and never leave it for a later turn. Only someone who cannot speak answers by ' +
+    'what they plainly do. The hard facts and any roll still stand.'
+  );
+}
+
 /** A character as the page shows a speaker: their name and token picture. */
 function personOf(world, id) {
   const character = ((world && world.characters) || {})[id];
@@ -260,6 +283,7 @@ module.exports = {
   relocate,
   withNarration,
   talkingTo,
+  answerSection,
   personOf,
   forPage,
 };

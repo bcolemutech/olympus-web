@@ -63,13 +63,13 @@ const NOBODY_SEEN = "You don't see anyone like that here.";
 // threatening among it (L-821: talking a foe down). Anything else aimed at
 // something on a battle map is physical, and needs reach.
 const SIGHT_ONLY =
-  /^(look|examine|inspect|study|watch|observe|read|peer|glance|talk|speak|ask|tell|say|greet|call|shout|whisper|listen|wave|signal|point|nod|persuade|convince|reason|plead|negotiate|parley|intimidate|threaten|deceive|bluff|calm|reassure|pay|buy|purchase|hire|rent)/;
+  /^(look|examine|inspect|study|watch|observe|read|peer|glance|talk|speak|ask|tell|report|inform|announce|say|greet|call|shout|whisper|listen|wave|signal|point|nod|persuade|convince|reason|plead|negotiate|parley|intimidate|threaten|deceive|bluff|calm|reassure|pay|buy|purchase|hire|rent)/;
 
 // Actions that need no roll unless someone resists them (#673): looking at
 // what's in plain view, talking, and paying (L-763). Persuading, deceiving and
 // searching aren't among them.
 const PLAIN =
-  /^(look|examine|inspect|study|read|watch|observe|peer|glance|listen|talk|speak|ask|tell|say|greet|chat|whisper|call|wave|nod|pay|buy|purchase|hire|rent)/;
+  /^(look|examine|inspect|study|read|watch|observe|peer|glance|listen|talk|speak|ask|tell|report|inform|announce|say|greet|chat|whisper|call|wave|nod|pay|buy|purchase|hire|rent)/;
 
 // Actions done at something's side (#673): looking closely at it, and a
 // whisper. Out of a fight they need the player beside the target, as anything
@@ -81,7 +81,7 @@ const CLOSE = /^(whisper|examine|inspect|study|read)/;
 // needs them in sight and within TALK_RANGE squares, not beside, as their
 // custom actions do (./custom.js). So does paying them (L-763).
 const TALKING =
-  /^(talk|speak|ask|tell|say|greet|chat|question|haggle|bargain|pay|buy|purchase|hire|rent)/;
+  /^(talk|speak|ask|tell|report|inform|announce|say|greet|chat|question|haggle|bargain|pay|buy|purchase|hire|rent)/;
 const TALK_RANGE = 6;
 
 /**
@@ -1721,7 +1721,7 @@ const LOOKING = /^(look|examine|inspect|study|read|watch|observe|peer|glance|lis
 // A few words (2 AP); persuading, threatening or deceiving someone is a
 // standard action, rolled.
 const SPEAKING =
-  /^(talk|speak|ask|tell|say|greet|chat|whisper|call|shout|wave|signal|point|nod|hail|answer)/;
+  /^(talk|speak|ask|tell|report|inform|announce|say|greet|chat|whisper|call|shout|wave|signal|point|nod|hail|answer)/;
 const HANDLING =
   /^(take|pick|grab|get|give|hand|drop|throw|pass|use|eat|drink|pull|push|lift|carry|light|turn|press|open|close|shut)/;
 const TAKING = /^(take|pick|grab|get|gather|collect|loot|scoop)/;

@@ -897,6 +897,7 @@ function buildUserMessage(params) {
     itemsSection,
     moneySection,
     lawSection,
+    answerSection,
   } = params;
   const rollSection = buildRollSection(resolution, canonWorld);
   const effectsSection = params.save
@@ -951,7 +952,9 @@ function buildUserMessage(params) {
     (moneySection ? '\n\n' + moneySection : '') +
     (speakersSection ? '\n\n' + speakersSection : '') +
     // What those here are and how to play them, and the laws (L-752).
-    (peopleSection ? '\n\n' + peopleSection : '')
+    (peopleSection ? '\n\n' + peopleSection : '') +
+    // The one spoken to answers (#1146): last, so it isn't lost.
+    (answerSection ? '\n\n' + answerSection : '')
   );
 }
 
@@ -1224,6 +1227,7 @@ async function narrateResolution(params) {
           looking,
         }),
         lawSection: law.lawSection(canonWorld, save, resolution.lawResponse, checkName(canonWorld)),
+        answerSection: speakers.answerSection(canonWorld, talking, resolution),
         save,
       }),
       maxOutputTokens: MAX_OUTPUT_TOKENS,

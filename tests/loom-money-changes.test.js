@@ -374,6 +374,9 @@ describe.each(['d20-fantasy', 'pool-scifi'])('money in the story under %s', (id)
     expect(told()).toContain('the player has 2 silver pennies, 1 copper');
     expect(told()).toContain('silver penny [penny], worth 10 coppers; copper [copper]');
     expect(told()).toContain('HAS NOT AGREED TO PAY');
+    // Work someone asked for is paid when it is told of (#1146), and once.
+    expect(told()).toMatch(/WORK DONE IS PAID:.*then and there.*never twice/s);
+    expect(told({ looking: true })).not.toContain('WORK DONE');
     expect(told({ mark: true })).toContain('THE PLAYER AGREES TO PAY');
     expect(told({ mark: true, paid: true })).toContain('PAID already');
     expect(told({ looking: true })).not.toContain('moneyChanges');
