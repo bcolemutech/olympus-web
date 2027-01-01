@@ -66,7 +66,7 @@ const NOBODY_SEEN = "You don't see anyone like that here.";
 // threatening among it (L-821: talking a foe down). Anything else aimed at
 // something on a battle map is physical, and needs reach.
 const SIGHT_ONLY =
-  /^(look|examine|inspect|study|watch|observe|read|peer|glance|talk|speak|ask|tell|report|inform|announce|say|greet|call|shout|whisper|listen|wave|signal|point|nod|persuade|convince|reason|plead|negotiate|parley|intimidate|threaten|deceive|bluff|calm|reassure|pay|buy|purchase|hire|rent|trade|service|haggle)/;
+  /^(look|examine|inspect|study|watch|observe|read|peer|glance|talk|speak|ask|tell|report|inform|announce|say|greet|call|shout|whisper|listen|wave|signal|point|nod|persuade|convince|reason|plead|negotiate|parley|intimidate|threaten|deceive|bluff|calm|reassure|pay|buy|purchase|hire|rent|trade|service)/;
 
 // Actions that need no roll unless someone resists them (#673): looking at
 // what's in plain view, talking, and paying (L-763). Persuading, deceiving and
