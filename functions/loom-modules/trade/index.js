@@ -7,9 +7,11 @@
  *
  *   ./settings.js  the settings, checked on save (L-781)
  *   ./shops.js     each game's stock and tills, and when shops are open (L-782)
+ *   ./beds.js      the bed a long rest in town needs, sold or offered (L-785)
  */
 
 module.exports = {
   settings: require('./settings'),
   shops: require('./shops'),
+  beds: require('./beds'),
 };

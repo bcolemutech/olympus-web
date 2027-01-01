@@ -2,6 +2,7 @@
 
 const { FieldValue } = require('firebase-admin/firestore');
 const { makeTurn, applyStateMutations } = require('../loom-models');
+const { beds } = require('../loom-modules/trade');
 const { quarantineEntities, recordSoftItems } = require('./soft-canon');
 const { shouldRegenerateSummary, maybeRegenerateSummary } = require('./summary');
 const { doorStatesOf } = require('./steps');
@@ -105,6 +106,7 @@ function usesOf(proposedAction, resolution, inFight) {
  *                            types set aside or restored (L-752; TY6)
  *   itemChanges?: object[],  — NARRATE's things given and taken (L-776;
  *                            ./item-changes.js)
+ *   bed?: { by, reason },    — NARRATE's bed for the night (L-785), checked
  *   moneyChanges?: object[], — NARRATE's money moved (L-763;
  *                            ./money-changes.js)
  *   present?: string[],      — who was present for NARRATE, the only people
@@ -133,6 +135,7 @@ async function commitTurn(params) {
     typeChanges = [],
     itemChanges = [],
     moneyChanges = [],
+    bed = null,
     present = [],
   } = params;
   // Spoken lines (L-731), checked against the narration they mark.
@@ -317,17 +320,25 @@ async function commitTurn(params) {
       ...moving,
       paid: (resolution.payments || []).length > 0,
       mark: money.agreed(proposedAction, resolution),
-      // Goods handed over for it, by a trader: no sale of the story's (L-784).
-      goods: asked.items.some(
-        (c) => c.change === 'add' && !/^(item|object|person):/.test(c.item || '')
-      ),
+      // Goods, or a bed (L-785), handed over for it, by a trader: no sale of the
+      // story's (L-784).
+      goods:
+        Boolean(bed) ||
+        asked.items.some((c) => c.change === 'add' && !/^(item|object|person):/.test(c.item || '')),
       talkingTo,
     });
     const given = story.apply(here, save, asked.items, { ...moving, unpaid: moved.unpaid });
+    // A bed offered for the night, where a long rest needs one (L-785;
+    // ../loom-modules/trade/beds.js).
+    const slept =
+      here && bed && !resolution.trade
+        ? beds.offered(here, save, bed, { present, unpaid: moved.unpaid })
+        : {};
+    applyStateMutations(save, slept.mutations);
     // A price the rules took (L-762) is told as any payment is (L-764).
     const lines = ((resolution.trade || {}).lines || [])
       .concat((resolution.payments || []).map((payment) => money.paidLine(here, payment)))
-      .concat(moved.lines, given.lines);
+      .concat(moved.lines, given.lines, slept.line || []);
 
     const recorded = Object.assign(
       {},
@@ -336,6 +347,8 @@ async function commitTurn(params) {
       moved.refused.length ? { moneyRefused: moved.refused } : {},
       given.accepted.length ? { itemChanges: given.accepted } : {},
       given.refused.length ? { itemsRefused: given.refused } : {},
+      slept.line ? { bed: { ...bed } } : {},
+      slept.why ? { bedRefused: { ...bed, why: slept.why } } : {},
       typesChecked.accepted.length ? { typeChanges: typesChecked.accepted } : {},
       awards.length ? { awards } : {},
       rises.length ? { rises } : {}

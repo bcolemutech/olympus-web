@@ -287,4 +287,4 @@ function linesOf(world, save, item) {
   return lines.concat(modifiersIn(system, sheet, item.modifiers), useIn(system, sheet, item.use));
 }
 
-module.exports = { gearOf, sheetWith, settle, usedUp, useOf, helps, linesOf, changesOf };
+module.exports = { gearOf, sheetWith, settle, usedUp, useOf, helps, useIn, linesOf, changesOf };

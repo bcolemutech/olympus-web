@@ -417,6 +417,39 @@
     },
   });
 
+  // What a trader does for money (L-785): a room, healing, a small job, each with
+  // its price, or why it can't be had; a room paid for is slept in from here. One
+  // that wants another yes (the till has no change) opens the trade window.
+  register({
+    id: 'battle.service',
+    label: function (ctx, thing, s) {
+      return s.yours ? 'Sleep: a long rest in your room' : s.label;
+    },
+    category: 'talk',
+    appliesTo: ['battle:person'],
+    options: function (ctx, thing) {
+      return (thing.person.shop && thing.person.shop.services) || [];
+    },
+    available: function (ctx, thing, s) {
+      var shop = thing.person.shop;
+      if (ctx.fight) return 'Not in a fight.';
+      if (s.yours) return s.no || true;
+      if (!shop.open) return 'Shut: opens ' + shop.opens + '.';
+      if (distance(thing.here, thing.cell) > TALK_RANGE) {
+        return 'Get closer: within ' + TALK_RANGE + ' squares.';
+      }
+      return s.no || true;
+    },
+    note: function (ctx, thing, s) {
+      return s.yours || [s.coins].concat(s.does || []).join(' · ');
+    },
+    build: function (ctx, thing, s) {
+      return s.yours
+        ? { verb: 'rest', rest: 'long' }
+        : { verb: 'service', with: thing.person.id, service: s, name: thing.person.name };
+    },
+  });
+
   // Attack (L-828, UI2): each of your attacks at them (your own, then what you
   // wield, L-777), with whether it reaches (in reach, range, long range), their
   // cover, the roll and the ammunition left; out of reach, range or ammunition
@@ -1759,6 +1792,12 @@
         return;
       case 'trade':
         window.Loom.trade.open(built.with);
+        return;
+      case 'rest':
+        play.rest(built.rest);
+        return;
+      case 'service':
+        window.Loom.trade.pay(built.with, built.service, built.name);
         return;
       case 'custom':
         play.customAction(built.target, built.actionId, built.said);

@@ -689,6 +689,9 @@ function makeSave(fields) {
     // The stock and tills of the traders it has dealt with (L-782;
     // ./loom-modules/trade/shops.js).
     ...(fields.businesses !== undefined ? { businesses: fields.businesses } : {}),
+    // Its bed for the night, where a long rest needs one (L-785;
+    // ./loom-modules/trade/beds.js).
+    ...(fields.bed !== undefined ? { bed: fields.bed } : {}),
     // The people it has met (L-732; ../loom-turn/people.js).
     ...(fields.met !== undefined ? { met: fields.met } : {}),
     // Types the GM set aside in this save (L-752; ../loom-turn/people.js).

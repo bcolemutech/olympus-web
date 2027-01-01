@@ -44,6 +44,8 @@ const wildJourneys = require('./wild-journeys');
 const law = require('./law');
 const itemActions = require('./item-actions');
 const trading = require('./trading');
+const services = require('./services');
+const { beds } = require('../loom-modules/trade');
 
 // A lock's difficulty when its door gives none (L-626).
 const DEFAULT_LOCK_DIFFICULTY = 15;
@@ -64,7 +66,7 @@ const NOBODY_SEEN = "You don't see anyone like that here.";
 // threatening among it (L-821: talking a foe down). Anything else aimed at
 // something on a battle map is physical, and needs reach.
 const SIGHT_ONLY =
-  /^(look|examine|inspect|study|watch|observe|read|peer|glance|talk|speak|ask|tell|report|inform|announce|say|greet|call|shout|whisper|listen|wave|signal|point|nod|persuade|convince|reason|plead|negotiate|parley|intimidate|threaten|deceive|bluff|calm|reassure|pay|buy|purchase|hire|rent)/;
+  /^(look|examine|inspect|study|watch|observe|read|peer|glance|talk|speak|ask|tell|report|inform|announce|say|greet|call|shout|whisper|listen|wave|signal|point|nod|persuade|convince|reason|plead|negotiate|parley|intimidate|threaten|deceive|bluff|calm|reassure|pay|buy|purchase|hire|rent|trade|service|haggle)/;
 
 // Actions that need no roll unless someone resists them (#673): looking at
 // what's in plain view, talking, and paying (L-763). Persuading, deceiving and
@@ -82,7 +84,7 @@ const CLOSE = /^(whisper|examine|inspect|study|read)/;
 // needs them in sight and within TALK_RANGE squares, not beside, as their
 // custom actions do (./custom.js). So does paying them (L-763).
 const TALKING =
-  /^(talk|speak|ask|tell|report|inform|announce|say|greet|chat|question|haggle|bargain|pay|buy|purchase|hire|rent|trade)/;
+  /^(talk|speak|ask|tell|report|inform|announce|say|greet|chat|question|haggle|bargain|pay|buy|purchase|hire|rent|trade|service)/;
 const TALK_RANGE = 6;
 
 /**
@@ -1529,7 +1531,14 @@ const HOW_LONG =
 // hours, what it restores, once a day for a long one; somewhere dangerous it
 // may be broken, and hostiles there come for the player.
 function evaluateRest(kind, characterState, canonWorld, dice, choose = null) {
-  const result = combat.rests.rest(canonWorld, characterState, kind, { dice });
+  // A bed for the night (L-785; ../loom-modules/trade/beds.js): theirs, or why a
+  // long rest in this settlement wants one.
+  const bed = kind === 'long' ? beds.sleepsIn(canonWorld, characterState) : null;
+  const no =
+    combat.rests.tooSoon(canonWorld, characterState, kind, { bed: Boolean(bed) }) ||
+    (kind === 'long' ? beds.refusal(canonWorld, characterState) : null);
+  if (no) return { ...blocked(no), plain: true };
+  const result = combat.rests.rest(canonWorld, characterState, kind, { dice, bed: Boolean(bed) });
   if (result.refused) return { ...blocked(result.refused), plain: true };
   const mutations = [
     { target: 'save', op: 'set-flag', path: 'turn', value: nextTurnState(characterState) },
@@ -1537,12 +1546,14 @@ function evaluateRest(kind, characterState, canonWorld, dice, choose = null) {
     { op: 'increment', path: 'worldClock', value: 1 },
     setSheet(result.sheet),
     { target: 'save', op: 'set-flag', path: 'rested', value: result.rested },
+    // Slept in, it is used up.
+    ...(bed && !result.interrupted ? [beds.set(null)] : []),
   ];
   const resolution = {
     outcome: result.interrupted ? 'failure' : 'success',
     mutations,
-    constraints: result.lines,
-    time: travel.timeSpent(clock.timeOf(characterState), result.hours * clock.HOUR),
+    constraints: (bed && bed.at ? [`You go to your room at ${bed.at}.`] : []).concat(result.lines),
+    time: travel.timeSpent(clock.timeOf(characterState), result.to - clock.timeOf(characterState)),
     rest: { kind, hours: result.hours, ...(result.interrupted ? { interrupted: true } : {}) },
   };
   if (!result.interrupted) return resolution;
@@ -1929,9 +1940,11 @@ function evaluateAction(proposedAction, characterState, dice, canonWorld) {
     proposedAction.verb === 'item' && itemActions.read({ ...proposedAction.params, verb: 'item' });
   if (handled) return itemActions.resolve(canonWorld, characterState, handled, { dice });
   // A deal with a trader or haggling, from the trade window (L-783) or in words
-  // (L-784): the rules' own, told by the GM.
-  const bargain = trading.read({ ...proposedAction.params, verb: proposedAction.verb });
-  if (bargain || (proposedAction.verb === 'trade' && (proposedAction.params || {}).words)) {
+  // (L-784), or a service (L-785): the rules' own, told by the GM.
+  const given = { ...proposedAction.params, verb: proposedAction.verb };
+  const bargain = trading.read(given) || services.read(given);
+  const wanted = ['trade', 'service'].includes(proposedAction.verb) && given.words;
+  if (bargain || wanted) {
     return evaluateBargain(proposedAction, bargain, characterState, canonWorld, dice);
   }
   // Dodge, Withdraw and Ready (L-823; TN5): the rules' own, unnarrated;
@@ -2137,7 +2150,11 @@ function evaluateBargain(proposedAction, bargain, characterState, canonWorld, di
       trade: { with: who, haggle: done.haggle, says: done.line },
     };
   }
-  const done = trading.plan(canonWorld, characterState, bargain);
+  // Goods, or a service (L-785; ./services.js).
+  const done =
+    bargain.verb === 'service'
+      ? services.plan(canonWorld, characterState, bargain, dice)
+      : trading.plan(canonWorld, characterState, bargain);
   if (done.refused) {
     const { total, offer } = done;
     if (offer === undefined && inStory) return refuse(done.refused);
@@ -2153,7 +2170,11 @@ function evaluateBargain(proposedAction, bargain, characterState, canonWorld, di
   const time = travel.timeSpent(now, trading.SECONDS);
   const { map } = maps.positionOf(canonWorld || {}, characterState);
   const turnSeconds = clock.turnSeconds(canonWorld, Boolean(map));
-  const ticked = tickConditions(characterState, canonWorld, (system, sheet) =>
+  // Healed first, where it was healing: what it ended has no more turns.
+  const healed = done.sheet
+    ? { ...characterState, character: { ...characterState.character, sheet: done.sheet } }
+    : characterState;
+  const ticked = tickConditions(healed, canonWorld, (system, sheet) =>
     effects.overTurns(system, sheet, {
       from: now,
       to: time.to,
@@ -2169,8 +2190,8 @@ function evaluateBargain(proposedAction, bargain, characterState, canonWorld, di
       { target: 'save', op: 'set-flag', path: 'time', value: time.to },
       ...ticked.mutations,
     ],
-    constraints: [done.line].concat(ticked.lines),
-    fallback: [done.line].concat(ticked.lines).join(' '),
+    constraints: [done.line].concat(done.told || [], ticked.lines),
+    fallback: [done.line].concat(done.told || [], ticked.lines).join(' '),
     ...(ticked.roll ? { roll: ticked.roll } : {}),
     ...(done.payment ? { payments: [done.payment] } : {}),
     trade: done.trade,
