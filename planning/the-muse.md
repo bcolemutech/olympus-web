@@ -675,3 +675,10 @@ M-503 and M-504 can be built side by side once M-502 is in.
 - **M-702:** headless checks that no text is lost or cut between pages at each size, on a phone, an iPad both ways and a desktop, and that a page turn crosses chapters and acts.
 - **M-703:** rules tests for `places`; headless checks that a place made in one browser context opens in another, holds when the text size changes, and is found again after text is added above it; and that scrolling a chapter page leaves both places alone.
 - **M-704:** headless checks that a name's tap opens its card and doesn't turn the page.
+
+**Decided while building M-701 (2026-12-31; its trial by hand still to come):**
+
+- **The test page is `/apps/muse/paging-test/`,** its text written for it, each paragraph saying its number so the voice can be placed with the screen locked. It keeps the answers and a log on the device, to copy out as text.
+- **A web page isn't told what Speak Screen does,** so the page logs every move that no tap, swipe or key made, and each lock and return.
+- **The strip (a) is a real sideways scroller, not a transform,** so the device's reader can bring what it reads into view; a move that stops between pages goes to the nearest whole one. It is tried twice: with the next chapter joining at the last page (A), and with every chapter in it from the start (A2).
+- **One page at a time (b) can't know when the voice is done.** A marker lies just past the page's edge, and a reader that goes on to it turns the page; if none does, (b) stops at each page.

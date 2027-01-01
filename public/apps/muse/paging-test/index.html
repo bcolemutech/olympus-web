@@ -1,0 +1,66 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <meta name="robots" content="noindex" />
+    <title>Paging test · The Muse</title>
+    <link rel="stylesheet" href="paging-test.css" />
+  </head>
+  <body>
+    <!-- M-701 / #1166: sample text only, no sign-in, linked from nowhere.
+         M-702 deletes this folder. -->
+    <main id="start">
+      <h1>Paging test</h1>
+      <p>
+        For trying the iPhone's and iPad's Speak Screen on three ways of laying out a chapter. The
+        text is a sample; each paragraph says its number, so you can tell where the voice is.
+      </p>
+      <ol>
+        <li>Open a layout below.</li>
+        <li>Swipe down from the top with two fingers to start Speak Screen, and leave it alone.</li>
+        <li>After a page or two, lock the screen for half a minute, then unlock it.</li>
+        <li>Let it run into chapter two if it will, then Close and answer the questions.</li>
+      </ol>
+
+      <h2>Layouts</h2>
+      <div class="opens">
+        <button type="button" data-open="A">A · Pages, the chapter in one strip</button>
+        <button type="button" data-open="A2">A2 · The same, with every chapter in it</button>
+        <button type="button" data-open="B">B · Pages, one at a time</button>
+        <button type="button" data-open="C">C · One long scroll</button>
+      </div>
+      <p>Turn a page with a swipe, a tap at the side, the arrows below or the arrow keys.</p>
+
+      <h2>What happened</h2>
+      <p>
+        <label
+          >Device and iOS version <input id="device" placeholder="iPhone 15, iOS 27.3"
+        /></label>
+      </p>
+      <div id="answers"></div>
+      <p>
+        <button type="button" id="copy">Copy the results</button>
+        <button type="button" id="reset">Clear them</button>
+        <span id="copied" role="status"></span>
+      </p>
+      <h2>Log</h2>
+      <p>Moves the page didn't make itself, and when the screen was locked.</p>
+      <pre id="log"></pre>
+      <textarea id="out" readonly hidden rows="12" aria-label="The results, to copy"></textarea>
+    </main>
+
+    <div id="reader" hidden>
+      <div id="view"></div>
+      <div id="bar">
+        <button type="button" id="close">Close</button>
+        <button type="button" id="back" aria-label="Previous page">‹</button>
+        <span id="where"></span>
+        <button type="button" id="next" aria-label="Next page">›</button>
+      </div>
+    </div>
+
+    <script src="sample.js"></script>
+    <script src="paging-test.js"></script>
+  </body>
+</html>
