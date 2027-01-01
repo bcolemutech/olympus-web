@@ -2988,6 +2988,15 @@ body.loom-playing .app-divider {
   opacity: 0.7;
 }
 
+.loom-trade-side .loom-trade-services {
+  margin-top: 1rem;
+}
+
+.loom-trade-does {
+  display: block;
+  color: var(--loom-muted);
+}
+
 .loom-trade-haggle {
   margin-top: 0.3rem;
 }
@@ -3015,7 +3024,8 @@ body.loom-playing .app-divider {
     width: 2.75rem;
   }
 
-  .loom-trade-haggle {
+  .loom-trade-haggle,
+  .loom-trade-pay {
     min-height: 2.75rem;
   }
 }

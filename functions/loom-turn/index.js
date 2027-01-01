@@ -35,6 +35,7 @@ const customs = require('./custom');
 const moneyChanges = require('./money-changes');
 const itemActions = require('./item-actions');
 const trading = require('./trading');
+const services = require('./services');
 const storyItems = require('./item-changes');
 const mapPaths = require('../loom-canon/map-paths');
 const { systemOf } = require('../loom-canon/checks');
@@ -336,6 +337,7 @@ async function runTurnPipeline(params) {
       itemChanges: told ? told.itemChanges : [],
       // Money moved in it (L-763).
       moneyChanges: told ? told.moneyChanges : [],
+      bed: told ? told.bed : null,
       present: told ? told.present : [],
     });
   }
@@ -677,6 +679,13 @@ async function runTurnPipeline(params) {
     const { verb, ...params } = action;
     actionText = itemActions.saysOf(canonWorld, save, params);
     proposedAction = { verb, targets: itemActions.targetsOf(params), params };
+  } else if (action && action.verb === 'service') {
+    // A service chosen in the trade window or a trader's menu (L-785;
+    // ./services.js).
+    const { verb, ...params } = action;
+    actionText = services.saysOf(canonWorld, save, params);
+    actionText = actionText.charAt(0).toLowerCase() + actionText.slice(1);
+    proposedAction = { verb, targets: [action.with], params };
   } else if (action && (action.verb === 'trade' || action.verb === 'haggle')) {
     // A deal from the trade window (L-783), or haggling there (L-784): no model
     // reads it (./trading.js).
@@ -762,7 +771,10 @@ async function runTurnPipeline(params) {
     // And "I'll take the shortbow", said to a trader, is a deal as the window makes
     // it (L-784); once read, it stays as it was when they said yes to it.
     if (!params.proposed) {
-      proposedAction = trading.typed(canonWorld, save, proposedAction) || proposedAction;
+      proposedAction =
+        services.typed(canonWorld, save, proposedAction) ||
+        trading.typed(canonWorld, save, proposedAction) ||
+        proposedAction;
     }
   }
   // A typed look at something on the battle map (#672) is "What's here?";
@@ -808,10 +820,17 @@ async function runTurnPipeline(params) {
 
   // A deal in words that the till can't make change for (L-784): what they could
   // settle at is asked first, as in the window.
-  const deal = proposedAction.verb === 'trade' && (proposedAction.params || {}).words;
+  const deal =
+    ['trade', 'service'].includes(proposedAction.verb) && (proposedAction.params || {}).words;
   if (deal && !params.confirmed) {
-    const bargain = trading.read({ ...proposedAction.params, verb: 'trade' });
-    const { offer } = bargain ? trading.plan(canonWorld, save, bargain) : {};
+    const given = { ...proposedAction.params, verb: proposedAction.verb };
+    const service = services.read(given);
+    const bargain = trading.read(given);
+    const { offer } = service
+      ? services.plan(canonWorld, save, service, () => 1)
+      : bargain
+        ? trading.plan(canonWorld, save, bargain)
+        : {};
     if (offer !== undefined) {
       const at = { ...proposedAction, params: { ...proposedAction.params, pay: offer } };
       return previewTurn({ save, saveRef, canonWorld }, actionText, at, null);
@@ -925,6 +944,8 @@ async function runTurnPipeline(params) {
     itemChanges: told.itemChanges || [],
     // Money moved in the story (L-763).
     moneyChanges: told.moneyChanges || [],
+    // A bed someone offered for the night (L-785).
+    bed: told.bed || null,
     present: told.present || [],
   });
   return withSuggestion(answer, { saveRef, canonWorld });
@@ -1229,15 +1250,15 @@ async function previewTurn({ save, saveRef, canonWorld }, actionText, proposedAc
     lines.push('Go to ' + walk.placeName + ', where ' + walk.name + ' is.');
   }
   // A deal says what it comes to; it has no roll and costs no AP (L-784).
-  const bargain =
-    proposedAction.verb === 'trade' &&
-    trading.read({ ...proposedAction.params, verb: proposedAction.verb });
+  const given = { ...proposedAction.params, verb: proposedAction.verb };
+  const service = services.read(given);
+  const bargain = service || (given.verb === 'trade' && trading.read(given));
   const dealing = Boolean(bargain) || (proposedAction.params || {}).words === true;
   const roll = dealing ? null : rollWords(canonWorld, proposedAction);
   lines.push(
     (walk ? 'Then: ' : '') +
       (bargain
-        ? trading.saysOf(canonWorld, save, bargain)
+        ? (service ? services : trading).saysOf(canonWorld, save, bargain)
         : actionText.charAt(0).toUpperCase() + actionText.slice(1)) +
       '.'
   );

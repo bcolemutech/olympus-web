@@ -22,6 +22,7 @@ const tokens = require('./loom-canon/tokens');
 const { rollDie } = require('./loom-turn/adjudicate');
 const itemActions = require('./loom-turn/item-actions');
 const { read: readTrade } = require('./loom-turn/trading');
+const { read: readService } = require('./loom-turn/services');
 const { mapView } = require('./loom-turn/map-view');
 const { firstLook, seenRef } = require('./loom-turn/seen');
 const { seenTownRef } = require('./loom-turn/town-seen');
@@ -1277,7 +1278,8 @@ exports.loomPlayTurn = onCall(async (request) => {
     // Something done with items (L-774): picked up, worn, stowed, searched for.
     const handling = typeof action === 'object' && itemActions.read(action);
     // A deal from the trade window (L-783), or haggling there (L-784).
-    const trading = typeof action === 'object' && readTrade(action);
+    // A service they do for money (L-785).
+    const trading = typeof action === 'object' && (readTrade(action) || readService(action));
     // "What's here?" on a battle map (#672), and Look at anything (L-742).
     const looking = typeof action === 'object' && action.verb === 'look' && lookOf(action);
     // Enter (L-742): onto a place's map from where the save stands.
@@ -1344,6 +1346,7 @@ exports.loomPlayTurn = onCall(async (request) => {
           'item?, from?, to?, slot?, qty?, forGood? }, ' +
           '{ verb: "trade", with: <character id>, buy: [{ item, qty }], sell: [{ entry, qty }], ' +
           'total, pay? }, { verb: "haggle", with: <character id> }, ' +
+          '{ verb: "service", with: <character id>, id, price, pay? }, ' +
           '{ verb: "custom", target: <id> | "feature:<id>", actionId: <action id> }, ' +
           '{ verb: "look", cell: { x, y } | door: <door id> | object: <object id> | ' +
           'person: <character id> | place: <place id> | route: { from, to } | ' +
@@ -1439,8 +1442,12 @@ exports.loomPlayTurn = onCall(async (request) => {
                                           action.verb === 'confirm' ||
                                           action.verb === 'search'
                                         ? { verb: action.verb }
-                                        : ['item', 'trade', 'haggle'].includes(action.verb)
-                                          ? itemActions.read(action) || readTrade(action)
+                                        : ['item', 'trade', 'haggle', 'service'].includes(
+                                              action.verb
+                                            )
+                                          ? itemActions.read(action) ||
+                                            readTrade(action) ||
+                                            readService(action)
                                           : action.point !== undefined
                                             ? {
                                                 verb: action.verb,

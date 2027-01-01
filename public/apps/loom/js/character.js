@@ -338,7 +338,7 @@
               type="button"
               id=${'loom-character-rest-' + r.kind}
               aria-describedby=${said}
-              disabled=${busy || fight || Boolean(r.from)}
+              disabled=${busy || fight || Boolean(r.from || r.no)}
               onClick=${function () {
                 close();
                 Loom.play.rest(r.kind);
@@ -349,7 +349,11 @@
             <span class="loom-rules-note" id=${said}>
               ${r.from
                 ? "You've had one today. Again from " + r.from + '.'
-                : [r.hours === 1 ? '1 hour' : r.hours + ' hours'].concat(r.gives).join(' · ')}
+                : r.no
+                  ? r.no
+                  : [r.until ? 'until ' + r.until : r.hours === 1 ? '1 hour' : r.hours + ' hours']
+                      .concat(r.gives, r.bed ? 'in ' + r.bed : [])
+                      .join(' · ')}
             </span>
           </li>`;
         })}

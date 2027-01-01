@@ -12,6 +12,10 @@
  * come for the player, a fight starting (decided 2026-10-22; encounter
  * tables add more later).
  *
+ * In a bed (`bed`; L-785, ../trade/beds.js) a long rest that would end in the
+ * night goes on until morning, and it may start as early as it wakes a day after
+ * the last: whoever rested till morning can sleep the next night.
+ *
  * Pure: the dice come from the caller.
  */
 
@@ -79,6 +83,40 @@ function longFrom(save) {
   return Number.isFinite(last) && clock.timeOf(save) - last < clock.DAY ? last + clock.DAY : null;
 }
 
+// When a rest from `now` ends: in a bed, a long one goes on to morning rather
+// than end in the dark.
+function endOf(world, kind, now, bed) {
+  const end = now + settingsOf(checks.systemOf(world)).rests[kind].hours * clock.HOUR;
+  const dark = ['night', 'dawn'].includes(clock.partOf(end).part);
+  return bed && kind === 'long' && dark ? clock.nextStartOf(end, 'morning') : end;
+}
+
+// The first time from now a long rest can start; now when it can.
+function longStart(world, save, bed) {
+  const again = longFrom(save);
+  const now = clock.timeOf(save);
+  if (again === null) return now;
+  if (!bed) return again;
+  // By the hour: the first that wakes a day after the last.
+  let at = now;
+  while (at < again && endOf(world, 'long', at, true) < again) {
+    at = Math.min(again, (Math.floor(at / clock.HOUR) + 1) * clock.HOUR);
+  }
+  return at;
+}
+
+/** Why a long rest can't be had yet, one having been had today, or null. */
+function tooSoon(world, save, kind, { bed = false } = {}) {
+  if (kind !== 'long') return null;
+  const at = longStart(world, save, bed);
+  return at > clock.timeOf(save)
+    ? `You've had your long rest today. You can rest long again from ${clock.timeView(at).label}.`
+    : null;
+}
+
+/** Whether a long rest in a bed could start before a time. */
+const canSleepBy = (world, save, until) => longStart(world, save, true) < until;
+
 // What a restore formula can give this character: "all", "2" or "1–6".
 function amountOf(system, sheet, how) {
   if (how === 'full') return 'all';
@@ -114,19 +152,24 @@ function givesOf(system, sheet, rest) {
 
 /**
  * The rests as the Character panel offers them (L-778): each `{ kind, hours,
- * gives: [what it does, in words], from? (when a long one can be had again)
+ * until? ('morning', in a bed), gives: [what it does, in words], from? (when a long one can be had again)
  * }`. Whether a place is dangerous isn't said: the player finds out.
+ * `bed`, they have one to sleep in here.
  */
-function viewOf(world, save) {
+function viewOf(world, save, { bed = false } = {}) {
   const system = checks.systemOf(world);
   const settings = settingsOf(system).rests;
   const sheet = sheets.sheetOf(save) || sheets.defaultSheet(system);
-  const again = longFrom(save);
+  const start = longStart(world, save, bed);
   return KINDS.map((kind) => ({
     kind,
     hours: settings[kind].hours,
+    // In a bed, past its hours to morning.
+    ...(endOf(world, kind, start, bed) > start + settings[kind].hours * clock.HOUR
+      ? { until: 'morning' }
+      : {}),
     gives: givesOf(system, sheet, settings[kind]),
-    ...(kind === 'long' && again !== null ? { from: clock.timeView(again).label } : {}),
+    ...(kind === 'long' && start > clock.timeOf(save) ? { from: clock.timeView(start).label } : {}),
   }));
 }
 
@@ -136,29 +179,25 @@ function viewOf(world, save) {
  * interrupted (the hour it broke, or null), sheet, lines, rested (the save's
  * rest record) }`.
  */
-function rest(world, save, kind, { dice }) {
+function rest(world, save, kind, { dice, bed = false }) {
   if (!KINDS.includes(kind)) return { refused: 'Rest how? A short rest, or a long one.' };
   const system = checks.systemOf(world);
   const settings = settingsOf(system).rests[kind];
   const now = clock.timeOf(save);
   const record = (save && save.rested) || {};
-  const again = kind === 'long' ? longFrom(save) : null;
-  if (again !== null) {
-    const at = clock.timeView(again);
-    return {
-      refused: `You've had your long rest today. You can rest long again from ${at.label}.`,
-    };
-  }
+  const early = tooSoon(world, save, kind, { bed });
+  if (early) return { refused: early };
+  const end = endOf(world, kind, now, bed);
   const odds = ODDS[dangerAt(world, save)] || 0;
   let interrupted = null;
-  for (let hour = 1; odds && hour <= settings.hours; hour++) {
+  for (let hour = 1; odds && hour <= (end - now) / clock.HOUR; hour++) {
     if (dice(6) <= odds) {
       interrupted = hour;
       break;
     }
   }
-  const hours = interrupted || settings.hours;
-  const to = now + hours * clock.HOUR;
+  const to = interrupted ? now + interrupted * clock.HOUR : end;
+  const hours = Math.round((to - now) / clock.HOUR);
   // The hours pass for conditions as for a wait (L-374).
   let sheet = sheets.sheetOf(save) || sheets.defaultSheet(system);
   const turnSeconds = clock.turnSeconds(world, false);
@@ -166,7 +205,7 @@ function rest(world, save, kind, { dice }) {
     ? effects.overTurns(system, sheet, {
         from: now,
         to,
-        turns: Math.min(100, Math.max(1, Math.floor((hours * clock.HOUR) / turnSeconds))),
+        turns: Math.min(100, Math.max(1, Math.floor((to - now) / turnSeconds))),
         turnSeconds,
         dice,
       })
@@ -190,7 +229,9 @@ function rest(world, save, kind, { dice }) {
   const done = restored(system, sheet, settings, dice);
   lines.push(
     kind === 'long'
-      ? `You rest for ${settings.hours} hours.`
+      ? bed && to > now + settings.hours * clock.HOUR
+        ? 'You sleep until morning.'
+        : `You ${bed ? 'sleep' : 'rest'} for ${settings.hours} hours.`
       : `You rest for ${settings.hours === 1 ? 'an hour' : settings.hours + ' hours'}.`
   );
   return {
@@ -204,4 +245,4 @@ function rest(world, save, kind, { dice }) {
   };
 }
 
-module.exports = { KINDS, ODDS, dangerAt, restored, viewOf, rest };
+module.exports = { KINDS, ODDS, dangerAt, restored, tooSoon, canSleepBy, viewOf, rest };

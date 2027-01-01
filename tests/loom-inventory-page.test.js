@@ -865,6 +865,26 @@ describe.each(SYSTEMS)('resting from the Character panel under %s', (id) => {
     );
   });
 
+  onPage('without a bed where one is needed, it says who has rooms', make, async (page) => {
+    const say = (long) =>
+      page.evaluate((more) => {
+        const { map } = Loom.store.get();
+        const rests = [map.rests[0], Object.assign({}, map.rests[1], more)];
+        Loom.store.set({ map: Object.assign({}, map, { rests }) });
+      }, long);
+    await toCharacter(page);
+    const no = 'You need a bed to rest long in Millbrook. Big Rennick has a room for 5 coppers.';
+    await say({ no });
+    await page.waitForSelector('#loom-character-rest-long:disabled');
+    expect(await page.textContent('#loom-character-rest-long-says')).toContain(no);
+    expect(await page.isDisabled('#loom-character-rest-short')).toBe(false);
+    await say({ no: undefined, bed: 'The Drowned Rat', until: 'morning' });
+    await page.waitForSelector('#loom-character-rest-long:enabled');
+    expect(await page.textContent('#loom-character-rest-long-says')).toMatch(
+      /^\s*until morning · .* · in The Drowned Rat\s*$/
+    );
+  });
+
   onPage('none in a fight, and none once the story has ended', make, async (page) => {
     await toCharacter(page);
     const set = (patch) =>

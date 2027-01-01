@@ -18,6 +18,8 @@
  *     nothing has moved; without change in the till the nearest sum is offered;
  *   - haggled with, once, every price comes down with the old one struck through
  *     and the window stays open (L-784);
+ *   - what they do for money is under their goods and in their menu, paid for by a
+ *     press of its own; a room paid for is slept in from either (L-785);
  *   - nothing overflows, and on a touch screen everything is big enough.
  *
  * It needs Playwright and its Chromium; where the browser is missing the suite
@@ -33,6 +35,7 @@ const clock = require('../functions/loom-canon/clock');
 const { battleView, turnView } = require('../functions/loom-turn/map-view');
 const { evaluate } = require('../functions/loom-turn/adjudicate');
 const trading = require('../functions/loom-turn/trading');
+const services = require('../functions/loom-turn/services');
 const { carried } = require('../functions/loom-modules/items');
 const { applyStateMutations } = require('../functions/loom-models');
 const { gridMap } = require('./helpers/grid');
@@ -136,7 +139,14 @@ function gameOf({
         figures: [],
       }),
     },
-    locations: { fort: { id: 'fort', name: 'The fort', battleMap: { mapId: 'bm' } } },
+    locations: {
+      fort: {
+        id: 'fort',
+        name: 'The fort',
+        geo: { kind: 'settlement' },
+        battleMap: { mapId: 'bm' },
+      },
+    },
     places: {},
     factions: {},
     regions: {},
@@ -189,9 +199,14 @@ function gameOf({
     game.sent.push(data.action);
     if (game.before) game.before();
     game.before = null;
-    const { verb, with: who, ...params } = trading.read(data.action);
+    const {
+      verb,
+      with: who,
+      ...params
+    } = trading.read(data.action) ||
+      services.read(data.action) || { verb: data.action.verb, rest: data.action.rest };
     const r = evaluate(
-      { verb, targets: [who], params: { with: who, ...params } },
+      { verb, targets: who ? [who] : [], params: { ...(who ? { with: who } : {}), ...params } },
       {},
       save,
       game.dice,
@@ -200,7 +215,7 @@ function gameOf({
     const narration = r.constraints.join(' ');
     if (r.outcome === 'blocked') return { narration, refused: true, trade: r.trade };
     applyStateMutations(save, r.mutations);
-    return { narration, itemLines: r.trade.lines, trade: r.trade, roll: r.roll };
+    return { narration, itemLines: (r.trade || {}).lines, trade: r.trade, roll: r.roll };
   };
   game.has = (itemId) =>
     save.character.items.reduce((n, e) => n + (e.itemId === itemId ? e.qty : 0), 0);
@@ -527,6 +542,154 @@ describe('haggling', () => {
       expect(await page.$('#loom-trade s')).toBeNull();
       expect(await page.$('#loom-trade-haggle')).toBeNull();
     }
+  );
+});
+
+const SERVICES = [
+  { id: 'room', kind: 'room', label: 'A bed in the loft', price: 12 },
+  { id: 'physic', kind: 'healing', label: 'Healing', price: 20, use: { restore: { health: '3' } } },
+  { id: 'edge', kind: 'job', label: 'Sharpen a blade', price: 1, rule: 'It gleams.' },
+];
+const service = (id) => `#loom-trade-services [data-service="${id}"]`;
+const hurt = (game) => {
+  game.save.character.sheet.resources.health.current = 1;
+  return game;
+};
+
+describe.each(Object.keys(SCREENS))('services on a %s', (screen) => {
+  onPage(
+    'each with its price and what it does; a room paid for, then slept in from the window',
+    () => hurt(gameOf({ shop: { services: SERVICES }, at: 17 })),
+    async (page, game) => {
+      expect(await text(page, `${service('room')} .loom-trade-name`)).toBe(
+        'A bed in the loft 1 silver penny, 2 coppers'
+      );
+      expect(await text(page, `${service('physic')} .loom-trade-name`)).toBe(
+        'Healing 2 silver pennies Restores 3 Hit points'
+      );
+      const fits = await page.evaluate(() => {
+        const body = document.querySelector('.loom-trade-body');
+        const tall = [...document.querySelectorAll('.loom-trade-pay')].map((b) =>
+          Math.round(b.getBoundingClientRect().height)
+        );
+        return { sideways: body.scrollWidth > body.clientWidth, least: Math.min(...tall) };
+      });
+      expect(fits.sideways).toBe(false);
+      if (SCREENS[screen].hasTouch) expect(fits.least).toBeGreaterThanOrEqual(44);
+      const shot = async (name) => {
+        if (!process.env.TRADE_SHOTS) return;
+        await page.$eval('#loom-trade-services', (el) => el.scrollIntoView({ block: 'end' }));
+        await page.screenshot({ path: `${process.env.TRADE_SHOTS}/${name}-${screen}.png` });
+      };
+      await shot('services');
+      await press(page, screen, `${service('room')} button`);
+      await shut(page);
+      expect(game.sent).toEqual([{ verb: 'service', with: 'mag', id: 'room', price: 12 }]);
+      expect(game.money()).toBe(68);
+
+      await entry(page);
+      await page.evaluate(() => window.__trade());
+      await page.waitForSelector('#loom-trade');
+      expect(await text(page, `${service('room')} .loom-trade-name`)).toBe(
+        'A bed in the loft Yours until midday tomorrow'
+      );
+      expect(await text(page, `${service('room')} button`)).toBe('Sleep now');
+      await shot('room');
+      await press(page, screen, `${service('room')} button`);
+      await shut(page);
+      expect(game.sent.pop()).toEqual({ verb: 'rest', rest: 'long' });
+      expect(game.save.bed).toBeNull();
+      expect(game.save.character.sheet.resources.health.current).toBeGreaterThan(1);
+    },
+    { screen }
+  );
+});
+
+describe('services', () => {
+  // What her menu has for each, as a click on her would list them.
+  const menu = (page) =>
+    page.evaluate(() => {
+      const { battleMap } = Loom.store.get().map;
+      const person = battleMap.people.find((p) => p.id === 'mag');
+      const thing = {
+        kind: 'person',
+        person,
+        cell: { x: person.x, y: person.y },
+        here: battleMap.here,
+        about: { title: person.name, go: 'Go to ' + person.name },
+        preview: { none: true },
+        bands: {},
+      };
+      const ctx = Object.assign({}, Loom.map.actionCtx(), { fight: null });
+      const found = Loom.actions.entries(ctx, thing).filter((e) => e.id === 'battle.service');
+      window.__serve = (i) => Loom.actions.perform(ctx, found[i].build());
+      return found.map((e) => [e.label, e.note, Boolean(e.disabled)]);
+    });
+
+  onPage(
+    'healing that would do nothing has no button, and says why',
+    () => gameOf({ shop: { services: SERVICES } }),
+    async (page) => {
+      expect(await text(page, service('physic'))).toMatch(/It would do nothing for you now\.$/);
+      expect(await page.$(`${service('physic')} button`)).toBeNull();
+    }
+  );
+
+  onPage(
+    'in her menu: priced, paid for at a press, and the room slept in from there',
+    () => gameOf({ shop: { services: SERVICES }, at: 17 }),
+    async (page, game) => {
+      expect(await menu(page)).toEqual([
+        ['A bed in the loft', '1 silver penny, 2 coppers', false],
+        ['Healing', 'It would do nothing for you now.', true],
+        ['Sharpen a blade', '1 copper', false],
+      ]);
+      await page.evaluate(() => window.__serve(0));
+      await page.waitForFunction(() => window.__journal.length === 1);
+      expect((await journal(page))[0]).toMatchObject({
+        label: 'a bed in the loft, from Mag Arden',
+        text: expect.stringContaining('You have a room until midday tomorrow.'),
+      });
+      await page.waitForFunction(
+        () =>
+          Loom.store.get().map.battleMap.people.find((p) => p.id === 'mag').shop.services[0].yours
+      );
+      expect((await menu(page))[0]).toEqual([
+        'Sleep: a long rest in your room',
+        'until midday tomorrow',
+        false,
+      ]);
+      await page.evaluate(() => window.__serve(0));
+      await page.waitForFunction(() => window.__journal.length === 2);
+      expect(game.sent.pop()).toEqual({ verb: 'rest', rest: 'long' });
+      // Shut by then, or from too far off: greyed out, the prices still hers to know.
+      game.save.time = 20 * clock.HOUR;
+      await page.evaluate(() => Loom.map.load());
+      expect((await menu(page))[2]).toEqual([
+        'Sharpen a blade',
+        expect.stringMatching(/^Shut: opens /),
+        true,
+      ]);
+    },
+    { open: false }
+  );
+
+  onPage(
+    'from her menu, a till without change opens the window with the offer',
+    () => gameOf({ shop: { till: 0, services: SERVICES }, things: [{ itemId: 'penny', qty: 3 }] }),
+    async (page, game) => {
+      await menu(page);
+      await page.evaluate(() => window.__serve(0));
+      await page.waitForSelector('#loom-trade');
+      expect(await text(page, '#loom-trade-message')).toMatch(/hasn't the change/);
+      expect(await text(page, `${service('room')} button`)).toBe('Pay 2 silver pennies');
+      expect(await text(page, '#loom-trade-do')).toBe('Buy Choose what to buy or sell.');
+      await page.click(`${service('room')} button`);
+      await shut(page);
+      expect(game.sent.pop()).toMatchObject({ id: 'room', price: 12, pay: 20 });
+      expect(game.money()).toBe(10);
+    },
+    { open: false }
   );
 });
 

@@ -22,6 +22,11 @@
   //   system names. What it takes off shows on every price until midnight, the
   //   old one struck through; the window stays open for it.
   //
+  // - Under their goods, what they do for money (L-785): each with its price and a
+  //   button of its own, outside the basket. A room paid for is slept in from
+  //   here. From their menu the same is paid without the window, which opens only
+  //   when it wants another yes.
+  //
   // It is built from the Inventory panel's parts (inventory.js): its icons, its
   // facts and its look.
 
@@ -38,6 +43,7 @@
   ];
   var root = null;
   var cameFrom = null; // what had the focus before it opened
+  var opening = null; // what it says as it opens: { text, offer?, service? }
 
   // ── Sums ──────────────────────────────────────────
 
@@ -131,8 +137,9 @@
 
   // ── State ─────────────────────────────────────────
 
-  function open(id) {
+  function open(id, message) {
     cameFrom = document.activeElement;
+    opening = message || null;
     store.setUi({ trade: id });
   }
 
@@ -140,6 +147,27 @@
     store.setUi({ trade: null });
     if (cameFrom && cameFrom.isConnected && cameFrom.focus) cameFrom.focus();
     cameFrom = null;
+  }
+
+  // Asks for a service; refused, what the server said, as the window's message.
+  function buy(id, service, name, pay) {
+    var deal = { with: id, id: service.id, price: service.price };
+    if (pay) deal.pay = pay;
+    var label = service.label.charAt(0).toLowerCase() + service.label.slice(1);
+    return Promise.resolve(Loom.play.service(deal, label + ', from ' + name)).then(
+      function (answer) {
+        if (!answer || !answer.refused) return null;
+        var trade = answer.trade || {};
+        return { text: answer.line, offer: trade.offer, service: service.id };
+      }
+    );
+  }
+
+  /** Pays for a service from a trader's menu (L-785), the window kept for a refusal. */
+  function pay(id, service, name) {
+    return buy(id, service, name).then(function (refused) {
+      if (refused) open(id, refused);
+    });
   }
 
   // ── Parts ─────────────────────────────────────────
@@ -245,6 +273,63 @@
     </li>`;
   }
 
+  // What they do for money (L-785), each paid for by its own button.
+  function Service(props) {
+    var s = props.service;
+    var words = function (n) {
+      return say(props.coins, n);
+    };
+    return html`<li
+      class=${'loom-trade-row' + (s.no ? ' is-not' : '') + (s.yours ? ' is-in' : '')}
+      data-service=${s.id}
+    >
+      <span class="loom-trade-name">
+        ${s.label}${' '}
+        <span class="loom-trade-price">
+          ${s.yours
+            ? 'Yours ' + s.yours
+            : html`${s.was &&
+              html`<s><span class="loom-sr-only">was </span>${words(s.was)}</s>${' '}`}
+              ${words(s.price)}`}
+        </span>
+        ${(s.does || s.no) &&
+        html`${' '}<span class="loom-trade-price loom-trade-does">
+            ${(s.does || []).concat(s.no || []).join(' · ')}
+          </span>`}
+      </span>
+      ${!s.no &&
+      html`<button
+        type="button"
+        class="loom-inv-action loom-trade-pay"
+        aria-disabled=${String(props.moving)}
+        aria-label=${(s.yours ? 'Sleep now: ' : 'Pay ' + words(props.offer || s.price) + ': ') +
+        s.label}
+        onClick=${function () {
+          props.onPay(s);
+        }}
+      >
+        ${s.yours ? 'Sleep now' : props.offer ? 'Pay ' + words(props.offer) : 'Pay'}
+      </button>`}
+    </li>`;
+  }
+
+  function Services(props) {
+    if (!props.services.length) return null;
+    return html`<h3 class="loom-rules-heading loom-trade-services">Services</h3>
+      <ul class="loom-trade-rows" id="loom-trade-services">
+        ${props.services.map(function (s) {
+          return html`<${Service}
+            key=${s.id}
+            service=${s}
+            coins=${props.coins}
+            offer=${props.offer && props.offer.service === s.id ? props.offer.offer : 0}
+            moving=${props.moving}
+            onPay=${props.onPay}
+          />`;
+        })}
+      </ul>`;
+  }
+
   function Side(props) {
     var side = props.side;
     return html`<section
@@ -270,7 +355,8 @@
               />`;
             })}
           </ul>`
-        : html`<p class="loom-inv-empty">${props.empty}</p>`}
+        : props.empty && html`<p class="loom-inv-empty">${props.empty}</p>`}
+      ${props.children}
     </section>`;
   }
 
@@ -353,7 +439,8 @@
       function () {
         if (!id) return;
         setBasket({ buy: {}, sell: {} });
-        setMessage(null);
+        setMessage(opening);
+        opening = null;
         s[1]('buy');
         var button = document.getElementById('loom-trade-close');
         if (button) button.focus();
@@ -375,7 +462,8 @@
       ? dealOf(shop, carrying, mine, basket)
       : { buy: [], sell: [], total: 0, weight: 0 };
     var no = dealing ? refusal(shop, carrying, deal) : null;
-    var offer = message && message.offer;
+    // An offer is for the basket, or for one service.
+    var offer = message && !message.service && message.offer;
     var words = function (n) {
       return say(shop.coins, n);
     };
@@ -439,6 +527,30 @@
       });
     }
 
+    // A service (L-785), paid for at once; done, the window shuts for the story.
+    function serve(service) {
+      if (moving || busy) return;
+      if (service.yours) {
+        close();
+        Loom.play.rest('long');
+        return;
+      }
+      var agreed = message && message.service === service.id ? message.offer : undefined;
+      setMoving(true);
+      setMessage(null);
+      buy(id, service, name, agreed).then(function (refused) {
+        setMoving(false);
+        if (!refused) {
+          close();
+          return;
+        }
+        setMessage(refused);
+        var button = document.querySelector('[data-service="' + service.id + '"] button');
+        if (button) button.focus();
+      });
+    }
+
+    var does = (shop && shop.services) || [];
     var label = offer
       ? 'Pay ' + words(offer)
       : deal.buy.length && deal.sell.length
@@ -484,13 +596,21 @@
                   title=${name + ' sells'}
                   on=${s[0] === 'buy'}
                   rows=${shop.stock}
-                  empty="Nothing left to sell."
+                  empty=${does.length ? '' : 'Nothing left to sell.'}
                   coins=${shop.coins}
                   carrying=${carrying}
                   basket=${basket.buy}
                   moving=${moving}
                   onSet=${put}
-                />
+                >
+                  <${Services}
+                    services=${does}
+                    coins=${shop.coins}
+                    offer=${message}
+                    moving=${moving || busy}
+                    onPay=${serve}
+                  />
+                <//>
                 <${Side}
                   side="sell"
                   title="You carry"
@@ -573,5 +693,5 @@
     ui.render(html`<${Trade} />`, root);
   }
 
-  Loom.trade = { mount: mount, open: open, close: close, say: say };
+  Loom.trade = { mount: mount, open: open, close: close, pay: pay, say: say };
 })();
