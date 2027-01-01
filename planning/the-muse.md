@@ -1,6 +1,6 @@
 # The Muse — Design Document v0.1
 
-**Status:** Decided 2026-11-20. Epics M-100 (#888), M-200 (#895), M-300 (#896), M-400 (#897) and M-500 (#898) filed. **M-100 shipped 2026-11-23** (M-101 to M-107, #889–#894 and #906). **M-200 shipped 2026-11-25** (M-201 to M-203, #914–#916). **M-300's details decided 2026-11-25** (§3, "M-300 details"), its sub-issues M-301 to M-304 filed as #922–#925 (§7); M-301 built 2026-11-26, M-302 built 2026-11-28, M-303 built 2026-11-30, M-304 checked by hand 2026-12-03, and **M-300 shipped 2026-12-03**. **M-600, a quieter Muse,** added and decided 2026-12-04 (§3, "M-600 details"), filed as #971 with M-601 to M-604 (#972–#975); M-601 built 2026-12-04, M-602 and M-603 built 2026-12-04, M-604 checked by hand, and **M-600 shipped 2026-12-05**. **M-400's details decided 2026-12-07** (§3, "M-400 details"), its sub-issues M-401 to M-404 filed as #992–#995 (§7); M-401, M-402 and M-403 built 2026-12-07; M-404 checked by hand, with two fixes to the export (#1002), and **M-400 shipped 2026-12-08**. **M-500's details decided 2026-12-08** (§3, "M-500 details"), its sub-issues M-501 to M-505 filed as #1004–#1008 (§7); M-501 built 2026-12-09, M-502 built 2026-12-09, M-503 built 2026-12-09, M-504 built 2026-12-10; M-505 checked by hand 2026-12-12, its one bug filed (#1024), and **M-500 shipped 2026-12-12**. **M-700, reading mode,** added and its details decided 2026-12-31 (§3, "M-700 details"), from idea #1161, filed as #1165 with M-701 to M-705 (#1166–#1170, §7).
+**Status:** Decided 2026-11-20. Epics M-100 (#888), M-200 (#895), M-300 (#896), M-400 (#897) and M-500 (#898) filed. **M-100 shipped 2026-11-23** (M-101 to M-107, #889–#894 and #906). **M-200 shipped 2026-11-25** (M-201 to M-203, #914–#916). **M-300's details decided 2026-11-25** (§3, "M-300 details"), its sub-issues M-301 to M-304 filed as #922–#925 (§7); M-301 built 2026-11-26, M-302 built 2026-11-28, M-303 built 2026-11-30, M-304 checked by hand 2026-12-03, and **M-300 shipped 2026-12-03**. **M-600, a quieter Muse,** added and decided 2026-12-04 (§3, "M-600 details"), filed as #971 with M-601 to M-604 (#972–#975); M-601 built 2026-12-04, M-602 and M-603 built 2026-12-04, M-604 checked by hand, and **M-600 shipped 2026-12-05**. **M-400's details decided 2026-12-07** (§3, "M-400 details"), its sub-issues M-401 to M-404 filed as #992–#995 (§7); M-401, M-402 and M-403 built 2026-12-07; M-404 checked by hand, with two fixes to the export (#1002), and **M-400 shipped 2026-12-08**. **M-500's details decided 2026-12-08** (§3, "M-500 details"), its sub-issues M-501 to M-505 filed as #1004–#1008 (§7); M-501 built 2026-12-09, M-502 built 2026-12-09, M-503 built 2026-12-09, M-504 built 2026-12-10; M-505 checked by hand 2026-12-12, its one bug filed (#1024), and **M-500 shipped 2026-12-12**. **M-700, reading mode,** added and its details decided 2026-12-31 (§3, "M-700 details"), from idea #1161, filed as #1165 with M-701 to M-705 (#1166–#1170, §7); M-701 built 2026-12-31 and tried by hand 2027-01-01: pages, with no Scroll view.
 **Project:** Olympus (`olympus-dfa00`)
 **Phase:** The Muse, its own app and phase (milestone #27), prefix **M-**, label `muse`. From idea #873.
 **Depends on:** the Image Studio (L-700, [`the-image-studio.md`](./the-image-studio.md)), the MCP host (MCP Initiative 1, [`initiative-1-mcp-foundation.md`](./initiative-1-mcp-foundation.md)).
@@ -240,7 +240,7 @@ From idea #1161: long chapters are hard to keep a place in, and a bookmark has t
 - **RD2** — **Your place follows you:** one per manuscript, saved to the account after a short pause in turning pages. The latest reading wins. _(Changes MS3, which kept it on each device.)_
 - **RD3** — **A linked name looks like plain text,** and a tap on it shows a small card: its picture, its short description and a link to its page.
 - **RD4** — **EPUB later,** as idea #1164.
-- **RD5** — **If Speak Screen can't read on through the pages, the reader gets a Pages / Scroll switch:** Scroll shows the chapter as one long text, with the same place and look.
+- **RD5** — **If Speak Screen can't read on through the pages, the reader gets a Pages / Scroll switch:** Scroll shows the chapter as one long text, with the same place and look. _(Not needed: it reads on through pages, M-701, §7.)_
 - **RD6** — **Two pages side by side** where there is room for two comfortable columns (a landscape iPad, a desktop); one otherwise.
 - **RD7** — **Dark, sepia and light,** kept on each device; dark to begin with.
 - **RD8** — **Not offline.** The whole manuscript is read when the reader opens, so a connection lost while reading does no harm; opening it needs one.
@@ -254,7 +254,7 @@ From idea #1161: long chapters are hard to keep a place in, and a bookmark has t
 - **The place is a point in the text, not a page number:** the chapter, the paragraph's first line, how many characters into it the page starts, and the paragraph's first words. So it holds when the text size, the screen or the text above it changes, and in a paragraph longer than a page. A moved paragraph is found by its first words, as a bookmark's is (`bookmarks.js` `locate`).
 - **Reading and writing keep separate places.** Only the reader moves the reading place. "Continue writing" is M-503's, on this device, and is now moved only by typing: scrolling the chapter page, or opening it from the contents, no longer writes over it. **Opening a chapter to read from the contents starts it at its top,** unless it is the chapter your place is in.
 - **A place changed elsewhere never moves the page by itself.** Coming back to a reader left open offers "Go to Ch. 5, where you read last".
-- **The reader shows the live chapters in order,** whatever their status, without their notes, laid out one chapter at a time so a long manuscript opens fast. Images fit within a page.
+- **The reader shows the live chapters in order,** whatever their status, without their notes. The strip of pages holds the chapter being read and the chapters after it, as many as M-702 finds can be laid out without a wait, so a long manuscript opens fast and Speak Screen has text to go on into with the screen locked _(was one chapter at a time; changed by M-701)_. Images fit within a page.
 - **It fills the screen by its own layer,** as full-screen writing does, since an iPhone gives web pages no full screen, and keeps clear of the notch and home bar.
 - **The connector gains nothing:** a place is the reader's own. Claude has the named bookmarks.
 
@@ -409,7 +409,7 @@ Details decided 2026-12-08 (§3, "M-500 details").
 Details decided 2026-12-31 (§3, "M-700 details"), from idea #1161.
 
 - **The paging test** (RD5; M-701): a plain page of sample text laid out a few ways, tried by hand on the owner's iPhone and iPad with Speak Screen. It settles the layout, and whether the Scroll view is built.
-- **The reader** (RD1, RD6, RD7, RD8; M-702): full screen, paged, one page or two, across chapters, with its bars, contents, text size and themes; the Scroll view if M-701 calls for it.
+- **The reader** (RD1, RD6, RD7, RD8; M-702): full screen, paged, one page or two, across chapters, with its bars, contents, text size and themes.
 - **Your place** (RD2; M-703): kept by itself and followed across devices, "Continue reading" on the manuscript's row and page, and bookmarks made and opened in the reader.
 - **Name cards** (RD3; M-704).
 
@@ -676,9 +676,23 @@ M-503 and M-504 can be built side by side once M-502 is in.
 - **M-703:** rules tests for `places`; headless checks that a place made in one browser context opens in another, holds when the text size changes, and is found again after text is added above it; and that scrolling a chapter page leaves both places alone.
 - **M-704:** headless checks that a name's tap opens its card and doesn't turn the page.
 
-**Decided while building M-701 (2026-12-31; its trial by hand still to come):**
+**Decided while building M-701 (2026-12-31):**
 
 - **The test page is `/apps/muse/paging-test/`,** its text written for it, each paragraph saying its number so the voice can be placed with the screen locked. It keeps the answers and a log on the device, to copy out as text.
 - **A web page isn't told what Speak Screen does,** so the page logs every move that no tap, swipe or key made, and each lock and return.
 - **The strip (a) is a real sideways scroller, not a transform,** so the device's reader can bring what it reads into view; a move that stops between pages goes to the nearest whole one. It is tried twice: with the next chapter joining at the last page (A), and with every chapter in it from the start (A2).
 - **One page at a time (b) can't know when the voice is done.** A marker lies just past the page's edge, and a reader that goes on to it turns the page; if none does, (b) stops at each page.
+
+**What M-701's trial found (2027-01-01, on the owner's iPhone; its iOS version not noted, the iPad not tried):**
+
+| Layout                         | Reads past the page | The page follows | Goes on into the next chapter | Goes on when locked |
+| ------------------------------ | ------------------- | ---------------- | ----------------------------- | ------------------- |
+| A, a chapter in a strip        | Yes                 | No               | Yes                           | Yes                 |
+| A2, every chapter in the strip | Yes                 | No               | Yes                           | Yes                 |
+| B, one page at a time          | No                  | No               | No                            | Yes                 |
+| C, one long scroll             | No                  | No               | Yes                           | Yes                 |
+
+- **The reader is a strip of pages (A, A2), with no Pages / Scroll switch.** Speak Screen reads on through the pages out of sight, which is what RD5 asked; the scroll did no better.
+- **Nothing moves the page but the reader's own hand.** The log has no move the page didn't make, in any layout. So after listening, the page in sight, and the place kept, are where the last page was turned, not where the voice got to.
+- **The chapters ahead must be in the strip before they are reached.** In A the next one joins at the last page, which a locked phone never turns to. The locked run in the log (67 seconds) was inside chapter one, so going on into the next chapter while locked is still to be tried, in M-705.
+- **How sure each answer is:** the log bears out A, with over five minutes' listening and a locked run. A2 and C have no locked run in it, and B's was two seconds. C's answers (not past what is in sight, but on into the next chapter) may be from scrolling it by hand.
