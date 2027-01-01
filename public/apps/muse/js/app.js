@@ -15,6 +15,7 @@
   //   #/p/<id>/manuscripts  its manuscripts (M-501)
   //   #/p/<id>/ms/<m>       a manuscript's contents (M-501)
   //   #/p/<id>/ms/<m>/<c>[/<line|element>]  a chapter, open at a line (M-501)
+  //   #/p/<id>/read/<m>[/<c>[/<line>[.<char>]]]  the reader (M-702)
   // and, inside a project, the search box in the header (M-103). Every page
   // opens read-only, with one Edit in its header (./editing.js, M-601).
 
@@ -33,6 +34,7 @@
     'manuscripts',
     'manuscript',
     'chapter',
+    'reader',
     'missing',
   ];
 
@@ -42,6 +44,7 @@
     VIEWS.forEach(function (v) {
       Muse.show(Muse.$('muse-' + v), v === name);
     });
+    if (name !== 'reader') Muse.reader.leave();
     window.scrollTo(0, 0);
     Muse.editing.shown(name, hash);
   }
@@ -94,11 +97,21 @@
           Muse.search.sync(!!ok);
         });
       }
-      return Muse.chapterPage.show(pid, mid, decodeURIComponent(ms[3])).then(function (ok) {
+      return Muse.chapterPage.show(pid, mid, decodeURIComponent(ms[3]), ms[4]).then(function (ok) {
         view(ok ? 'chapter' : 'missing', hash);
         Muse.search.sync(!!ok);
         if (ok) Muse.chapterPage.opened(ms[4] && decodeURIComponent(ms[4]));
       });
+    }
+    var rd = /^#\/p\/([^/]+)\/read\/([^/]+)(?:\/([^/]+)(?:\/(\d+(?:\.\d+)?))?)?\/?$/.exec(hash);
+    if (rd) {
+      return Muse.reader
+        .show(decodeURIComponent(rd[1]), decodeURIComponent(rd[2]))
+        .then(function (ok) {
+          view(ok ? 'reader' : 'missing', hash);
+          Muse.search.sync(!!ok);
+          if (ok) Muse.reader.opened(rd[3] && decodeURIComponent(rd[3]), rd[4]);
+        });
     }
     var set = /^#\/p\/([^/]+)\/settings\/?$/.exec(hash);
     if (set) {
@@ -178,6 +191,7 @@
         Muse.classPage.init();
         Muse.manuscriptsPage.init();
         Muse.chapterPage.init();
+        Muse.reader.init();
         Muse.relationships.init();
         Muse.search.init();
         Muse.textSearch.init();

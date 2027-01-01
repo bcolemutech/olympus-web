@@ -924,6 +924,10 @@
           <p class="muse-e-type">Manuscript</p>
           <h1 class="muse-p-title" id="muse-ms-title"></h1>
           <p class="muse-hint" id="muse-ms-meta"></p>
+          <!-- The reader, from the first page (M-702; RD1) -->
+          <p class="hidden muse-read-only" id="muse-ms-read-wrap">
+            <a class="muse-btn" id="muse-ms-read" href="#/">Read</a>
+          </p>
           <!-- Where you left off, on this device (M-503; MS3) -->
           <p class="hidden" id="muse-ms-continue-wrap">
             <a class="muse-btn" id="muse-ms-continue" href="#/"></a>
@@ -1107,6 +1111,16 @@
             aria-pressed="false"
           >
             Edit
+          </button>
+          <!-- The reader, at the line being read (M-702; RD1) -->
+          <button
+            type="button"
+            class="muse-btn muse-btn-quiet muse-btn-small muse-read-only"
+            id="muse-ch-read"
+            aria-label="Read in pages"
+            title="Read in pages"
+          >
+            📖<span class="muse-ch-read-word"> Read</span>
           </button>
           <!-- A bookmark at the line being read or written (M-503; MS3) -->
           <button
@@ -1621,6 +1635,76 @@
            printed, shown only on paper -->
       <div class="muse-print-sheet" id="muse-print-sheet" aria-hidden="true"></div>
 
+      <!-- ── The reader (M-702; RD1, RD6–RD8) ──
+           Over the whole screen. The text comes first and the bars after it, so
+           a device's reader begins with the text. -->
+      <section class="hidden muse-rd" id="muse-reader" aria-label="Reader">
+        <div class="muse-rd-stage" id="muse-rd-stage">
+          <div class="muse-rd-view" id="muse-rd-view" tabindex="-1"></div>
+          <p class="muse-rd-empty hidden" id="muse-rd-empty">No chapters to read yet.</p>
+        </div>
+        <div class="muse-rd-top">
+          <button
+            type="button"
+            class="muse-rd-btn"
+            id="muse-rd-close"
+            aria-label="Close the reader"
+          >
+            ✕
+          </button>
+          <span class="muse-rd-name" id="muse-rd-chapter"></span>
+          <button
+            type="button"
+            class="muse-rd-btn"
+            id="muse-rd-contents-open"
+            aria-label="Contents"
+            aria-expanded="false"
+            aria-controls="muse-rd-contents"
+          >
+            ☰
+          </button>
+          <button
+            type="button"
+            class="muse-rd-btn"
+            id="muse-rd-look-open"
+            aria-label="Theme and text size"
+            aria-expanded="false"
+            aria-controls="muse-rd-look"
+          >
+            Aa
+          </button>
+          <button type="button" class="muse-rd-btn" id="muse-rd-edit">Edit</button>
+        </div>
+        <nav class="muse-rd-panel hidden" id="muse-rd-contents" aria-label="Contents"></nav>
+        <div class="muse-rd-panel muse-rd-look hidden" id="muse-rd-look">
+          <div role="group" aria-label="Theme">
+            <button type="button" class="muse-rd-btn" id="muse-rd-dark" aria-pressed="false">
+              Dark
+            </button>
+            <button type="button" class="muse-rd-btn" id="muse-rd-sepia" aria-pressed="false">
+              Sepia
+            </button>
+            <button type="button" class="muse-rd-btn" id="muse-rd-light" aria-pressed="false">
+              Light
+            </button>
+          </div>
+          <div role="group" aria-label="Text size">
+            <button
+              type="button"
+              class="muse-rd-btn"
+              id="muse-rd-smaller"
+              aria-label="Smaller text"
+            >
+              A−
+            </button>
+            <button type="button" class="muse-rd-btn" id="muse-rd-larger" aria-label="Larger text">
+              A+
+            </button>
+          </div>
+        </div>
+        <p class="muse-rd-foot" id="muse-rd-where"></p>
+      </section>
+
       <!-- ── A project or element that isn't there ── -->
       <section class="hidden" id="muse-missing">
         <a class="muse-back" href="#/">&larr; All projects</a>
@@ -1686,6 +1770,8 @@
     <script src="/apps/muse/js/class-page.js"></script>
     <script src="/apps/muse/js/manuscripts-page.js"></script>
     <script src="/apps/muse/js/chapter-page.js"></script>
+    <script src="/apps/muse/js/reader-strip.js"></script>
+    <script src="/apps/muse/js/reader.js"></script>
     <script src="/apps/muse/js/app.js"></script>
 
     <script>

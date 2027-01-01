@@ -423,6 +423,8 @@
   // "Continue", the words and the bookmarks (M-503); the words and the
   // bookmarks are read, so they come in after the page.
   function drawContinue() {
+    Muse.$('muse-ms-read').href = Muse.reader.hash(open.id);
+    Muse.show(Muse.$('muse-ms-read-wrap'), M.outline(open).count > 0);
     var back = continueFor(open);
     Muse.show(Muse.$('muse-ms-continue-wrap'), !!back);
     if (!back) return;
