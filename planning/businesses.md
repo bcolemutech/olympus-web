@@ -1,6 +1,6 @@
 # The Loom — Businesses — Design Document v0.1
 
-**Status:** Decided (2026-10-11); **refreshed 2026-12-31** (§3.1), since types, items, coins, rests and priced actions have all shipped since. Sub-issues L-781 to L-788 filed (§6). **L-781 built 2026-12-31:** traders in a world, over MCP, with the trade module's settings and the grading criteria. **L-782 built 2026-12-31:** each game's stock, tills and opening hours. **L-783 built 2026-12-31:** the trade window. **L-784 built 2026-12-31:** buying in words, and haggling. **L-785 built 2027-01-01:** rooms, healing and small jobs, and the bed a long rest in town needs. L-786 is next.
+**Status:** Decided (2026-10-11); **refreshed 2026-12-31** (§3.1), since types, items, coins, rests and priced actions have all shipped since. Sub-issues L-781 to L-788 filed (§6). **L-781 built 2026-12-31:** traders in a world, over MCP, with the trade module's settings and the grading criteria. **L-782 built 2026-12-31:** each game's stock, tills and opening hours. **L-783 built 2026-12-31:** the trade window. **L-784 built 2026-12-31:** buying in words, and haggling. **L-785 built 2027-01-01:** rooms, healing and small jobs, and the bed a long rest in town needs. **L-786 built 2027-01-01:** passage by ship. L-787 is next.
 **Project:** Olympus (`olympus-dfa00`)
 **Epic:** L-780 (#531)
 **Phase:** 8 — People and trade ([`roadmap.md`](./roadmap.md) §4). **Last of the trade epics.**
@@ -173,6 +173,15 @@ Listed under the goods in the trade window, and each in the trader's menu.
 - **Healing** `{ price, use }`: `use` as a consumable's (L-777), `{ restore?, clears? }`. Refused, unpaid, when it would do nothing.
 - **A small job** `{ price, rule }`: as a priced custom action (L-762), told by the GM, with no effect in the rules. Those already on a feature stay as they are.
 - **Passage** `{ price, to }`: paid, then the journey by sea as today, with its time and its arrival. From a port where someone sells passage to that place, travelling there by sea asks for it, with the price; if they are shut, it says when they open.
+- **As built (L-786; `functions/loom-turn/sailing.js`, `functions/loom-modules/trade/passage.js`):**
+  - **Asked on a card.** A move by sea where passage is sold, from the map, in words or from a suggestion, shows its price first and goes nowhere. Do it pays and sails in one turn; anything else drops it. The model can't agree to a price.
+  - **The card comes before the walk** to the quay, and the money is taken when they sail. He needn't be beside them, and a yes said while he was open holds though he shuts on the way.
+  - **A journey of several legs** is asked about whole before it starts, each passage at the port it is sold at. One passage pays for as far along the sailing as it goes. Whoever would be shut when they get there is a refusal before setting out.
+  - **Of several sellers,** the cheapest who is open. Haggling counts, on that day.
+  - **From the captain,** in his menu or the trade window, the button says "Pay and sail" and they go at once; in words, a card first. His ship goes to ports they have never been to, by way of others, without going ashore at them, and not to a closed place. A move on the map or in words to such a port sails with him too.
+  - **Only the port sold to is paid for.** A ship to Lirra by way of Keton doesn't make Keton dear: sell that too. Nor is the way back, unless someone sells it there.
+  - **Across country,** a sea route it is sold along is left out of the ways planned, either way, so it is sailed from the port.
+  - The map shows the price with the time: "about 5 hours by sea · passage 3 silver".
 - **As built (L-785; `functions/loom-turn/services.js`, `functions/loom-modules/trade/beds.js`):**
   - `{ verb: 'service', with, id, price, pay? }`, paid as goods are: the same reach, hours and till, no AP and five minutes. Each has its own button, outside the basket, and haggling takes its share off it too.
   - A room is good to midday after the night, and is slept in where it was sold. Paying for it and sleeping are two steps: once it is theirs, the window and the menu offer "Sleep now", and the Character panel's Long rest works there.

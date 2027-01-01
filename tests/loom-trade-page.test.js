@@ -143,8 +143,15 @@ function gameOf({
       fort: {
         id: 'fort',
         name: 'The fort',
-        geo: { kind: 'settlement' },
+        geo: { kind: 'settlement', x: 10, y: 10, links: { isle: 'sea' } },
+        connections: ['isle'],
         battleMap: { mapId: 'bm' },
+      },
+      isle: {
+        id: 'isle',
+        name: 'The Isle',
+        geo: { kind: 'settlement', x: 10, y: 20, links: { fort: 'sea' } },
+        connections: ['fort'],
       },
     },
     places: {},
@@ -600,6 +607,33 @@ describe.each(Object.keys(SCREENS))('services on a %s', (screen) => {
       expect(game.sent.pop()).toEqual({ verb: 'rest', rest: 'long' });
       expect(game.save.bed).toBeNull();
       expect(game.save.character.sheet.resources.health.current).toBeGreaterThan(1);
+    },
+    { screen }
+  );
+});
+
+describe.each(Object.keys(SCREENS))('passage on a %s', (screen) => {
+  const SAIL = [
+    { id: 'isle', kind: 'passage', label: 'Passage to the Isle', price: 12, to: 'isle' },
+  ];
+  onPage(
+    'its time beside its price; paid for, they sail, and the window shuts',
+    () => gameOf({ shop: { services: SAIL } }),
+    async (page, game) => {
+      expect(await text(page, `${service('isle')} .loom-trade-name`)).toMatch(
+        /^Passage to the Isle 1 silver penny, 2 coppers To The Isle: about .* hours$/
+      );
+      const button = `${service('isle')} button`;
+      expect(await text(page, button)).toBe('Pay and sail');
+      expect(await page.getAttribute(button, 'aria-label')).toBe(
+        'Pay 1 silver penny, 2 coppers and sail: Passage to the Isle'
+      );
+      const box = await (await page.$(button)).boundingBox();
+      expect(box.x + box.width).toBeLessThanOrEqual(SCREENS[screen].viewport.width);
+      await page.click(button);
+      await shut(page);
+      expect(game.sent.pop()).toMatchObject({ verb: 'service', id: 'isle', price: 12 });
+      expect([game.save.location, game.money()]).toEqual(['isle', 68]);
     },
     { screen }
   );

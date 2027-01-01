@@ -180,13 +180,14 @@ function placedAt(world, holder) {
   return [...new Set(hostsOf(world, holder.map).map((host) => host.locationId || host.id))];
 }
 
-// The places reached from one by sea alone, itself left out.
-function seaPortsFrom(places, from) {
+// The places reached from one by sea alone, itself left out; `not`, without
+// putting in there.
+function seaPortsFrom(places, from, not = null) {
   const seen = new Set([from]);
   for (const id of seen) {
     const links = ((places[id] || {}).geo || {}).links || {};
     for (const [to, kind] of Object.entries(links)) {
-      if (kind === 'sea' && live(places[to])) seen.add(to);
+      if (kind === 'sea' && to !== not && live(places[to])) seen.add(to);
     }
   }
   seen.delete(from);
@@ -600,6 +601,7 @@ module.exports = {
   kindFor,
   defaults,
   tradersOf,
+  seaPortsFrom,
   hostsOf,
   newProblems,
 };

@@ -41,6 +41,7 @@ const hazards = require('../loom-canon/hazards');
 const conditions = require('../loom-canon/conditions');
 const combat = require('../loom-modules/combat');
 const wildJourneys = require('./wild-journeys');
+const sailing = require('./sailing');
 const wildPlan = require('../loom-canon/wild-plan');
 
 const ROUTES = ['road', 'trail', 'sea'];
@@ -125,8 +126,15 @@ function mapView(canonWorld, save, record, townRecord) {
     const visited = Array.isArray(save.visited) && save.visited.includes(id);
     if (visited && id !== save.location && !(near || []).includes(id)) {
       const j = journeys.journeyOf(canonWorld, save, save.location, id, clock.timeOf(save));
+      // What its sailings cost where passage is sold (L-786).
+      const fare = j && sailing.wordsOf(canonWorld, save, j.legs);
       row.journey = j
-        ? { label: clock.duration(j.seconds), through: j.through, vias: j.vias }
+        ? {
+            label: clock.duration(j.seconds),
+            through: j.through,
+            vias: j.vias,
+            ...(fare ? { passage: fare } : {}),
+          }
         : false;
     }
     places.push(row);
@@ -343,9 +351,12 @@ function levelUpView(canonWorld, save) {
 // How long the trip from where the save stands to `toId` takes, setting out
 // now (L-373; game time R3): `{ miles, seconds, label, arrives }`, by the
 // same trip() that charges it (../loom-canon/travel.js), or null for a route
-// with no length.
+// with no length; `passage`, in words, what it costs to sail where it is sold
+// (L-786).
 function estimate(canonWorld, save, toId) {
   const t = travel.trip(canonWorld, save.location, toId, clock.timeOf(save));
+  const leg = t && { from: save.location, to: toId, via: t.via, at: t.from, seconds: t.seconds };
+  const fare = t && sailing.wordsOf(canonWorld, save, [leg]);
   return t
     ? {
         miles: t.miles,
@@ -354,6 +365,7 @@ function estimate(canonWorld, save, toId) {
         arrives: t.arrives,
         // Whether night falls or day breaks on the way (L-376; R3).
         crossesDuskOrDawn: t.crossed.length > 0,
+        ...(fare ? { passage: fare } : {}),
       }
     : null;
 }

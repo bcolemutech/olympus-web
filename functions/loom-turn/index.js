@@ -6,6 +6,7 @@ const { interpretAction } = require('./interpret');
 const {
   adjudicateAction,
   setOutWalk,
+  passageAsked,
   cantAct,
   needsNoRoll,
   ACTED,
@@ -750,7 +751,12 @@ async function runTurnPipeline(params) {
   } else if (action) {
     const target = canonWorld.locations[action.target] || (canonWorld.places || {})[action.target];
     actionText = 'travel to ' + (target ? target.name : action.target);
-    proposedAction = { verb: 'move', targets: [action.target], params: { from: 'map' } };
+    proposedAction = {
+      verb: 'move',
+      targets: [action.target],
+      // A passage agreed to (L-786), on the way out of town to take it.
+      params: { from: 'map', ...(params.fare ? { fare: params.fare } : {}) },
+    };
   } else if (params.proposed) {
     // Confirmed (#673): read when it was asked.
     proposedAction = params.proposed;
@@ -795,6 +801,24 @@ async function runTurnPipeline(params) {
     );
   }
 
+  // Sailing from where passage is sold (L-786; ./sailing.js): its price is asked
+  // first, from the map or in words, and nobody has gone anywhere yet. Only a card
+  // the player said yes to agrees to one: never the words a model read.
+  if (!params.proposed && !params.fare && (proposedAction.params || {}).fare !== undefined) {
+    const { fare, ...rest } = proposedAction.params;
+    void fare;
+    proposedAction = { ...proposedAction, params: rest };
+  }
+  if (!(proposedAction.params || {}).fare) {
+    const owed = passageAsked(canonWorld, save, proposedAction, found);
+    if (owed && !owed.fare) return { ...refusal(save, owed.refused), refused: true };
+    if (owed) {
+      return previewTurn({ save, saveRef, canonWorld }, actionText, proposedAction, null, {
+        fare: owed.fare,
+      });
+    }
+  }
+
   // Out of reach, or one of the GM's suggestions (#673): what it would do
   // is shown first, for the player to confirm, and nothing is spent yet.
   const suggested = Boolean(action && action.verb === 'suggested');
@@ -819,14 +843,15 @@ async function runTurnPipeline(params) {
   }
 
   // A deal in words that the till can't make change for (L-784): what they could
-  // settle at is asked first, as in the window.
+  // settle at is asked first, as in the window. So is a voyage (L-786), which is
+  // no small thing to have misread.
   const deal =
     ['trade', 'service'].includes(proposedAction.verb) && (proposedAction.params || {}).words;
   if (deal && !params.confirmed) {
     const given = { ...proposedAction.params, verb: proposedAction.verb };
     const service = services.read(given);
     const bargain = trading.read(given);
-    const { offer } = service
+    const { offer, sails } = service
       ? services.plan(canonWorld, save, service, () => 1)
       : bargain
         ? trading.plan(canonWorld, save, bargain)
@@ -835,6 +860,7 @@ async function runTurnPipeline(params) {
       const at = { ...proposedAction, params: { ...proposedAction.params, pay: offer } };
       return previewTurn({ save, saveRef, canonWorld }, actionText, at, null);
     }
+    if (sails) return previewTurn({ save, saveRef, canonWorld }, actionText, proposedAction, null);
   }
 
   // Setting out from a town with ground, from anywhere on its streets
@@ -846,7 +872,8 @@ async function runTurnPipeline(params) {
       : setOutWalk(canonWorld, save, proposedAction, found);
   if (out && out.refused) return refusal(save, out.refused);
   if (out) {
-    const walked = await walkThere(params, out.target);
+    const { fare } = proposedAction.params || {};
+    const walked = await walkThere({ ...params, ...(fare ? { fare } : {}) }, out.target);
     if (!walked.step || !walked.step.left) return walked;
     return withNarration(
       walked,
@@ -871,6 +898,11 @@ async function runTurnPipeline(params) {
     resolution.outcome === 'blocked' &&
     (resolution.constraints[0] === ACTED || resolution.plain)
   ) {
+    // The passage came to more by the time they set out (L-786): asked again.
+    if (resolution.fare) {
+      const { fare } = resolution;
+      return previewTurn({ save, saveRef, canonWorld }, actionText, proposedAction, null, { fare });
+    }
     // A complicated action (L-826): its question, kept for the answer. Like
     // a refusal, it spends nothing: no action, no time.
     if (resolution.ask) {
@@ -1164,8 +1196,11 @@ async function townStep(params, target) {
     });
     return {
       ...withNarration(left, [lines.join(' '), left.narration].filter(Boolean).join(' ')),
-      // The setting out's own account, for a walk out told whole (#669).
-      step: { ...answer.step, townPoint: null, left: step.leave, setOut: left.narration },
+      // The setting out's own account, for a walk out told whole (#669). Turned
+      // down there, or its passage still to be agreed to (L-786), they stay.
+      step: left.refused
+        ? answer.step
+        : { ...answer.step, townPoint: null, left: step.leave, setOut: left.narration },
     };
   }
   if (!step.enter) return answer;
@@ -1221,7 +1256,13 @@ function rollWords(canonWorld, proposedAction) {
  * the action, any roll and what it spends; kept on the save as `pending` for
  * Do it (`{ verb: 'confirm' }`). Nothing is spent or recorded yet.
  */
-async function previewTurn({ save, saveRef, canonWorld }, actionText, proposedAction, walk) {
+async function previewTurn(
+  { save, saveRef, canonWorld },
+  actionText,
+  proposedAction,
+  walk,
+  { fare = null } = {}
+) {
   const inFight = Boolean(combat.play.fightOf(save));
   const moving = MOVING.test(proposedAction.verb);
   // How far, in feet since L-922; in squares for a walk worked out before.
@@ -1263,6 +1304,8 @@ async function previewTurn({ save, saveRef, canonWorld }, actionText, proposedAc
       '.'
   );
   if (bargain && bargain.pay !== undefined) lines.push('The till has no change for less.');
+  // What it costs to sail there (L-786), agreed to by doing it.
+  if (fare) lines.push(...fare.lines);
   if (roll) lines.push(roll + '.');
   // What it costs in AP where it's done (L-832): on this battle map, when
   // there's no walk to somewhere else first.
@@ -1278,7 +1321,16 @@ async function previewTurn({ save, saveRef, canonWorld }, actionText, proposedAc
   await saveRef.update({
     pending: {
       actionText,
-      proposedAction: JSON.parse(JSON.stringify(proposedAction)),
+      proposedAction: JSON.parse(
+        JSON.stringify(
+          fare
+            ? {
+                ...proposedAction,
+                params: { ...proposedAction.params, fare: { total: fare.total } },
+              }
+            : proposedAction
+        )
+      ),
       walk: walk || null,
     },
   });

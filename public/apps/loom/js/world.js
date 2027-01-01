@@ -150,6 +150,8 @@
       words +=
         ', arriving ' + (sameDay ? '' : 'on Day ' + arrives[1] + ', ') + ARRIVING[arrives[2]];
     }
+    // What it costs to sail there, where passage is sold (L-786).
+    if (travel.passage) words += ' · passage ' + travel.passage;
     return words;
   }
 

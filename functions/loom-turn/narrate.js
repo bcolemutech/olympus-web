@@ -32,6 +32,7 @@ const people = require('./people');
 const law = require('./law');
 const interact = require('./interact');
 const trading = require('./trading');
+const sailing = require('./sailing');
 const { beds } = require('../loom-modules/trade');
 const itemChanges = require('./item-changes');
 const moneyChanges = require('./money-changes');
@@ -920,6 +921,8 @@ function buildUserMessage(params) {
   const customSection = buildCustomSection(resolution, canonWorld);
   // A deal done with a trader (L-783).
   const tradeSection = trading.narrateSection(canonWorld, resolution);
+  // A passage by sea paid for (L-786).
+  const passageSection = sailing.narrateSection(resolution);
 
   const constraintsText =
     (resolution.constraints || []).map((c) => '- ' + c).join('\n') || '(none)';
@@ -940,6 +943,7 @@ function buildUserMessage(params) {
     (rollSection ? rollSection + '\n\n' : '') +
     (customSection ? customSection + '\n\n' : '') +
     (tradeSection ? tradeSection + '\n\n' : '') +
+    (passageSection ? passageSection + '\n\n' : '') +
     // The law's response to a crime seen (L-753): it must be narrated.
     (lawSection ? lawSection + '\n\n' : '') +
     (fightSection ? fightSection + '\n\n' : '') +

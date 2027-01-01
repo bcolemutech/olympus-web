@@ -196,7 +196,7 @@ describe.each(Object.keys(BUILT_IN))('services under %s', (id) => {
       const { business } = world.characters.rennick;
       delete world.characters.rennick.business;
       world.battleMaps.bm_rat.figures = [
-        { id: 'keeper', name: 'The keeper', cells: [{ x: 5, y: 2 }], business },
+        { id: 'keeper', name: 'The keeper', side: 'neutral', cells: [{ x: 5, y: 2 }], business },
       ];
       refused(
         saveOf(0, atGate),

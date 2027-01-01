@@ -621,7 +621,7 @@
     }
     label.text = exits
       .map(function (exit) {
-        var trip = exit.open && exit.travel && exit.travel.label;
+        var trip = exit.open && Loom.actions.tripOf(exit.travel);
         return 'To ' + exit.name + (exit.open ? (trip ? ' · ' + trip : '') : ' (closed)');
       })
       .join('\n');
