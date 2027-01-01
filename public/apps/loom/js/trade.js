@@ -18,6 +18,9 @@
   //   new yes; when the till can't make the change, the nearest they can settle
   //   at is offered on the button.
   // - Once it is done the window shuts, so the journal can be read.
+  // - Haggle (RB3; L-784) is one roll a day with each trader, by the check the
+  //   system names. What it takes off shows on every price until midnight, the
+  //   old one struck through; the window stays open for it.
   //
   // It is built from the Inventory panel's parts (inventory.js): its icons, its
   // facts and its look.
@@ -218,6 +221,8 @@
           ${row.name}${row.qty > 1 && html`<span class="loom-trade-qty"> × ${row.qty}</span>`}
           ${row.note && html`<span class="loom-trade-note"> (${row.note})</span>`} ${' '}
           <span class="loom-trade-price">
+            ${row.was &&
+            html`<s><span class="loom-sr-only">was </span>${say(props.coins, row.was)}</s>${' '}`}
             ${row.no || say(props.coins, row.price) + (row.qty > 1 ? ' each' : '')}
           </span>
         </span>
@@ -296,6 +301,29 @@
         return c.row.name + (c.qty > 1 ? ' × ' + c.qty : '');
       })
       .join(', ');
+  }
+
+  // Haggling (L-784): the button for the day's one roll, or what it came to.
+  function Haggle(props) {
+    var haggle = props.shop.haggle;
+    if (!haggle) return null;
+    if (haggle.off !== undefined) {
+      return html`<p class="loom-inv-facts loom-trade-haggled" id="loom-trade-haggled">
+        ${haggle.off
+          ? 'Haggled: ' + haggle.off + '% off what they sell until midnight.'
+          : 'Haggled today: their prices stand until midnight.'}
+      </p>`;
+    }
+    return html`<button
+      type="button"
+      class="loom-inv-action loom-trade-haggle"
+      id="loom-trade-haggle"
+      aria-disabled=${String(props.moving)}
+      onClick=${props.onHaggle}
+    >
+      <span>Haggle</span>${' '}
+      <span class="loom-inv-note">${'Roll ' + haggle.check + ', once a day'}</span>
+    </button>`;
   }
 
   // ── The window ────────────────────────────────────
@@ -395,6 +423,22 @@
       });
     }
 
+    // One roll: the prices come back with the map, and it stays open for them.
+    function haggle() {
+      if (moving || busy) return;
+      setMoving(true);
+      setMessage(null);
+      Promise.resolve(Loom.play.haggle(id, 'haggle with ' + name)).then(function (answer) {
+        setMoving(false);
+        if (!answer) return;
+        var came = answer.trade || {};
+        setMessage({ text: came.says || answer.line, good: Boolean((came.haggle || {}).off) });
+        // Its button is gone; what it came to is said, and the deal goes on.
+        var button = document.getElementById('loom-trade-do');
+        if (button) button.focus();
+      });
+    }
+
     var label = offer
       ? 'Pay ' + words(offer)
       : deal.buy.length && deal.sell.length
@@ -489,8 +533,13 @@
                     carrying.unit +
                     ' after'}
                   </p>
+                  <${Haggle} shop=${shop} moving=${moving || busy} onHaggle=${haggle} />
                 </div>
-                <p class="loom-inv-message is-refused" id="loom-trade-message" role="status">
+                <p
+                  class=${'loom-inv-message' + (message && message.good ? '' : ' is-refused')}
+                  id="loom-trade-message"
+                  role="status"
+                >
                   ${message ? message.text : ''}
                 </p>
                 <button

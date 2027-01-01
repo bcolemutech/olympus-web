@@ -224,8 +224,10 @@ function businessTools({ writer }) {
         'right. Every price is in the world’s smallest coin, so the world needs its coins ' +
         'first (set_currency). They buy anything at a share of its value while the till can ' +
         'pay. get_character and get_battle_map show it; list_work names the places that want a ' +
-        'trader and the traders with nothing to sell. Works on drafts and published worlds. ' +
-        'Players can’t trade yet: that comes with the trade window.',
+        'trader and the traders with nothing to sell. Players buy and sell by Trade in the ' +
+        'person’s menu or in words, and haggle once a day where the system has it ' +
+        '(modules.trade.haggle). Services aren’t sold in play yet. Works on drafts and ' +
+        'published worlds.',
       inputSchema: {
         worldId,
         target: z

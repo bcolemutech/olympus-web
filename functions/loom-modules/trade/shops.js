@@ -11,6 +11,8 @@
  *     sold?        { [itemId]: n }  how many are gone for good of what never
  *                  restocks (a unique item); less than 0, sold to them besides
  *     restockedAt  { daily, weekly }  the game time each was last full
+ *     haggled?     { day, discount }  what haggling on that day of the game took
+ *                  off their prices (RB3; L-784), good until its midnight
  *   }
  *
  * `key` is a character's id, or for a figure `<place id>:<figure id>`, since a
@@ -30,10 +32,13 @@
  *   stateOf(world, save, person)      { stock, till, sold, restockedAt } now
  *   deal(world, save, person, change) the mutation for things and money in and
  *                                     out, or null when they haven't that
+ *   haggledOn(world, save, person)    { discount } once haggled with today, or null
+ *   haggle(world, save, person, discount)  the mutation that keeps it
  *   openAt(hours, time)               whether hours are open at a time
  *   nextOpening(hours, time)          when they next open
  *   viewOf(world, save, person)       what the page is sent
  *   lineFor(world, save, person, now) what the GM is told
+ *   hoursIn(hours)                    hours in words
  *   problemsOf(save)                  what's wrong with a save's records
  *
  * `person` is a character or figure of the world as the save sees it.
@@ -121,10 +126,40 @@ function settled(world, own, record, now) {
   };
 }
 
+const recordOf = (world, save, person) =>
+  ((save && save.businesses) || {})[keyOf(world, save, person)] || null;
+const dayOf = (save) => Math.floor(clock.timeOf(save) / clock.DAY);
+
 /** What a trader has in a save now, by its clock. */
 function stateOf(world, save, person) {
-  const record = ((save && save.businesses) || {})[keyOf(world, save, person)];
-  return settled(world, person.business, record, clock.timeOf(save));
+  return settled(world, person.business, recordOf(world, save, person), clock.timeOf(save));
+}
+
+// ── Haggling (RB3; L-784) ───────────────────────────────────────────────
+
+/** What today's haggling with a trader came to, `{ discount }`, or null: once a day, until midnight. */
+function haggledOn(world, save, person) {
+  const { haggled } = recordOf(world, save, person) || {};
+  return haggled && haggled.day === dayOf(save) ? { discount: haggled.discount } : null;
+}
+
+// A record as it is kept: what the shop has now, and any haggling still good.
+const kept = (world, save, person, value) => {
+  const today = haggledOn(world, save, person);
+  const { haggled = today && { day: dayOf(save), ...today }, ...rest } = value;
+  return {
+    target: 'save',
+    op: 'set-flag',
+    path: `businesses.${keyOf(world, save, person)}`,
+    value: { ...rest, ...(haggled ? { haggled } : {}) },
+  };
+};
+
+/** The mutation that keeps what haggling came to today: a share off, or 0 for none. */
+function haggle(world, save, person, discount) {
+  const { stock, till, sold, restockedAt } = stateOf(world, save, person);
+  const haggled = { day: dayOf(save), discount };
+  return kept(world, save, person, { stock, till, sold, restockedAt, haggled });
 }
 
 /** Whether a group's or character's shop still has an item, by the key of its record. */
@@ -186,18 +221,7 @@ function deal(world, save, person, { out = [], into = [], money = 0 }) {
   }
   const till = now.till + money;
   if (till < 0) return null;
-  const value = {
-    ...now,
-    stock,
-    till,
-    sold,
-  };
-  return {
-    target: 'save',
-    op: 'set-flag',
-    path: `businesses.${keyOf(world, save, person)}`,
-    value,
-  };
+  return kept(world, save, person, { stock, till, sold, restockedAt: now.restockedAt });
 }
 
 // ── When they are open ──────────────────────────────────────────────────
@@ -234,6 +258,21 @@ function opensIn(hours, time) {
   }
   const when = ['dawn', 'midday', 'night'].includes(part) ? `at ${part}` : `in the ${part}`;
   return `${when}, ${wait}`;
+}
+
+// A time of day in words, by the part of it: "the morning", "midday".
+function partIn(seconds) {
+  const { part } = clock.partOf(seconds % clock.DAY);
+  return ['dawn', 'midday', 'night'].includes(part) ? part : `the ${part}`;
+}
+
+/** Hours in words, as the game tells time: "from the morning to the evening". */
+function hoursIn(hours) {
+  if (hours === business.DAWN_DUSK) return 'from dawn to dusk';
+  const { opens, closes } = spanOf(hours);
+  return closes - opens === clock.DAY
+    ? 'day and night'
+    : `from ${partIn(opens)} to ${partIn(closes)}`;
 }
 
 /**
@@ -288,6 +327,12 @@ const recordOk = (r) =>
   Number.isInteger(r.till) &&
   r.till >= 0 &&
   (r.sold === undefined || (isObject(r.sold) && Object.values(r.sold).every(Number.isInteger))) &&
+  (r.haggled === undefined ||
+    (isObject(r.haggled) &&
+      Number.isInteger(r.haggled.day) &&
+      Number.isFinite(r.haggled.discount) &&
+      r.haggled.discount >= 0 &&
+      r.haggled.discount < 1)) &&
   isObject(r.restockedAt) &&
   ['daily', 'weekly'].every((k) => clock.isTime(r.restockedAt[k]));
 
@@ -307,6 +352,9 @@ module.exports = {
   stateOf,
   stillHas,
   deal,
+  haggledOn,
+  haggle,
+  hoursIn,
   openAt,
   nextOpening,
   viewOf,

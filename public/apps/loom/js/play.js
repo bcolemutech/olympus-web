@@ -165,7 +165,8 @@
             refused: Boolean(data.refused),
             confirm: Boolean(data.confirm),
             plain: Boolean(data.step || data.ruled),
-            // A deal that wants a new yes (L-783): { total, offer? }.
+            // A deal that wants a new yes (L-783): { total, offer? }; or what
+            // haggling came to (L-784): { haggle: { off }, says }.
             trade: data.trade || null,
           };
         });
@@ -286,6 +287,11 @@
     return playTurn({ action: Object.assign({ verb: 'trade' }, deal) }, label, { keep: true });
   }
 
+  /** Haggles with a trader, from the trade window (L-784): one roll a day. */
+  function haggle(id, label) {
+    return playTurn({ action: { verb: 'haggle', with: id } }, label, { keep: true });
+  }
+
   /**
    * A custom action an author gave a character, a place or a feature
    * (L-743): `target` is "feature:<id>" for a feature of this map, else the
@@ -390,6 +396,7 @@
     objectAction: objectAction,
     itemAction: itemAction,
     trade: trade,
+    haggle: haggle,
     customAction: customAction,
     suggest: suggest,
     confirm: confirm,

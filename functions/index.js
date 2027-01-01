@@ -1276,7 +1276,7 @@ exports.loomPlayTurn = onCall(async (request) => {
       /^[a-z0-9][a-z0-9-]{0,39}$/.test(action.actionId);
     // Something done with items (L-774): picked up, worn, stowed, searched for.
     const handling = typeof action === 'object' && itemActions.read(action);
-    // A deal from the trade window (L-783).
+    // A deal from the trade window (L-783), or haggling there (L-784).
     const trading = typeof action === 'object' && readTrade(action);
     // "What's here?" on a battle map (#672), and Look at anything (L-742).
     const looking = typeof action === 'object' && action.verb === 'look' && lookOf(action);
@@ -1343,7 +1343,7 @@ exports.loomPlayTurn = onCall(async (request) => {
           '{ verb: "item", act: "take" | "put" | "search" | "drop" | "equip" | "unequip" | "stow" | "use", ' +
           'item?, from?, to?, slot?, qty?, forGood? }, ' +
           '{ verb: "trade", with: <character id>, buy: [{ item, qty }], sell: [{ entry, qty }], ' +
-          'total, pay? }, ' +
+          'total, pay? }, { verb: "haggle", with: <character id> }, ' +
           '{ verb: "custom", target: <id> | "feature:<id>", actionId: <action id> }, ' +
           '{ verb: "look", cell: { x, y } | door: <door id> | object: <object id> | ' +
           'person: <character id> | place: <place id> | route: { from, to } | ' +
@@ -1439,7 +1439,7 @@ exports.loomPlayTurn = onCall(async (request) => {
                                           action.verb === 'confirm' ||
                                           action.verb === 'search'
                                         ? { verb: action.verb }
-                                        : action.verb === 'item' || action.verb === 'trade'
+                                        : ['item', 'trade', 'haggle'].includes(action.verb)
                                           ? itemActions.read(action) || readTrade(action)
                                           : action.point !== undefined
                                             ? {

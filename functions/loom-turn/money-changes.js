@@ -19,7 +19,9 @@
  *
  *   agreed       (and anything given no other reason) needs the player's action
  *                to have agreed to pay, as INTERPRET marks it (`params.pays`),
- *                and the player to have it all
+ *                and the player to have it all; and not to a trader with goods
+ *                handed over the same turn, a sale the rules alone make (L-784;
+ *                ./trading.js)
  *   force, law   needs neither, and takes no more than they have
  *   to the player  a gift always arrives, the giver's own coins first; what
  *                is stolen is only what someone really has; what lies in sight
@@ -45,6 +47,7 @@ const currency = require('../loom-canon/currency');
 const { carried, placed, purse, moves } = require('../loom-modules/items');
 const { applyStateMutations } = require('../loom-models');
 const { atHand } = require('./item-changes');
+const { sellsByRules } = require('./trading');
 
 const { PLAYER } = purse;
 const GROUND = 'ground';
@@ -208,13 +211,20 @@ function paidLine(world, { amount, from, to, name }) {
 }
 
 // From the player: a price, a fare, a fine, a robbery.
-function take(world, save, change, { to, amount, mark }) {
+function take(world, save, change, { to, amount, mark, dealer }) {
   const by = change.by || 'agreed';
   const say = (n) => currency.say(world, n);
   if (by === 'agreed' && !mark) {
     return {
       why: "they haven't agreed to pay",
       line: "You keep your money: you haven't agreed to pay.",
+      unpaid: true,
+    };
+  }
+  if (by === 'agreed' && dealer) {
+    return {
+      why: 'a trader sells by the rules',
+      line: `You keep your money: buy from ${dealer.name} by naming what you want, or with Trade.`,
       unpaid: true,
     };
   }
@@ -349,7 +359,7 @@ function gain(world, save, change, { from, coins, amount, present }) {
   };
 }
 
-function settle(world, save, change, { present, ruled, paid, fell, mark }) {
+function settle(world, save, change, { present, ruled, paid, fell, mark, goods, talkingTo }) {
   if (save.ended) return { why: 'their story has ended' };
   if (paid) return { why: 'it is paid already' };
   const coins = coinsIn(world, change.coins);
@@ -373,9 +383,12 @@ function settle(world, save, change, { present, ruled, paid, fell, mark }) {
     return gain(world, save, change, { from, coins, amount, present });
   }
   if (whoIs(world, present, change.from) !== PLAYER) return { why: "it isn't the player's" };
+  // Paid to a trader, or to nobody named while speaking to one, for goods.
+  const payee = to ? to.person : (world.characters || {})[talkingTo];
+  const dealer = goods && payee && sellsByRules(world, save, payee) ? payee : null;
   return onGround
     ? putDown(world, save, change, { coins, mark, fell })
-    : take(world, save, change, { to, amount, mark });
+    : take(world, save, change, { to, amount, mark, dealer });
 }
 
 /**
@@ -383,7 +396,9 @@ function settle(world, save, change, { present, ruled, paid, fell, mark }) {
  * the next is looked at. `present` is who was there for NARRATE; `ruled` that
  * the rules moved something this turn (L-774), and `paid` that they took a
  * price (L-762), neither to be told into happening twice; `fell` where they
- * fell (L-778); `mark` that the player's action agreed to pay.
+ * fell (L-778); `mark` that the player's action agreed to pay; `goods` that the
+ * same turn hands something over, and `talkingTo` whom the player spoke to, for a
+ * sale made up for a trader (L-784).
  *
  * Returns `{ payments, refused, lines, unpaid }`: each payment as ./purse.js
  * records it, with `by`, and `name` for someone the world doesn't know; what
@@ -394,11 +409,20 @@ function apply(
   world,
   save,
   changes,
-  { present = [], ruled = false, paid = false, fell = null, mark = false } = {}
+  {
+    present = [],
+    ruled = false,
+    paid = false,
+    fell = null,
+    mark = false,
+    goods = false,
+    talkingTo = null,
+  } = {}
 ) {
   const out = { payments: [], refused: [], lines: [], unpaid: false };
   for (const change of changes || []) {
-    const done = settle(world, save, change, { present, ruled, paid, fell, mark });
+    const options = { present, ruled, paid, fell, mark, goods, talkingTo };
+    const done = settle(world, save, change, options);
     if (done.line && !out.lines.includes(done.line)) out.lines.push(done.line);
     if (done.why) {
       out.refused.push({ change, why: done.why });

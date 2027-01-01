@@ -2984,6 +2984,14 @@ body.loom-playing .app-divider {
   order: -1;
 }
 
+.loom-trade-price s {
+  opacity: 0.7;
+}
+
+.loom-trade-haggle {
+  margin-top: 0.3rem;
+}
+
 .loom-trade-do {
   flex-direction: column;
   gap: 0.1rem;
@@ -3005,6 +3013,10 @@ body.loom-playing .app-divider {
 
   .loom-trade-step button {
     width: 2.75rem;
+  }
+
+  .loom-trade-haggle {
+    min-height: 2.75rem;
   }
 }
 
