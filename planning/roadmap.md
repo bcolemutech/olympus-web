@@ -181,7 +181,7 @@ A world bible and manuscript app of its own, in the spirit of Campfire, from ide
 | **M-600 A quieter Muse** (#971)                 | ✅ Shipped 2026-12-05 |
 | **M-400 Versions and export** (#897)            | ✅ Shipped 2026-12-08 |
 | **M-500 Manuscripts** (#898)                    | ✅ Shipped 2026-12-12 |
-| **M-700 Reading mode** (#1165)                  | 📋 Filed 2026-12-31   |
+| **M-700 Reading mode** (#1165)                  | 🚧 M-701, M-702 built |
 
 ### The Palaestra (drafted 2026-12-02)
 

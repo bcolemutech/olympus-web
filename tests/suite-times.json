@@ -10,6 +10,7 @@
   "loom-iso-paint.test.js": 45,
   "muse-editor-page.test.js": 40,
   "loom-battle-maps.test.js": 38,
+  "muse-reader-page.test.js": 31,
   "cartographer-mcp-work.test.js": 30,
   "loom-dress.test.js": 28,
   "loom-iso-pick.test.js": 26,

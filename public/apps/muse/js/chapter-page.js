@@ -108,11 +108,10 @@
     });
   }
 
-  function drawText() {
-    var box = Muse.$('muse-ch-text');
-    box.textContent = '';
-    var blocks = blocksOf(chapter.text);
-    blocks.forEach(function (b) {
+  // Those blocks drawn, each marked with its line: here and in the reader
+  // (./reader-strip.js).
+  function blockNodes(text) {
+    return blocksOf(text).map(function (b) {
       var div = Muse.el('div', 'muse-ch-block');
       div.dataset.line = String(b.line);
       if (/^\s*(\*\s*){3,}$/.test(b.text)) {
@@ -122,6 +121,15 @@
       } else {
         Muse.markdown.into(div, b.text);
       }
+      return div;
+    });
+  }
+
+  function drawText() {
+    var box = Muse.$('muse-ch-text');
+    box.textContent = '';
+    var blocks = blockNodes(chapter.text);
+    blocks.forEach(function (div) {
       box.appendChild(div);
     });
     Muse.show(Muse.$('muse-ch-empty'), !blocks.length);
@@ -159,6 +167,7 @@
     var notes = chapter.notes.trim();
     if (notes) Muse.markdown.into(Muse.$('muse-ch-notes'), chapter.notes);
     Muse.show(Muse.$('muse-ch-notes-card'), !!notes);
+    Muse.show(Muse.$('muse-ch-read'), !chapter.retired);
     Muse.show(Muse.$('muse-ch-retire'), !chapter.retired);
     Muse.show(Muse.$('muse-ch-restore'), chapter.retired);
     Muse.$('muse-ch-retire-hint').textContent = chapter.retired
@@ -489,6 +498,8 @@
     return 1;
   }
 
+  var aimed = null; // the line in the address, until the page is up
+
   function openWriting(line) {
     writing = true;
     closedText = null;
@@ -574,8 +585,9 @@
   }
 
   function edit(on) {
-    // Where the reader is, while the reading is still shown.
-    var line = on && !writing ? readingLine() : 1;
+    // Where the reader is, while the reading is still shown; or the line the
+    // page was opened at for editing (the reader's Edit, M-702).
+    var line = on && !writing ? aimed || readingLine() : 1;
     var form = Muse.$('muse-ch-form');
     Muse.show(form, on);
     Muse.show(Muse.$('muse-ch-text'), !on);
@@ -817,6 +829,7 @@
 
   Muse.chapterPage = {
     blocksOf: blocksOf,
+    blockNodes: blockNodes,
 
     // The chapter editor while writing, or null (for the page checks).
     writer: function () {
@@ -850,6 +863,11 @@
       });
       wireWriting();
       Muse.$('muse-ch-bookmark').addEventListener('click', addBookmark);
+      // The reader, at the line being read (RD1).
+      Muse.$('muse-ch-read').addEventListener('click', function () {
+        Muse.reader.fromChapter();
+        Muse.go(Muse.reader.hash(manuscript.id, { chapter: chapter.id, line: readingLine() }));
+      });
       watchPlace();
       Muse.$('muse-ch-retire').addEventListener('click', function () {
         retire(false);
@@ -875,9 +893,11 @@
     },
 
     // Opens a chapter of a manuscript; false when it, its manuscript or its
-    // project isn't there.
-    show: function (projectId, manuscriptId, chapterId) {
+    // project isn't there. `at` is the address's line, for a page that opens
+    // for editing there.
+    show: function (projectId, manuscriptId, chapterId, at) {
       Muse.say(Muse.$('muse-ch-error'), '');
+      aimed = /^\d+$/.test(at || '') ? Number(at) : null;
       // The chapter being written, drawn again (a line in its address): left
       // as it is.
       if (writing && chapter && chapter.id === chapterId && manuscript.id === manuscriptId) {
@@ -913,6 +933,7 @@
     // After the page is shown: to a line, or to the first paragraph linking
     // an element or a class, marked for a moment.
     opened: function (at) {
+      aimed = null;
       if (!at || !chapter || writing) return;
       var block = blockAt(at);
       if (!block) return;
