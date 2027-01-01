@@ -1,6 +1,6 @@
 # The Loom — Businesses — Design Document v0.1
 
-**Status:** Decided (2026-10-11); **refreshed 2026-12-31** (§3.1), since types, items, coins, rests and priced actions have all shipped since. Sub-issues L-781 to L-788 filed (§6). **L-781 built 2026-12-31:** traders in a world, over MCP, with the trade module's settings and the grading criteria. **L-782 built 2026-12-31:** each game's stock, tills and opening hours. **L-783 built 2026-12-31:** the trade window. **L-784 built 2026-12-31:** buying in words, and haggling. L-785 is next.
+**Status:** Decided (2026-10-11); **refreshed 2026-12-31** (§3.1), since types, items, coins, rests and priced actions have all shipped since. Sub-issues L-781 to L-788 filed (§6). **L-781 built 2026-12-31:** traders in a world, over MCP, with the trade module's settings and the grading criteria. **L-782 built 2026-12-31:** each game's stock, tills and opening hours. **L-783 built 2026-12-31:** the trade window. **L-784 built 2026-12-31:** buying in words, and haggling. **L-785 built 2027-01-01:** rooms, healing and small jobs, and the bed a long rest in town needs. L-786 is next.
 **Project:** Olympus (`olympus-dfa00`)
 **Epic:** L-780 (#531)
 **Phase:** 8 — People and trade ([`roadmap.md`](./roadmap.md) §4). **Last of the trade epics.**
@@ -161,7 +161,7 @@ Put to the user before L-781. Items marked † took the recommendation without a
   - What a trader hasn't got, the player can't afford, or shut hours, is told by the trader. Too far off, or in a fight, is turned down plainly.
   - A suggestion to buy, or a till without change, shows a card with what it comes to, for a yes.
   - NARRATE is told the stock only of the trader the player is speaking to; of the others, only that what they sell is the rules'.
-  - COMMIT refuses an agreed payment to a trader only when goods are handed over in the same turn. Paying one for something that isn't goods stands, until services are sold (L-785).
+  - COMMIT refuses an agreed payment to a trader only when goods are handed over in the same turn. Paying one for something that isn't goods stands (an offering, a bribe); a bed isn't among them (L-785).
   - A roll costs no AP and no time. Lost, it is still the day's one try, so a bad failure is no worse than a plain one. The discount is on what they sell only, rounded to the nearest coin, never below one.
 
 ### 4.5 Services
@@ -173,6 +173,15 @@ Listed under the goods in the trade window, and each in the trader's menu.
 - **Healing** `{ price, use }`: `use` as a consumable's (L-777), `{ restore?, clears? }`. Refused, unpaid, when it would do nothing.
 - **A small job** `{ price, rule }`: as a priced custom action (L-762), told by the GM, with no effect in the rules. Those already on a feature stay as they are.
 - **Passage** `{ price, to }`: paid, then the journey by sea as today, with its time and its arrival. From a port where someone sells passage to that place, travelling there by sea asks for it, with the price; if they are shut, it says when they open.
+- **As built (L-785; `functions/loom-turn/services.js`, `functions/loom-modules/trade/beds.js`):**
+  - `{ verb: 'service', with, id, price, pay? }`, paid as goods are: the same reach, hours and till, no AP and five minutes. Each has its own button, outside the basket, and haggling takes its share off it too.
+  - A room is good to midday after the night, and is slept in where it was sold. Paying for it and sleeping are two steps: once it is theirs, the window and the menu offer "Sleep now", and the Character panel's Long rest works there.
+  - **Sleeping in a bed** goes on to morning when 8 hours would end in the night. It counts the day since the last long rest by when they wake, so whoever slept till morning can sleep the next night; without this a room taken each evening would be refused every time.
+  - A room isn't sold when they couldn't rest long again before it is up.
+  - A bed the GM records is good anywhere in the settlement, from someone present or someone the world doesn't know, and only where one is needed. One paid for to a trader in the story isn't recorded, and the money stays.
+  - A room's seller who is shut still counts for the rule, and the refusal says when they open. One who is dead, down or hostile doesn't.
+  - Waiting ("sleep until dawn") restores nothing, so it needs no bed.
+  - Healing and jobs the GM tells for money, where INTERPRET missed the mark, aren't refused at COMMIT: it can't tell them from an offering.
 
 ### 4.6 Grading
 

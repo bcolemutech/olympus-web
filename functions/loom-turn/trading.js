@@ -65,6 +65,8 @@ const { peopleInSight } = require('./seen');
 const items = require('../loom-canon/items');
 const checks = require('../loom-canon/checks');
 const settings = require('../loom-modules/trade/settings');
+// ./services.js needs this file: required when used.
+const services = () => require('./services');
 
 const { PLAYER } = purse;
 const SECONDS = 300;
@@ -119,9 +121,7 @@ function marked(world, person, entry) {
 
 // And what they ask now, with what haggling took off today.
 function asks(world, save, person, entry) {
-  const price = marked(world, person, entry);
-  const { discount } = shops.haggledOn(world, save, person) || { discount: 0 };
-  return price ? Math.max(1, Math.round(price * (1 - discount))) : 0;
+  return shops.discounted(world, save, person, marked(world, person, entry));
 }
 
 // What a trader pays for one of the player's things: nothing for money.
@@ -185,11 +185,16 @@ function awayFrom(world, save, person) {
  *   purse   what the player has
  *   coins   [{ name, plural, value }] to say amounts in, the largest first
  *
- * all amounts in the smallest coin. Never what a document for sale says.
+ * all amounts in the smallest coin. Never what a document for sale says. What they
+ * do for money (`services`; ./services.js viewOf) is sent wherever they are seen.
  */
 function viewOf(world, save, person, { linkOf = () => null } = {}) {
   const seen = shops.viewOf(world, save, person);
-  if (!seen.shop || awayFrom(world, save, person)) return seen;
+  if (!seen.shop) return seen;
+  // What they do for money shows wherever they are seen, for their menu (L-785).
+  const does = services().viewOf(world, save, person);
+  if (does.length) seen.shop.services = does;
+  if (awayFrom(world, save, person)) return seen;
   const { stock, till } = shops.stateOf(world, save, person);
   const mine = carried
     .itemsOf(save)
@@ -491,6 +496,10 @@ function tradersHere(world, save) {
   return near.filter((c) => sellsByRules(world, save, c));
 }
 
+/** Whether a trader has something by this name on the shelf. */
+const stocks = (world, save, person, name) =>
+  !('no' in matched(world, save, person, { buy: [{ item: name, qty: 1 }], sell: [] }));
+
 const orList = (names) => names.slice(0, -1).join(', ') + ' or ' + names[names.length - 1];
 const theName = (name) => 'the ' + name.replace(/^(a|an|the)\s+/i, '');
 
@@ -679,6 +688,7 @@ function narrateSection(world, resolution) {
   const { trade } = resolution || {};
   if (!trade) return '';
   const { name } = (world.characters || {})[trade.with] || { name: 'the trader' };
+  if (trade.service) return services().narrateSection(world, trade);
   if (trade.haggle) {
     return (
       `HAGGLED with ${name}: the roll and the hard facts say what came of it. Tell it in one ` +
@@ -733,6 +743,7 @@ function waresSection(world, save, present, asked = null) {
     `TRADERS HERE: ${names}. What a trader sells or buys changes hands ONLY by the rules, which ` +
       'say so in the hard facts. Never narrate a sale they do not state: no goods handed over ' +
       'for money, no money taken for goods, in words or in itemChanges and moneyChanges. ' +
+      'No room, healing or job they do for money is given for it in the story either. ' +
       'Someone who wants something is told its price and asked whether they will take it. ' +
       'Offer it as a suggested action that names the thing ("buy the …"), with the verb "buy" ' +
       "and the trader's id as its target. Gifts, thanks, rewards, fines and robbery are " +
@@ -741,6 +752,7 @@ function waresSection(world, save, present, asked = null) {
   const person = people.find((c) => c.id === asked);
   if (person) {
     const own = person.business;
+    const does = services().linesOf(world, save, person);
     const { till } = shops.stateOf(world, save, person);
     const today = shops.haggledOn(world, save, person);
     const { haggle } = settings.settingsOf(systemOf(world));
@@ -749,7 +761,8 @@ function waresSection(world, save, present, asked = null) {
     lines.push(
       `WHAT ${person.name} HAS, each with its price and how many (all they have: anything else ` +
         'they do not sell; answer what was asked, never read out the list): ' +
-        `${waresOf(world, save, person) || 'nothing left'}. ` +
+        `${waresOf(world, save, person) || 'no goods'}. ` +
+        (does ? `WHAT THEY DO for money, paid by the rules as goods are: ${does}. ` : '') +
         `They buy most things at ${Math.round(share * 100)}% of what they are worth, and have ` +
         `${currency.say(world, till)} to pay with. Open ${shops.hoursIn(business.hoursOf(own))}. ` +
         (today
@@ -772,7 +785,9 @@ function interpretSection(world, save) {
   if (!people.length) return '';
   const lines = people.map((c) => {
     const away = awayFrom(world, save, c);
-    return `- ${c.name} [${c.id}]` + (away ? '' : `: ${waresOf(world, save, c, { ids: true })}`);
+    const does = services().linesOf(world, save, c, { ids: true });
+    const has = [waresOf(world, save, c, { ids: true }), does && `SERVICES: ${does}`];
+    return `- ${c.name} [${c.id}]` + (away ? '' : `: ${has.filter(Boolean).join('. ')}`);
   });
   return (
     'TRADERS HERE, with what they sell (its id in brackets, its price, how many):\n' +
@@ -781,7 +796,10 @@ function interpretSection(world, save) {
     'take the shortbow", "sell her my arrows", "deal" to a price they were told), use the verb ' +
     '"trade", target the trader, and add params.trade: { "buy": [{ "item": its id or, if it is ' +
     'not listed, its name as they said it, "qty": number }], "sell": [{ "item": the id of one of ' +
-    'the player\'s things, "qty": number or "all" }] }, leaving out the side that is empty. The ' +
+    'the player\'s things, "qty": number or "all" }] }, leaving out the side that is empty. For one ' +
+    'of their SERVICES ("I\'ll take a room", "heal me, I can pay"), the same verb with ' +
+    'params.trade: { "service": its id } and nothing else; sleeping in a room they have is a ' +
+    'long rest, not this. The ' +
     "prices are the rules'. Asking what they have, what something costs, or whether they would " +
     'buy something is NOT a deal: use "ask", with no params.trade. Trying to bring a price down ' +
     'is the verb "haggle", targeting the trader, with no check.\n\n'
@@ -797,6 +815,14 @@ module.exports = {
   saysOf,
   haggling,
   farFrom,
+  closedTo,
+  awayFrom,
+  settling,
+  tradersHere,
+  askedFor,
+  meant,
+  stocks,
+  orList,
   sellsByRules,
   narrateSection,
   waresSection,

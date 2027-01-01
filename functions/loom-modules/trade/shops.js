@@ -34,6 +34,7 @@
  *                                     out, or null when they haven't that
  *   haggledOn(world, save, person)    { discount } once haggled with today, or null
  *   haggle(world, save, person, discount)  the mutation that keeps it
+ *   discounted(world, save, person, price)  a price with that off
  *   openAt(hours, time)               whether hours are open at a time
  *   nextOpening(hours, time)          when they next open
  *   viewOf(world, save, person)       what the page is sent
@@ -141,6 +142,12 @@ function stateOf(world, save, person) {
 function haggledOn(world, save, person) {
   const { haggled } = recordOf(world, save, person) || {};
   return haggled && haggled.day === dayOf(save) ? { discount: haggled.discount } : null;
+}
+
+/** A price with what haggling took off today, to the nearest coin and never below one. */
+function discounted(world, save, person, price) {
+  const { discount } = haggledOn(world, save, person) || { discount: 0 };
+  return price ? Math.max(1, Math.round(price * (1 - discount))) : 0;
 }
 
 // A record as it is kept: what the shop has now, and any haggling still good.
@@ -354,7 +361,9 @@ module.exports = {
   deal,
   haggledOn,
   haggle,
+  discounted,
   hoursIn,
+  opensIn,
   openAt,
   nextOpening,
   viewOf,

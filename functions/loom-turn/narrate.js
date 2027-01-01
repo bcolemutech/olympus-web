@@ -32,6 +32,7 @@ const people = require('./people');
 const law = require('./law');
 const interact = require('./interact');
 const trading = require('./trading');
+const { beds } = require('../loom-modules/trade');
 const itemChanges = require('./item-changes');
 const moneyChanges = require('./money-changes');
 const currency = require('../loom-canon/currency');
@@ -154,7 +155,9 @@ function buildSystemInstruction(knownEntities, canonWorld, looking = false) {
         (currency.coinsOf(canonWorld).length
           ? ', "moneyChanges"?: [{ "from"?: string, "to"?: string, "coins": { [coin id]: ' +
             'number }, "by"?: "agreed" | "force" | "law", "reason": string }]'
-          : '')) +
+          : '') +
+        // A bed offered for the night (L-785), where a long rest needs one.
+        ', "bed"?: { "by": string, "reason": string }') +
     (earnsMoments(canonWorld)
       ? ', "moment"?: { "id": string, "size": string, "name": string }'
       : '') +
@@ -903,6 +906,7 @@ function buildUserMessage(params) {
     lawSection,
     answerSection,
     waresSection,
+    bedsSection,
   } = params;
   const rollSection = buildRollSection(resolution, canonWorld);
   const effectsSection = params.save
@@ -963,6 +967,8 @@ function buildUserMessage(params) {
     (peopleSection ? '\n\n' + peopleSection : '') +
     // What traders here have, and that only the rules sell it (L-784).
     (waresSection ? '\n\n' + waresSection : '') +
+    // Whether a long rest here needs a bed, and theirs (L-785).
+    (bedsSection ? '\n\n' + bedsSection : '') +
     // The one spoken to answers (#1146): last, so it isn't lost.
     (answerSection ? '\n\n' + answerSection : '')
   );
@@ -1244,7 +1250,7 @@ async function narrateResolution(params) {
         ),
         moneySection: moneyChanges.narrateSection(canonWorld, itemChanges.after(save, resolution), {
           mark: moneyChanges.agreed(proposedAction, resolution),
-          // A deal done; one refused, or haggling (L-784), pays nothing.
+          // A deal or a service done; one refused, or haggling (L-784), pays nothing.
           paid:
             Boolean(
               resolution.trade && !resolution.trade.haggle && resolution.outcome === 'success'
@@ -1258,6 +1264,12 @@ async function narrateResolution(params) {
               Object.assign(itemChanges.after(save, resolution), position),
               present,
               talking
+            ),
+        bedsSection: looking
+          ? ''
+          : beds.narrateSection(
+              canonWorld,
+              Object.assign(itemChanges.after(save, resolution), position)
             ),
         lawSection: law.lawSection(canonWorld, save, resolution.lawResponse, checkName(canonWorld)),
         answerSection: speakers.answerSection(canonWorld, talking, resolution),
@@ -1302,6 +1314,8 @@ async function narrateResolution(params) {
     itemChanges: itemChanges.sanitize(raw.itemChanges),
     // Money moved (L-763; RC5), checked and applied by COMMIT.
     moneyChanges: moneyChanges.sanitize(raw.moneyChanges),
+    // A bed someone offered for the night (L-785), checked by COMMIT.
+    bed: beds.sanitize(raw.bed),
   });
 }
 

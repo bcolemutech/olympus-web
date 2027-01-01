@@ -32,6 +32,7 @@ const checks = require('../loom-canon/checks');
 const carried = require('../loom-modules/items/carried');
 const placed = require('../loom-modules/items/placed');
 const trading = require('./trading');
+const { beds } = require('../loom-modules/trade');
 const apRules = require('../loom-canon/ap');
 const advancement = require('../loom-modules/advancement');
 const levelUp = require('../loom-modules/advancement/level-up');
@@ -44,6 +45,19 @@ const wildPlan = require('../loom-canon/wild-plan');
 
 const ROUTES = ['road', 'trail', 'sea'];
 const TOWN_SPAN = 1000; // town coordinates run 0–1000 each way (place.position)
+
+// The short and long rest (L-827), for the Character panel's buttons (L-778). A
+// long one in a settlement may want a bed (L-785): `no` says why it can't be had,
+// and who sells rooms; `bed`, where they have one to sleep in.
+function restsView(canonWorld, save) {
+  const bed = beds.sleepsIn(canonWorld, save);
+  const no = beds.refusal(canonWorld, save);
+  return combat.rests.viewOf(canonWorld, save, { bed: Boolean(bed) }).map((r) => ({
+    ...r,
+    ...(r.kind === 'long' && !r.from && no ? { no } : {}),
+    ...(r.kind === 'long' && bed ? { bed: bed.at || 'the bed you were offered' } : {}),
+  }));
+}
 
 /**
  * What a save may see of its world's map (planning/the-loom-layered-worlds.md
@@ -179,8 +193,7 @@ function mapView(canonWorld, save, record, townRecord) {
     // The player down (L-827: dying, stable or out), and a story that ended.
     down: save.down || null,
     ended: save.ended || null,
-    // The short and long rest (L-827), for the Character panel's buttons (L-778).
-    rests: combat.rests.viewOf(canonWorld, save),
+    rests: restsView(canonWorld, save),
     // The save's time, for the map's clock (L-376): "Day 1, evening".
     time: clock.timeView(clock.timeOf(save)),
     // The world's game system as players read it, for the rules reference

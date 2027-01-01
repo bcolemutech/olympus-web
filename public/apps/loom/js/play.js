@@ -287,6 +287,14 @@
     return playTurn({ action: Object.assign({ verb: 'trade' }, deal) }, label, { keep: true });
   }
 
+  /**
+   * Pays a trader for a service (L-785): `deal` { with, id, price, pay? }, from
+   * the trade window or their menu.
+   */
+  function service(deal, label) {
+    return playTurn({ action: Object.assign({ verb: 'service' }, deal) }, label, { keep: true });
+  }
+
   /** Haggles with a trader, from the trade window (L-784): one roll a day. */
   function haggle(id, label) {
     return playTurn({ action: { verb: 'haggle', with: id } }, label, { keep: true });
@@ -397,6 +405,7 @@
     itemAction: itemAction,
     trade: trade,
     haggle: haggle,
+    service: service,
     customAction: customAction,
     suggest: suggest,
     confirm: confirm,

@@ -226,8 +226,9 @@ function businessTools({ writer }) {
         'pay. get_character and get_battle_map show it; list_work names the places that want a ' +
         'trader and the traders with nothing to sell. Players buy and sell by Trade in the ' +
         'person’s menu or in words, and haggle once a day where the system has it ' +
-        '(modules.trade.haggle). Services aren’t sold in play yet. Works on drafts and ' +
-        'published worlds.',
+        '(modules.trade.haggle). In a settlement where someone sells a room, a long rest needs ' +
+        'a bed (modules.trade.bedInTown). Passage isn’t sold in play yet. Works on drafts ' +
+        'and published worlds.',
       inputSchema: {
         worldId,
         target: z
