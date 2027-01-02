@@ -10,6 +10,8 @@
  *   - another size of text or screen keeps the passage in sight;
  *   - the chapters after the one being read are in the page before they are
  *     turned to, for a device's reader to go on into (M-701);
+ *   - what is before the page in sight is hidden from a device's reader, so it
+ *     begins there, and is back before the page is turned back to;
  *   - the bars, contents, look, Edit and Close.
  *
  * Run: cd tests && npx jest muse-reader-page --verbose
@@ -202,7 +204,7 @@ const quiet = (page) =>
   page.$eval('#muse-reader', (node) => node.classList.contains('muse-rd-quiet'));
 const at = (page) => page.evaluate(() => window.location.hash);
 
-// The words drawn on the screen, in order, and those cut at its edges.
+// The words drawn on the screen, in order, and those cut at its edges or hidden.
 const inSight = (page) =>
   page.evaluate(() => {
     const view = document.getElementById('muse-rd-view');
@@ -220,6 +222,7 @@ const inSight = (page) =>
           if (r.right <= box.left || r.left >= box.right) continue;
           words.push(m[0]);
           if (
+            getComputedStyle(node.parentElement).visibility === 'hidden' ||
             r.left < box.left - 0.5 ||
             r.right > box.right + 0.5 ||
             r.top < box.top - 0.5 ||
@@ -485,6 +488,85 @@ test('the chapters ahead are in the page from the start, in the order read', () 
     expect(under).toBe(0);
     expect(await page.isVisible('#muse-rd-close')).toBe(true);
   }));
+
+describe('where a voice begins', () => {
+  // The words a device's reader would find in the strip, in order.
+  const spoken = (page) =>
+    page.evaluate(() => {
+      const words = [];
+      const walk = document.createTreeWalker(
+        document.getElementById('muse-rd-view'),
+        NodeFilter.SHOW_TEXT
+      );
+      while (walk.nextNode()) {
+        const node = walk.currentNode;
+        if (getComputedStyle(node.parentElement).visibility === 'hidden') continue;
+        words.push(...(node.data.match(/\S+/g) || []));
+      }
+      return words;
+    });
+  // The paragraph on top of the page, from its first word.
+  const topParagraph = (page) =>
+    page.evaluate(() => {
+      const [id, at] = window.location.hash.split('/').slice(-2);
+      return document
+        .querySelector(`[data-id="${id}"] > [data-line="${parseInt(at, 10)}"]`)
+        .textContent.match(/\S+/g);
+    });
+
+  test.each(['phone', 'ipad on its side'])(
+    'at the paragraph on top of the page it is opened at, and on to the end (%s)',
+    (screen) =>
+      withPage(screen, `${READ}/ch_fields`, async (page) => {
+        const all = await spoken(page);
+        for (let i = 0; i < 3; i++) await page.keyboard.press('ArrowRight');
+        await page.reload();
+        await ready(page);
+        const top = await topParagraph(page);
+        const heard = await spoken(page);
+        expect(heard.slice(0, top.length)).toEqual(top);
+        expect(heard.length).toBeLessThan(all.length);
+        expect(all.slice(-heard.length)).toEqual(heard);
+        // Another size of text: still from the passage in sight.
+        await page.click('#muse-rd-look-open');
+        await page.click('#muse-rd-larger');
+        expect((await inSight(page)).cut).toEqual([]);
+        expect((await spoken(page)).length).toBeLessThan(all.length);
+      })
+  );
+
+  test('a while after a turn, the page left is hidden; turned back, it is there at once', () =>
+    withPage('phone', `${READ}/ch_fields`, async (page) => {
+      const all = await spoken(page);
+      await page.keyboard.press('ArrowRight');
+      await page.keyboard.press('ArrowRight');
+      // The voice may still be finishing the page before.
+      expect(await spoken(page)).toEqual(all);
+      await page.waitForFunction(() => document.querySelector('.muse-rd-before'), null, {
+        timeout: 8000,
+      });
+      const top = await topParagraph(page);
+      expect((await spoken(page)).slice(0, top.length)).toEqual(top);
+      expect((await inSight(page)).cut).toEqual([]);
+      await page.keyboard.press('ArrowLeft');
+      expect((await inSight(page)).cut).toEqual([]);
+      expect(await spoken(page)).toEqual(all);
+    }));
+
+  test('something else moving the strip back shows what was hidden', () =>
+    withPage('phone', `${READ}/ch_town`, async (page) => {
+      for (let i = 0; i < 2; i++) await page.keyboard.press('ArrowRight');
+      await page.waitForFunction(() => document.querySelector('.muse-rd-before'), null, {
+        timeout: 8000,
+      });
+      await page.$eval('#muse-rd-view', (view) => (view.scrollLeft -= view.clientWidth));
+      await page.waitForFunction(() => !document.querySelector('.muse-rd-before'));
+      await page.waitForFunction(() =>
+        /^Page 2 /.test(document.getElementById('muse-rd-where').textContent)
+      );
+      expect((await inSight(page)).cut).toEqual([]);
+    }));
+});
 
 describe('opening and leaving', () => {
   test('Read on the manuscript’s page opens its first page; Close goes back there', () =>

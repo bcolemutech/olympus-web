@@ -3442,6 +3442,11 @@ body.muse-rd-open #muse-reader {
   line-height: 1.6;
 }
 
+/* Before the page in sight: out of a device's reader's reach, its room kept. */
+.muse-rd-before {
+  visibility: hidden;
+}
+
 .muse-rd-end {
   position: absolute;
   top: 0;

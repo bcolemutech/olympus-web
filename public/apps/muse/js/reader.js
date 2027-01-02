@@ -28,6 +28,10 @@
   // screen locked. Laid out a chapter at a time once the page is up.
   var AHEAD = 20000;
 
+  // After a turn, how long before the page left is hidden from a device's
+  // reader: the voice may still be on its last lines.
+  var HIDE_AFTER = 5000;
+
   var look = { theme: 'dark', size: 2 };
   var manuscript = null;
   var rows = []; // the live chapters, in order (./reader-strip.js)
@@ -45,6 +49,8 @@
   var settling = null;
   var filling = null;
   var redoing = null;
+  var hiding = null;
+  var hiddenTo = 0; // the spread everything before is hidden, 0 for nothing
 
   function view() {
     return Muse.$('muse-rd-view');
@@ -145,6 +151,29 @@
     fillSoon();
   }
 
+  // ── Where a voice begins ────────────────────────
+  // Speak Screen reads from the first text it finds, so the pages before the
+  // one in sight are hidden: at once as it opens or is laid out again, and a
+  // while after a turn. They are shown again before the strip moves back.
+
+  function hideBefore() {
+    window.clearTimeout(hiding);
+    if (!active || !strip || !place) return;
+    strip.hideBefore(spread);
+    hiddenTo = spread;
+  }
+
+  function hideSoon() {
+    window.clearTimeout(hiding);
+    hiding = window.setTimeout(hideBefore, HIDE_AFTER);
+  }
+
+  function showBefore() {
+    window.clearTimeout(hiding);
+    if (hiddenTo) strip.showAll();
+    hiddenTo = 0;
+  }
+
   // ── The strip ───────────────────────────────────
 
   function toSpread(smoothly) {
@@ -178,6 +207,7 @@
     }
     toSpread(false);
     sayWhere();
+    hideBefore();
   }
 
   function layOutSoon() {
@@ -223,9 +253,11 @@
     spread = Math.max(0, strip.find(at));
     toSpread(false);
     arrived(at);
+    hideBefore();
   }
 
   function turn(by) {
+    if (by < 0) showBefore();
     if (spread + by < 0) {
       var previous = strip.first() - 1;
       if (previous < 0) return bars(true);
@@ -244,6 +276,7 @@
     bars(false);
     toSpread(true);
     arrived();
+    hideSoon();
   }
 
   // Once the strip stops: at a whole page. One it was turned to is finished;
@@ -256,6 +289,7 @@
       spread = Math.max(0, Math.min(strip.spreads() - 1, Math.round(left / geo.width)));
       atEnd = false;
       arrived();
+      hideSoon();
     }
     toSpread(false);
   }
@@ -467,7 +501,8 @@
       if (!active) return;
       active = false;
       fromChapter = false;
-      [settling, filling, redoing].forEach(window.clearTimeout.bind(window));
+      hiddenTo = 0;
+      [settling, filling, redoing, hiding].forEach(window.clearTimeout.bind(window));
       strip.clear();
       strip = null;
       place = null;
@@ -484,6 +519,10 @@
       view().addEventListener(
         'scroll',
         function () {
+          // Something moving it back: what was hidden is shown at once.
+          if (active && strip && hiddenTo && view().scrollLeft < hiddenTo * geo.width - 2) {
+            showBefore();
+          }
           window.clearTimeout(settling);
           settling = window.setTimeout(settled, 150);
         },

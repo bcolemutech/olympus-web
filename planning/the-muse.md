@@ -706,4 +706,5 @@ M-503 and M-504 can be built side by side once M-502 is in.
 - **Close goes back to where the reader was opened from:** the manuscript's page, or the chapter's at the line being read.
 - **Linked names are still links** that lead to their page, drawn quietly, until M-704 gives them cards.
 - **On a phone the chapter's bar loses its two width buttons,** which do nothing on a screen narrower than the narrowest setting, to make room for Read on one row.
-- **To try in M-705:** whether Speak Screen, started in the middle of a chapter, begins at the page in sight or at the chapter's start.
+- **Tried on the owner's iPhone (2027-01-02):** the reader works, but Speak Screen started in the middle of a chapter goes back to the beginning. So what is before the page in sight is hidden from it, its room kept; a paragraph that began on the page before is read from its first words. After a turn this waits 5 seconds, as the voice may still be finishing the page left.
+- **Should that not hold on the phone,** the fallback (the owner's) is for Speak Screen to be given one chapter at a time. It isn't done now, since a locked phone would then stop at each chapter's end.

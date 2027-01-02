@@ -259,6 +259,30 @@
         return box.start + box.spreads - 1;
       },
 
+      // Takes what is wholly before a spread out of a device's reader's reach,
+      // so Speak Screen begins at the page in sight, not at the strip's start.
+      // Nothing moves: what is hidden keeps its room. A paragraph that began on
+      // the page before stays whole, so a voice begins at its first words.
+      hideBefore: function (spread) {
+        boxes.forEach(function (box) {
+          var column = (spread - box.start) * geo.per;
+          var gone = column >= box.spreads * geo.per;
+          box.node.classList.toggle('muse-rd-before', gone);
+          box.blocks.forEach(function (block) {
+            block.node.classList.toggle(
+              'muse-rd-before',
+              !gone && column > 0 && lastColumn(box, block.node) < column
+            );
+          });
+        });
+      },
+
+      showAll: function () {
+        view.querySelectorAll('.muse-rd-before').forEach(function (node) {
+          node.classList.remove('muse-rd-before');
+        });
+      },
+
       // How much of its chapter comes before a place, 0 to 1.
       before: function (place) {
         for (var b = 0; b < boxes.length; b++) {
