@@ -279,6 +279,8 @@
     var words = function (n) {
       return say(props.coins, n);
     };
+    // Passage paid for sets sail at once (L-786), so the button says so.
+    var sails = s.kind === 'passage' ? ' and sail' : '';
     return html`<li
       class=${'loom-trade-row' + (s.no ? ' is-not' : '') + (s.yours ? ' is-in' : '')}
       data-service=${s.id}
@@ -302,13 +304,14 @@
         type="button"
         class="loom-inv-action loom-trade-pay"
         aria-disabled=${String(props.moving)}
-        aria-label=${(s.yours ? 'Sleep now: ' : 'Pay ' + words(props.offer || s.price) + ': ') +
-        s.label}
+        aria-label=${(s.yours
+          ? 'Sleep now: '
+          : 'Pay ' + words(props.offer || s.price) + sails + ': ') + s.label}
         onClick=${function () {
           props.onPay(s);
         }}
       >
-        ${s.yours ? 'Sleep now' : props.offer ? 'Pay ' + words(props.offer) : 'Pay'}
+        ${s.yours ? 'Sleep now' : (props.offer ? 'Pay ' + words(props.offer) : 'Pay') + sails}
       </button>`}
     </li>`;
   }

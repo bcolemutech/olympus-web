@@ -13,6 +13,8 @@
  *                                 sea route joined only at its ends, and none the
  *                                 traveller (`state`, a save or character state)
  *                                 can't take by its rules (routes.missingAbility)
+ *                                 or has to pay passage for (L-786): that is
+ *                                 sailed from the port, where it is asked for
  *   regionDangers(view)           { [regionId]: danger } for live regions with one
  *   scaleOf(view)                 the map's distance units per map unit
  *   planOn(view, from, to, opts)  wildPaths.plan on the frame's map, or null:
@@ -43,6 +45,8 @@ const REGION_DANGER = Object.freeze({ min: 0.5, max: 2, default: 1 });
 function lanesOf(view, state) {
   const locations = (view && view.locations) || {};
   const speeds = clock.timeRules(view).routeSpeeds;
+  // Needs the canon this is part of: required when used.
+  const paid = require('../loom-modules/trade/passage').closesLane(view, state || {});
   const out = [];
   const seen = new Set();
   for (const [id, loc] of Object.entries(locations)) {
@@ -59,6 +63,7 @@ function lanesOf(view, state) {
       const speed = (speeds[kind] || speeds.trail) / (winds ? routes.WINDING : 1);
       if (!points || !(speed > 0)) continue;
       if (routes.missingAbility(view, id, otherId, state || {})) continue;
+      if (kind === 'sea' && paid(id, otherId)) continue;
       out.push({
         id: key,
         from: id,

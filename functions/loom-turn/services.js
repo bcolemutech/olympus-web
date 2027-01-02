@@ -11,7 +11,9 @@
  *   healing   its `use`, as a consumable's (L-777): refused, unpaid, when it
  *             would do nothing for them
  *   job       its `rule`, told by the GM, with no effect in the rules
- *   passage   not sold yet (L-786)
+ *   passage   the voyage to its `to` (L-786), from where they stand: paid for,
+ *             they sail at once, with its time and arrival (./adjudicate.js
+ *             sailWith), so it takes no five minutes of its own
  *
  * Haggling takes its share off these too, as off everything they sell.
  *
@@ -27,15 +29,17 @@
  */
 
 const currency = require('../loom-canon/currency');
+const clock = require('../loom-canon/clock');
+const journeys = require('../loom-canon/journeys');
 const sheets = require('../loom-canon/sheets');
 const { systemOf } = require('../loom-canon/checks');
 const { rests } = require('../loom-modules/combat');
 const { purse, gear } = require('../loom-modules/items');
 const { shops, beds } = require('../loom-modules/trade');
 const trading = require('./trading');
+const sailing = require('./sailing');
 
 const { PLAYER } = purse;
-const SOLD = ['room', 'healing', 'job'];
 const RENTING = /^(rent|book|lodge)/;
 const isId = (v) => typeof v === 'string' && /^[A-Za-z0-9_:-]{1,80}$/.test(v);
 const cap = (text) => text.charAt(0).toUpperCase() + text.slice(1);
@@ -56,8 +60,7 @@ function read(action) {
   };
 }
 
-const servicesOf = (person) =>
-  (person.business.services || []).filter((s) => SOLD.includes(s.kind));
+const servicesOf = (person) => person.business.services || [];
 const priceOf = (world, save, person, service) =>
   shops.discounted(world, save, person, service.price);
 
@@ -72,8 +75,18 @@ function hasRoomOf(world, save, person) {
   return Boolean(bed) && bed.placeId === placeId && (placeId !== null || bed.by === person.name);
 }
 
+const portOf = (world, service) => (world.locations || {})[service.to] || null;
+const voyageOf = (world, save, service) =>
+  portOf(world, service) &&
+  journeys.voyageOf(world, save, save.location, service.to, clock.timeOf(save));
+
 // Why a service would be no use to the player now, or null.
 function useless(world, save, person, service) {
+  if (service.kind === 'passage') {
+    const port = portOf(world, service);
+    if (voyageOf(world, save, service)) return null;
+    return `No ship can take you to ${port ? port.name : 'there'} now.`;
+  }
   if (service.kind === 'healing' && !gear.helps(world, save, service.use)) {
     return 'It would do nothing for you now.';
   }
@@ -114,7 +127,13 @@ function viewOf(world, save, person) {
     const no =
       useless(world, save, person, service) ||
       (short ? `You are ${currency.say(world, short)} short.` : null);
-    const does = service.kind === 'healing' ? gear.useIn(system, sheet, service.use) : [];
+    const voyage = service.kind === 'passage' && voyageOf(world, save, service);
+    const does =
+      service.kind === 'healing'
+        ? gear.useIn(system, sheet, service.use)
+        : voyage
+          ? [`To ${portOf(world, service).name}: ${voyage.label}`]
+          : [];
     return { ...shown, ...(does.length ? { does } : {}), ...(no ? { no } : {}) };
   });
 }
@@ -142,6 +161,27 @@ function plan(world, save, action, dice) {
   if (settled.refused) return { ...settled, total: price };
 
   const { taken, gave, back } = settled;
+  if (service.kind === 'passage') {
+    return {
+      sails: {
+        to: service.to,
+        line: sailing.line(world, person.name, service.to, taken),
+        mutations: [
+          purse.change(world, save, PLAYER, gave, back),
+          shops.deal(world, save, person, { money: taken }),
+        ],
+        payment: {
+          from: PLAYER,
+          to: person.id,
+          name: person.name,
+          gave,
+          back,
+          amount: taken,
+          why: 'passage',
+        },
+      },
+    };
+  }
   const paid = currency.say(world, taken);
   const mutations = [
     purse.change(world, save, PLAYER, gave, back),
@@ -197,7 +237,12 @@ function plan(world, save, action, dice) {
 // }`, or null when it names none.
 function named(world, save, person, proposed) {
   const list = servicesOf(person);
-  const rows = list.map((s) => ({ id: s.id, name: s.label, kind: s.kind }));
+  const rows = list.map((s) => ({
+    id: s.id,
+    name: s.label,
+    kind: s.kind,
+    port: s.kind === 'passage' ? (portOf(world, s) || { name: '' }).name.toLowerCase() : '',
+  }));
   const of = (found) => ({ service: list.find((s) => s.id === found.id) });
   const which = (found) => ({
     which: `Which do you mean: ${trading.orList(found.map((r) => lower(r.name)))}?`,
@@ -206,10 +251,13 @@ function named(world, save, person, proposed) {
   const verb = String(proposed.verb || '').toLowerCase();
   const mark = params.trade && typeof params.trade === 'object' ? params.trade : {};
   const said = mark.service && typeof mark.service === 'object' ? mark.service.id : mark.service;
-  // "Room" for "A bed upstairs", by its kind.
+  // "Room" for "A bed upstairs", by its kind; and a passage by where it goes.
   const find = (text) => {
+    const words = text.toLowerCase();
     const found = trading.meant(rows, text);
-    return found.length ? found : rows.filter((r) => text.toLowerCase().includes(r.kind));
+    if (found.length) return found;
+    const there = rows.filter((r) => r.port && words.includes(r.port));
+    return there.length ? there : rows.filter((r) => words.includes(r.kind));
   };
   const { buy, sell } = trading.askedFor(proposed, person);
   if (typeof said === 'string' && said.trim()) {
@@ -268,6 +316,11 @@ function saysOf(world, save, { with: id, id: serviceId, price, pay }) {
   const service = person && servicesOf(person).find((s) => s.id === serviceId);
   if (!service) return 'Pay them';
   const coins = currency.say(world, pay === undefined ? price : pay);
+  const voyage = service.kind === 'passage' && voyageOf(world, save, service);
+  if (voyage) {
+    const port = portOf(world, service).name;
+    return `Sail to ${port} with ${person.name} for ${coins}: ${voyage.label}`;
+  }
   return `Pay ${person.name} ${coins}: ${lower(service.label)}`;
 }
 
@@ -276,15 +329,18 @@ function linesOf(world, save, person, { ids = false } = {}) {
   const system = systemOf(world);
   return servicesOf(person)
     .map((service) => {
+      const port = service.kind === 'passage' && portOf(world, service);
       const does =
         service.kind === 'healing'
           ? gear.useIn(system, sheets.sheetOf(save) || {}, service.use).join(', ')
-          : '';
+          : port && !service.label.includes(port.name)
+            ? `by sea to ${port.name}`
+            : '';
       return (
         service.label +
         (ids ? ` [${service.id}]` : '') +
         `, ${currency.say(world, priceOf(world, save, person, service))}` +
-        (does && !ids ? ` (${lower(does)})` : '')
+        (does && (!ids || port) ? ` (${lower(does)})` : '')
       );
     })
     .join('; ');
@@ -315,4 +371,4 @@ function narrateSection(world, { with: id, service }) {
   );
 }
 
-module.exports = { SOLD, read, viewOf, plan, typed, saysOf, linesOf, narrateSection };
+module.exports = { read, viewOf, plan, typed, saysOf, linesOf, narrateSection };

@@ -588,6 +588,11 @@ describe('towns', () => {
       to: 'r1',
       said: 'Hatham',
     });
+    // By sea where passage is sold (L-786), its price with its time.
+    const sea = { ...exits[0], via: 'sea', travel: { label: 'about 5 hours', passage: '30 silver' } };
+    expect(menu(town, place({ entranceFor: ['sea'] }, { exits: [sea] }))[1].note).toBe(
+      'Walking to The inn first · about 5 hours · passage 30 silver'
+    );
   });
 });
 
@@ -662,6 +667,11 @@ describe('region and world maps', () => {
       to: 'ashby',
       said: 'Ashby',
     });
+    // What its sailing costs, where passage is sold (L-786).
+    const sailed = place({ journey: { ...journey, passage: '30 silver' } }, { via: undefined });
+    expect(labels(world, sailed)[0]).toBe(
+      'Journey to Ashby · about 3 days, through Hatham and Bridgeford · passage 30 silver'
+    );
     const lost = place({ journey: false }, { via: undefined });
     expect(entry(world, lost, 'world.journey')).toMatchObject({
       disabled: true,

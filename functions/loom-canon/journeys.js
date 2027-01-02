@@ -14,6 +14,10 @@ const { isPlayable } = require('./grading');
  * trip time (./travel.js trip), plus each crossed town's walk from the way in
  * to the way out, summed. Crossing a town finds the ways used there (JA5).
  *
+ * A voyage (planning/businesses.md §4.5; L-786) is one by sea alone, aboard a
+ * ship whose passage is sold: its ports needn't have been visited, and none is
+ * gone ashore at.
+ *
  * Pure.
  */
 
@@ -35,7 +39,18 @@ function legOpen(world, state, fromId, toId) {
  */
 function routeOf(world, state, fromId, toId) {
   const visited = new Set(Array.isArray(state.visited) ? state.visited : []);
-  if (!visited.has(toId) || fromId === toId || !world.locations[fromId]) return null;
+  if (!visited.has(toId)) return null;
+  return quickest(
+    world,
+    fromId,
+    toId,
+    (here, next) => visited.has(next) && legOpen(world, state, here, next)
+  );
+}
+
+// The quickest way by travel time, over the legs `canGo(from, to)` takes.
+function quickest(world, fromId, toId, canGo) {
+  if (fromId === toId || !world.locations[fromId]) return null;
   const best = { [fromId]: 0 };
   const back = {};
   const done = new Set();
@@ -48,7 +63,7 @@ function routeOf(world, state, fromId, toId) {
     if (here === toId) break;
     done.add(here);
     for (const next of world.locations[here].connections || []) {
-      if (!visited.has(next) || done.has(next) || !legOpen(world, state, here, next)) continue;
+      if (done.has(next) || !canGo(here, next)) continue;
       const leg = travel.trip(world, here, next, clock.START);
       if (!leg) continue;
       const cost = best[here] + leg.seconds;
@@ -74,7 +89,7 @@ function crossingSeconds(world, settlement, wayIn, wayOut) {
 
 /**
  * A journey from `fromId` to `toId`, setting out at `start`: `{ stops, legs:
- * [{ from, to, via }], crossings: [{ locationId, wayIn, wayOut }], arrival
+ * [{ from, to, via, at, seconds }], crossings: [{ locationId, wayIn, wayOut }], arrival
  * (the way in at the end, or null), through (the crossed towns' names),
  * vias (the kinds of route, in order, each once), nights, seconds, from, to,
  * label }`, or null when there is no such journey (./journeys.js routeOf).
@@ -103,6 +118,9 @@ function journeyOf(world, state, fromId, toId, start) {
     }
     const trip = travel.trip(world, leg.from, leg.to, t);
     nights += trip.nights;
+    // When each sets out, and how long it takes (L-786).
+    leg.at = t;
+    leg.seconds = trip.seconds;
     t = trip.to;
   });
   const last = legs[legs.length - 1];
@@ -124,6 +142,46 @@ function journeyOf(world, state, fromId, toId, start) {
       (crossings.length
         ? ', through ' + andList(crossings.map((c) => world.locations[c.locationId].name))
         : ''),
+  };
+}
+
+/**
+ * A voyage from one port to another, setting out at `start`: as a journey
+ * (journeyOf), with no crossings. Null when no sea route the save can take leads
+ * there, by ports that are still there, or it is closed.
+ */
+function voyageOf(world, state, fromId, toId, start) {
+  const canSail = (here, next) => {
+    if (town.routeBetween(world, here, next) !== 'sea') return false;
+    if (next === toId) return legOpen(world, state, here, next);
+    const port = world.locations[next];
+    return Boolean(port) && !port.retired && !routes.missingAbility(world, here, next, state);
+  };
+  const stops = quickest(world, fromId, toId, canSail);
+  if (!stops) return null;
+  const from = clock.isTime(start) ? start : clock.START;
+  let t = from;
+  let nights = 0;
+  const legs = stops.slice(1).map((to, i) => {
+    const trip = travel.trip(world, stops[i], to, t);
+    const leg = { from: stops[i], to, via: 'sea', at: t, seconds: trip.seconds };
+    nights += trip.nights;
+    t = trip.to;
+    return leg;
+  });
+  const through = stops.slice(1, -1).map((id) => world.locations[id].name);
+  return {
+    stops,
+    legs,
+    crossings: [],
+    arrival: town.arrivalPlace(world, toId, 'sea', legs[legs.length - 1].from),
+    through,
+    vias: ['sea'],
+    nights,
+    seconds: t - from,
+    from,
+    to: t,
+    label: clock.duration(t - from) + (through.length ? ', through ' + andList(through) : ''),
   };
 }
 
@@ -156,4 +214,4 @@ function journeyLines(world, journey) {
   return lines;
 }
 
-module.exports = { routeOf, journeyOf, journeyLines, legOpen };
+module.exports = { routeOf, journeyOf, voyageOf, crossingSeconds, journeyLines, legOpen };

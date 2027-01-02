@@ -38,13 +38,13 @@ const business = require('../../loom-canon/business');
 const town = require('../../loom-canon/town');
 const settings = require('./settings');
 const shops = require('./shops');
+const { sellersIn } = require('./sellers');
 
 const MOST_NAMED = 3;
 const MAX_TEXT = 120;
 const systemOf = (world) => require('../../loom-canon/checks').systemOf(world);
 const cap = (text) => text.charAt(0).toUpperCase() + text.slice(1);
 const live = (e) => Boolean(e) && !e.retired;
-const roomOf = (own) => (own.services || []).find((s) => s.kind === 'room') || null;
 
 // The settlement a save is in, or null. One with no kind given is one when it
 // has places in it.
@@ -64,37 +64,14 @@ function placeIdOf(world, save) {
   return place ? place.id : null;
 }
 
-// Everyone who sells a room in a settlement and would trade, open or shut:
-// `[{ person, room, at }]`. Figures on a map the save isn't on are read from
-// their group, as an author left them.
-function sellersIn(world, save, location) {
-  const nameOf = (placeId) => ((world.places || {})[placeId] || {}).name || null;
-  const here = Object.values(world.characters || {})
-    .filter((c) => c.locationId === location.id && c.business && roomOf(c.business))
-    .filter((c) => shops.tradesNow(world, save, c))
-    .map((c) => ({ person: c, room: roomOf(c.business), at: nameOf(c.placeId) }));
-  const elsewhere = business
-    .tradersOf(world)
-    .filter((t) => t.target === 'figure' && roomOf(t.business))
-    .filter((t) => t.holder.map.id !== save.mapId && t.holder.group.side !== 'hostile')
-    .flatMap(({ holder, name, business: own }) =>
-      business
-        .hostsOf(world, holder.map)
-        .filter((host) => (host.locationId || host.id) === location.id)
-        .map((host) => ({
-          person: { id: holder.group.id, name, business: own, elsewhere: true },
-          room: roomOf(own),
-          at: host.locationId ? host.name : null,
-        }))
-    );
-  return here.concat(elsewhere);
-}
-
 const sellersHere = (world, save) => {
   const location = settlementOf(world, save);
   const own = settings.settingsOf(systemOf(world));
   if (!location || !own || !own.bedInTown || !business.isOn(world)) return [];
-  return sellersIn(world, save, location);
+  // Each of them once, by the first room they have.
+  return sellersIn(world, save, location.id, (s) => s.kind === 'room').filter(
+    (one, i, all) => i === all.findIndex((o) => o.person.id === one.person.id && o.at === one.at)
+  );
 };
 
 /** Whether a long rest where the save stands needs a bed (RB4, RB10). */
@@ -113,8 +90,8 @@ function sleepsIn(world, save) {
 }
 
 // "Mira at The Gull and Anchor has a room for 5 coppers."
-function sellerLine(world, save, { person, room, at }) {
-  const price = person.elsewhere ? room.price : shops.discounted(world, save, person, room.price);
+function sellerLine(world, save, { person, service, at, seen }) {
+  const price = shops.discounted(world, seen, person, service.price);
   const hours = business.hoursOf(person.business);
   const now = clock.timeOf(save);
   return (

@@ -417,8 +417,8 @@
     },
   });
 
-  // What a trader does for money (L-785): a room, healing, a small job, each with
-  // its price, or why it can't be had; a room paid for is slept in from here. One
+  // What a trader does for money (L-785): a room, healing, a small job, passage by
+  // sea (L-786: they sail at once), each with its price, or why it can't be had; a room paid for is slept in from here. One
   // that wants another yes (the till has no change) opens the trade window.
   register({
     id: 'battle.service',
@@ -1262,6 +1262,13 @@
     },
   });
 
+  // A trip's time, and what it costs to sail where passage is sold (L-786):
+  // "about 5 hours by sea · passage 30 silver". Asked about before it is paid.
+  function tripOf(travel) {
+    if (!travel) return '';
+    return travel.label + (travel.passage ? ' · passage ' + travel.passage : '');
+  }
+
   // Setting out along the world routes from a way out (#669, L-383): one
   // entry a route, from anywhere in town, walking to the way out first.
   register({
@@ -1281,7 +1288,7 @@
     },
     note: function (ctx, thing, exit) {
       var first = thing.away ? 'Walking to ' + thing.place.name + ' first' : null;
-      return [first, exit.travel && exit.travel.label].filter(Boolean).join(' · ') || undefined;
+      return [first, tripOf(exit.travel)].filter(Boolean).join(' · ') || undefined;
     },
     build: function (ctx, thing, exit) {
       return { verb: 'travel', to: exit.id, said: exit.name };
@@ -1351,7 +1358,11 @@
       names.length < 2
         ? names.join('')
         : names.slice(0, -1).join(', ') + ' and ' + names[names.length - 1];
-    return journey.label + (through ? ', through ' + through : '');
+    return (
+      journey.label +
+      (through ? ', through ' + through : '') +
+      (journey.passage ? ' · passage ' + journey.passage : '')
+    );
   }
 
   // A place you've been that isn't a neighbour (L-384, JA6): a journey there.
@@ -1855,6 +1866,7 @@
     walkLine: walkLine,
     travelRefusal: travelRefusal,
     journeyWords: journeyWords,
+    tripOf: tripOf,
   };
 
   if (typeof window !== 'undefined') {

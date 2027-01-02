@@ -45,7 +45,8 @@ const law = require('./law');
 const itemActions = require('./item-actions');
 const trading = require('./trading');
 const services = require('./services');
-const { beds } = require('../loom-modules/trade');
+const sailing = require('./sailing');
+const { beds, passage } = require('../loom-modules/trade');
 
 // A lock's difficulty when its door gives none (L-626).
 const DEFAULT_LOCK_DIFFICULTY = 15;
@@ -740,7 +741,7 @@ function frameMove(proposedAction, characterState, canonWorld, found) {
   }
   const out = leavingTown(proposedAction, characterState, canonWorld, found);
   if (out.result) return out.result;
-  const { targetId, targetLocation, wayIn, via, here, exits, atWayOut, journey, closed } = out;
+  const { targetId, targetLocation, wayIn, via, here, exits, atWayOut, closed } = out;
 
   // In a town with ground, a typed move out walks to the nearest way out
   // first (L-663), and sets out from there if it gets there this turn. (The
@@ -785,9 +786,44 @@ function frameMove(proposedAction, characterState, canonWorld, found) {
   // summed, arriving by the way in facing its last leg.
   const start = clock.timeOf(characterState);
   const walked = walkedOut ? walkedOut.seconds : 0;
-  const made = journey
-    ? journeys.journeyOf(canonWorld, characterState, currentId, targetId, start + walked)
-    : null;
+  return setOutFor(canonWorld, characterState, {
+    targetId,
+    targetLocation,
+    wayIn,
+    via,
+    made: wayMade(canonWorld, characterState, out, start + walked),
+    walkedOut,
+    start,
+    walked,
+    lines: walkedOut ? [wayOutLine(here, walkedOut)] : [],
+  });
+}
+
+// The journey or voyage a way out of town sets out on, or null: a single leg.
+function wayMade(canonWorld, characterState, { targetId, journey }, start) {
+  const from = characterState.location;
+  if (!journey) return null;
+  return journey.voyage
+    ? journeys.voyageOf(canonWorld, characterState, from, targetId, start)
+    : journeys.journeyOf(canonWorld, characterState, from, targetId, start);
+}
+
+// What a way goes by, leg by leg, for the passage it may owe (L-786).
+function legsOf(canonWorld, characterState, { targetId, via, made }, at) {
+  if (made) return made.legs;
+  const from = characterState.location;
+  const trip = travel.trip(canonWorld, from, targetId, at);
+  return [{ from, to: targetId, via, at, seconds: trip ? trip.seconds : 0 }];
+}
+
+// Setting out from a settlement and arriving: `made` the journey or voyage, or a
+// single leg by `via`, after `walked` seconds to the way out from `start`.
+function setOutFor(
+  canonWorld,
+  characterState,
+  { targetId, targetLocation, wayIn, via, made, walkedOut, start, walked, lines }
+) {
+  const currentId = characterState.location;
   const arrival = made
     ? made.arrival
     : wayIn || town.arrivalPlace(canonWorld, targetId, via, currentId);
@@ -832,7 +868,8 @@ function frameMove(proposedAction, characterState, canonWorld, found) {
   return {
     outcome: 'success',
     mutations,
-    constraints: (walkedOut ? [wayOutLine(here, walkedOut)] : []).concat(
+    legs: legsOf(canonWorld, characterState, { targetId, via, made }, start + walked),
+    constraints: lines.concat(
       made
         ? journeys.journeyLines(canonWorld, made)
         : trip
@@ -861,9 +898,11 @@ function outsideByRoad(characterState, canonWorld, targetLocation, walkedOut, he
     'you come to ' +
     targetLocation.name +
     ', but its way is closed to you: you stand outside, and can go no further in.';
+  const via = town.routeBetween(canonWorld, currentId, targetLocation.id);
   return {
     outcome: 'success',
     mutations,
+    legs: legsOf(canonWorld, characterState, { targetId: targetLocation.id, via }, start + walked),
     constraints: (walkedOut ? [wayOutLine(here, walkedOut)] : []).concat(
       trip ? travel.tripLines(trip, arrived) : ['Y' + arrived.slice(1)]
     ),
@@ -926,6 +965,21 @@ function leavingTown(proposedAction, characterState, canonWorld, found = null) {
     const visited = Array.isArray(characterState.visited) && characterState.visited;
     const stops =
       !wayIn && visited && journeys.routeOf(canonWorld, characterState, currentId, targetId);
+    // Nor a journey it knows: aboard a ship whose passage there is sold (L-786).
+    if (!stops && !wayIn && !targetLocation.retired) {
+      const voyage =
+        passage.isSold(canonWorld, characterState, currentId, targetId) &&
+        journeys.voyageOf(canonWorld, characterState, currentId, targetId);
+      if (voyage) {
+        return leavingBy(characterState, canonWorld, found, {
+          targetId,
+          targetLocation,
+          wayIn: null,
+          via: 'sea',
+          journey: { stops: voyage.stops, voyage: true },
+        });
+      }
+    }
     if (!stops) {
       return {
         result: blocked(
@@ -1052,6 +1106,81 @@ function wayOutLine(here, walkedOut) {
         walkedOut.way.name +
         '.'
     : 'You make your way to ' + walkedOut.way.name + '.';
+}
+
+/**
+ * What a move out of town would have to pay for passage (L-786), before it is
+ * made or anything walked to: `{ fare: { total, lines } }` to be asked for, `{
+ * refused }` when it can't be had, or null when nothing is owed or the move is
+ * none, or can't be made for another reason.
+ */
+function passageAsked(canonWorld, characterState, proposedAction, found = null) {
+  if (proposedAction.verb !== 'move' || !(proposedAction.targets || [])[0]) return null;
+  if (!canonWorld.locations[characterState.location]) return null;
+  const onMap = maps.positionOf(canonWorld, characterState).map;
+  if (onMap && (onMap.exits || []).length) return null;
+  const target = (canonWorld.places || {})[proposedAction.targets[0]];
+  if (target && target.locationId === characterState.location) return null;
+  const deep = depth.depthMove(proposedAction, characterState, canonWorld);
+  const out = deep ? null : leavingTown(proposedAction, characterState, canonWorld, found);
+  if (out && out.result) return null;
+  // No way to the quay: that is what they are told, and no price.
+  const reached =
+    !out ||
+    out.atWayOut ||
+    (walksTown(canonWorld, characterState)
+      ? nearestWayOut(canonWorld, characterState, out.exits)
+      : out.here && wayOutWalk(canonWorld, characterState, out.here, out.exits));
+  if (!reached) return null;
+  const now = clock.timeOf(characterState);
+  const made = out && wayMade(canonWorld, characterState, out, now);
+  const moved = deep || {
+    outcome: 'success',
+    mutations: [],
+    constraints: [],
+    legs: legsOf(canonWorld, characterState, { ...out, made }, now),
+  };
+  const { plain, fare, constraints } = sailing.charged(canonWorld, characterState, moved);
+  return plain ? { refused: constraints[0], ...(fare ? { fare } : {}) } : null;
+}
+
+// A voyage paid for to whoever sells it (L-786; ./services.js): from where they
+// stand to the quay, and aboard, to where it goes.
+function sailWith(canonWorld, characterState, { to, line, mutations, payment }) {
+  const from = characterState.location;
+  const start = clock.timeOf(characterState);
+  const { place, point } = town.positionOf(canonWorld, characterState);
+  const next = journeys.voyageOf(canonWorld, characterState, from, to, start).stops[1];
+  const quay = town.arrivalPlace(canonWorld, from, 'sea', next);
+  const walked = journeys.crossingSeconds(
+    canonWorld,
+    canonWorld.locations[from],
+    place || { position: point },
+    quay
+  );
+  const voyage = journeys.voyageOf(canonWorld, characterState, from, to, start + walked);
+  const { legs, ...moved } = depth.withDescent(
+    setOutFor(canonWorld, characterState, {
+      targetId: to,
+      targetLocation: canonWorld.locations[to],
+      wayIn: null,
+      via: 'sea',
+      made: voyage.stops.length > 2 ? voyage : null,
+      walkedOut: null,
+      start,
+      walked,
+      lines: [line],
+    }),
+    characterState,
+    canonWorld
+  );
+  void legs; // paid for already
+  return {
+    ...moved,
+    mutations: mutations.concat(moved.mutations),
+    payments: [payment],
+    sailed: true,
+  };
 }
 
 /**
@@ -2166,6 +2295,8 @@ function evaluateBargain(proposedAction, bargain, characterState, canonWorld, di
         : { trade: { total, ...(offer === undefined ? {} : { offer }) } }),
     };
   }
+  // Passage (L-786): paid for, they sail at once.
+  if (done.sails) return sailWith(canonWorld, characterState, done.sails);
   const now = clock.timeOf(characterState);
   const time = travel.timeSpent(now, trading.SECONDS);
   const { map } = maps.positionOf(canonWorld || {}, characterState);
@@ -2891,6 +3022,13 @@ function evaluate(
       found,
       diceSource(dice)
     );
+    // Passage by sea where it is sold (L-786): asked for, then paid.
+    resolution = sailing.charged(
+      canonWorld,
+      characterState,
+      resolution,
+      (proposedAction.params || {}).fare
+    );
   } else if (proposedAction.verb === 'end-turn') {
     resolution = evaluateEndTurn(characterState, canonWorld, diceSource(dice), choose);
   } else if (proposedAction.verb === 'hazard') {
@@ -2904,7 +3042,10 @@ function evaluate(
   } else {
     resolution = evaluateAction(proposedAction, characterState, diceSource(dice), canonWorld);
   }
-  if ((proposedAction.verb === 'move' || travelling) && resolution.outcome === 'success') {
+  if (
+    (proposedAction.verb === 'move' || travelling || resolution.sailed) &&
+    resolution.outcome === 'success'
+  ) {
     resolution = afterMove(resolution, characterState, canonWorld, diceSource(dice), choose);
   }
   // Wary figures turned by what was done (L-392), unless a fight began anyway.
@@ -2986,6 +3127,8 @@ function evaluate(
     // told as it is when there is no model.
     ...(resolution.trade ? { trade: Object.freeze({ ...resolution.trade }) } : {}),
     ...(resolution.fallback ? { fallback: resolution.fallback } : {}),
+    // Passage to be agreed to before it is paid (L-786), asked as a card.
+    ...(resolution.fare ? { fare: resolution.fare } : {}),
     // What was done with an item (L-774), so that the GM telling it doesn't do
     // it again (L-776).
     ...(resolution.item ? { item: Object.freeze({ act: resolution.item.act }) } : {}),
@@ -3085,6 +3228,7 @@ module.exports = {
   evaluate,
   adjudicateAction,
   setOutWalk,
+  passageAsked,
   needsBeside,
   needsTalkRange,
   tooFarToTalk,

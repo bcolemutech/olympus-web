@@ -367,6 +367,7 @@ function betweenParents(proposedAction, characterState, view) {
   );
   return {
     outcome: 'success',
+    legs: legsOf(stages),
     mutations: [set('at', at)]
       .concat([...found].map((id) => add('discovered', id)))
       .concat([add('visited', targetId)])
@@ -404,6 +405,7 @@ function outsideAt(shut, { start, seconds, stages, found }) {
   found.delete(shut.place.id);
   return {
     outcome: 'success',
+    legs: legsOf(stages),
     mutations: out.mutations
       .concat([...found].map((id) => add('discovered', id)))
       .concat(seconds ? [set('time', start + seconds)] : [])
@@ -419,6 +421,19 @@ function outsideAt(shut, { start, seconds, stages, found }) {
     ...(seconds ? { time: travel.timeSpent(start, seconds) } : {}),
   };
 }
+
+// Every leg of a journey's stages, for the passage it may owe (L-786; ./sailing.js).
+const legsOf = (stages) =>
+  stages
+    .flatMap((s) => s.across.legs)
+    .filter(({ trip }) => trip)
+    .map(({ from, to, trip }) => ({
+      from,
+      to,
+      via: trip.via,
+      at: trip.from,
+      seconds: trip.seconds,
+    }));
 
 // The last place a journey's stages reached.
 function lastOf(stages) {
