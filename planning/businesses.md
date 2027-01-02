@@ -1,6 +1,6 @@
 # The Loom — Businesses — Design Document v0.1
 
-**Status:** Decided (2026-10-11); **refreshed 2026-12-31** (§3.1), since types, items, coins, rests and priced actions have all shipped since. Sub-issues L-781 to L-788 filed (§6). **L-781 built 2026-12-31:** traders in a world, over MCP, with the trade module's settings and the grading criteria. **L-782 built 2026-12-31:** each game's stock, tills and opening hours. **L-783 built 2026-12-31:** the trade window. **L-784 built 2026-12-31:** buying in words, and haggling. **L-785 built 2027-01-01:** rooms, healing and small jobs, and the bed a long rest in town needs. **L-786 built 2027-01-01:** passage by ship. L-787 is next.
+**Status:** Decided (2026-10-11); **refreshed 2026-12-31** (§3.1), since types, items, coins, rests and priced actions have all shipped since. Sub-issues L-781 to L-788 filed (§6). **L-781 built 2026-12-31:** traders in a world, over MCP, with the trade module's settings and the grading criteria. **L-782 built 2026-12-31:** each game's stock, tills and opening hours. **L-783 built 2026-12-31:** the trade window. **L-784 built 2026-12-31:** buying in words, and haggling. **L-785 built 2027-01-01:** rooms, healing and small jobs, and the bed a long rest in town needs. **L-786 built 2027-01-01:** passage by ship. **L-787 written 2027-01-02:** traders in the three worlds (§4.7). L-788 is next.
 **Project:** Olympus (`olympus-dfa00`)
 **Epic:** L-780 (#531)
 **Phase:** 8 — People and trade ([`roadmap.md`](./roadmap.md) §4). **Last of the trade epics.**
@@ -203,6 +203,43 @@ This epic adds ([`the-loom-grading.md`](./the-loom-grading.md) §4.3), in L-781:
 As built (rubric 21): `settlement.traders`, half for how many and half for the kinds among them; `place.trader`; and `character.carries`, met by either. Only shops with something to sell count, a group of figures as one trader, and only on a place's own map. A world with no money, or whose rules leave trade off, isn't asked.
 
 A new criterion lowers a world's score until its traders are written, in L-787.
+
+### 4.7 The worlds' traders (L-787)
+
+Written over the connector on 2027-01-02, into the live worlds. Somebody the world already had sells wherever that suits them; the rest are new people, each with a description, a type and a stat block. `list_work` with `need: "traders"` lists only the Fen Shrine, and no shop is a misfit.
+
+**Scores.** Before is the last reading before L-781 added its criteria (2026-12-30).
+
+- The Border March: 74.7 before, 73 with the criteria unmet, **74.6** now. It is 0.1 short: the Fen Shrine asks for a trader and has none.
+- The Corpse Tide: 48.7 before, 48 unmet, **61.5** now, with its many new people and their types counted too.
+- Nisia: 42.5 before, 41.7 unmet, **43.5** now.
+
+**The Border March**
+
+- **Millbrook:** Mag Arden (smithy), Odo Pell (the Drowned Rat, a room at 5 coppers), Lissa Thorne (market), Sister Merle (healing).
+- **Fort Hollin:** Perrin Locke (market), Hanna Broad (the canteen). Nobody sells a room, on purpose, so a night at the fort stays free.
+- **Ashford:** Old Tam (market).
+
+**The Corpse Tide.** A new character has 85 bits.
+
+- **Thornwall** asks half as much again (markup 1.5): Edda Marsh (tavern, a room at 15), Tobias Crane (market), Hild Ashgrove (smithy).
+- **The other towns, cities and ports:** Crestport, Stormhaven, Driftwood Bay, Tidewatch, Seawall, Lighthouse Point, Aelindor, Goldcrest, Highfield, Ironhold, Khaz Morath, Refuge, Stonecross and Thornfield have what their size asks for.
+- **Villages:** Ashford, Cinderfall, Deepdelve, Fernwood, Frostpeak, Greenhollow, Lastwall, Millhaven, Oakenford, Obsidian Rest, Raven's Roost and Willowmere have one each, Cinderfall two.
+- **The Ember Faith Temple** has an acolyte who sells and heals.
+- **Passage** is sold at all six ports, for 20 to 50 bits.
+- **No room** at Refuge, Thornfield, Seawall, Tidewatch, Lighthouse Point or any village but Willowmere: nobody has a bed to spare, and a long rest there stays free.
+- Sister Maren of Thornfield has no shop: she gives, and doesn't sell. Widow Aske sets bones there for money.
+
+**Nisia.** A new character has no money at all, and nothing worth selling.
+
+- **All 20 open settlements** have what their size asks for, from Skipton's one (Ilse Brannock's bench under the cedar) to Keton's seven.
+- **Prices:** food, ribbons and candles are a penny, and every shop has something for 4 pence or less. Beds are 1 to 4 pence, apart from the Gilded Tally (12), a quiet room at the Crowned Goose (8) and a captain's bed at the Salt Crown (6).
+- **Starting with nothing:** Bess Haddow, where the game starts, gives a stranger with no money a bed and a bowl for the asking, or for a hand with the work (her `rules`). Otherwise the first penny has to be earned or found.
+- **No passage.** None of its open settlements has a sea route: they are joined by roads and trails. It waits for a port to open.
+
+**No trader:** the Fen Shrine in The Border March. Its kind, a shrine, asks for one, but it is a cult's altar.
+
+**In games already running:** a town where someone now sells a room needs a bed for a long rest, and The Corpse Tide's sea routes now cost money.
 
 ---
 
