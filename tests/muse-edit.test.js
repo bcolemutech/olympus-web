@@ -332,6 +332,8 @@ const READING = [
   /^muse-ms-print-/,
   // A bookmark is the reader's own marker, kept like the text's size (M-503; MS3).
   /^muse-ch-bookmark$/,
+  // The reader opens from a chapter (M-702; RD1).
+  /^muse-ch-read$/,
 ];
 const reading = (name) => READING.some((re) => re.test(name));
 

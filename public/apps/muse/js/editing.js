@@ -49,6 +49,9 @@
     // A chapter whatever line it is open at (M-501).
     var ch = /^(#\/p\/[^/]+\/ms\/[^/]+\/[^/]+)(?:\/[^/]+)?$/.exec(h);
     if (ch) return ch[1];
+    // The reader, whatever page it is at (M-702).
+    var rd = /^(#\/p\/[^/]+\/read\/[^/]+)/.exec(h);
+    if (rd) return rd[1];
     return h === '#' ? '#/' : h;
   }
 

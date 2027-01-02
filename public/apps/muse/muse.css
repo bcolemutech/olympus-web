@@ -3136,6 +3136,16 @@ body.muse-writing {
   align-items: center;
 }
 
+/* On a phone the chapter's bar stays on one row: Read is its picture alone, and
+   the lines' width, which a phone is narrower than at any setting, goes. */
+@media (max-width: 480px) {
+  .muse-ch-read-word,
+  #muse-ch-narrower,
+  #muse-ch-wider {
+    display: none;
+  }
+}
+
 @media (max-width: 600px) {
   .muse-ch-title {
     font-size: 1.6rem;
@@ -3224,4 +3234,289 @@ body.muse-writing {
 
 .muse-bm-rename .muse-input {
   flex: 1 1 auto;
+}
+
+/* ── The reader (M-702; RD1, RD6–RD8) ──
+ * A layer over the whole screen, clear of the notch and the home bar, since an
+ * iPhone gives a web page no full screen. The bars have room of their own
+ * above and below the text, so showing them never moves it or covers it. */
+
+body.muse-rd-open {
+  overflow: hidden;
+}
+
+/* What lies under it is neither reached by Tab nor read out. */
+body.muse-rd-open > *,
+body.muse-rd-open #app-main > :not(#muse-reader) {
+  visibility: hidden;
+}
+
+body.muse-rd-open #muse-reader {
+  visibility: visible;
+}
+
+.muse-rd {
+  --muse-rd-page: #0b1120;
+  --muse-rd-ink: #dcd8e4;
+  --muse-rd-strong: #f3e5f5;
+  --muse-rd-dim: #90a4ae;
+  --muse-rd-line: rgba(255, 255, 255, 0.14);
+  --muse-rd-panel: #1a2238;
+  position: fixed;
+  inset: 0;
+  z-index: 200;
+  display: flex;
+  flex-direction: column;
+  padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom)
+    env(safe-area-inset-left);
+  color: var(--muse-rd-ink);
+  background: var(--muse-rd-page);
+}
+
+.muse-rd[data-theme='sepia'] {
+  --muse-rd-page: #f4ecd8;
+  --muse-rd-ink: #4a3b2a;
+  --muse-rd-strong: #36291b;
+  --muse-rd-dim: #735f47;
+  --muse-rd-line: rgba(74, 59, 42, 0.25);
+  --muse-rd-panel: #e9dec3;
+}
+
+.muse-rd[data-theme='light'] {
+  --muse-rd-page: #ffffff;
+  --muse-rd-ink: #22252b;
+  --muse-rd-strong: #0d0f12;
+  --muse-rd-dim: #5b6470;
+  --muse-rd-line: rgba(0, 0, 0, 0.18);
+  --muse-rd-panel: #eef0f3;
+}
+
+.muse-rd-top {
+  order: -1;
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 0.25rem;
+  height: 48px;
+  padding: 0 0.5rem;
+}
+
+.muse-rd-name {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  color: var(--muse-rd-dim);
+  font-size: 0.85rem;
+  text-align: center;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.muse-rd-foot {
+  flex: none;
+  height: 36px;
+  margin: 0;
+  color: var(--muse-rd-dim);
+  font-size: 0.8rem;
+  line-height: 36px;
+  text-align: center;
+}
+
+.muse-rd-quiet .muse-rd-top,
+.muse-rd-quiet .muse-rd-foot {
+  visibility: hidden;
+}
+
+.muse-rd-btn {
+  min-width: 44px;
+  min-height: 40px;
+  padding: 0 0.6rem;
+  color: var(--muse-rd-ink);
+  font: inherit;
+  font-size: 0.95rem;
+  background: none;
+  border: 1px solid transparent;
+  border-radius: 8px;
+  cursor: pointer;
+}
+
+.muse-rd-btn[aria-pressed='true'],
+.muse-rd-btn[aria-expanded='true'] {
+  border-color: var(--muse-rd-dim);
+}
+
+.muse-rd-btn:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+
+.muse-rd-panel {
+  position: absolute;
+  top: calc(env(safe-area-inset-top) + 48px);
+  right: calc(env(safe-area-inset-right) + 0.5rem);
+  z-index: 1;
+  width: min(360px, calc(100% - 1rem));
+  max-height: 70%;
+  overflow-y: auto;
+  padding: 0.5rem;
+  background: var(--muse-rd-panel);
+  border: 1px solid var(--muse-rd-line);
+  border-radius: 12px;
+  box-shadow: 0 8px 30px rgba(0, 0, 0, 0.3);
+}
+
+.muse-rd-look [role='group'] {
+  display: flex;
+  gap: 0.4rem;
+}
+
+.muse-rd-look [role='group'] + [role='group'] {
+  margin-top: 0.5rem;
+}
+
+.muse-rd-look .muse-rd-btn {
+  flex: 1;
+}
+
+.muse-rd-contents-act {
+  margin: 0.6rem 0.6rem 0.2rem;
+  color: var(--muse-rd-dim);
+  font-size: 0.8rem;
+}
+
+.muse-rd-contents-item {
+  display: block;
+  width: 100%;
+  min-height: 44px;
+  padding: 0.5rem 0.6rem;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  background: none;
+  border: 0;
+  border-radius: 8px;
+  cursor: pointer;
+}
+
+.muse-rd-contents-item[aria-current] {
+  font-weight: 600;
+  background: var(--muse-rd-line);
+}
+
+.muse-rd-stage {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+}
+
+.muse-rd-empty {
+  margin: 3rem 1rem;
+  color: var(--muse-rd-dim);
+  text-align: center;
+}
+
+/* A real sideways scroller, not a transform, so a device's reader can bring
+   what it is reading into view (M-701); a finger's drag is the reader's own. */
+.muse-rd-view {
+  position: relative;
+  height: 100%;
+  margin: 0 auto;
+  overflow-x: auto;
+  overflow-y: hidden;
+  outline: none;
+  scrollbar-width: none;
+  touch-action: none;
+}
+
+.muse-rd-view::-webkit-scrollbar {
+  display: none;
+}
+
+.muse-rd-chapter {
+  position: absolute;
+  top: 0;
+  box-sizing: border-box;
+  column-fill: auto;
+  font-family: Georgia, 'Times New Roman', serif;
+  font-size: var(--muse-rd-size, 19px);
+  line-height: 1.6;
+}
+
+.muse-rd-end {
+  position: absolute;
+  top: 0;
+  width: 1px;
+  height: 1px;
+}
+
+.muse-rd-head {
+  padding: 1.5em 0 2em;
+  text-align: center;
+  break-inside: avoid;
+}
+
+.muse-rd-act,
+.muse-rd-number {
+  margin: 0 0 0.6em;
+  color: var(--muse-rd-dim);
+  font-size: 0.85em;
+}
+
+.muse-rd-title {
+  margin: 0;
+  color: var(--muse-rd-strong);
+  font-size: 1.5em;
+  font-weight: 600;
+  line-height: 1.3;
+}
+
+/* The text in the theme's colours, every line able to break within a page. */
+.muse-rd .muse-md {
+  color: inherit;
+  font-size: 1em;
+  line-height: inherit;
+  overflow-wrap: anywhere;
+}
+
+.muse-rd .muse-md :is(h1, h2, h3, h4, h5, h6) {
+  color: var(--muse-rd-strong);
+  break-after: avoid;
+}
+
+.muse-rd .muse-md blockquote {
+  color: inherit;
+  border-left-color: var(--muse-rd-dim);
+}
+
+.muse-rd .muse-md a {
+  color: inherit;
+  border-bottom-color: var(--muse-rd-line);
+}
+
+.muse-rd .muse-md code,
+.muse-rd .muse-md pre {
+  background: var(--muse-rd-line);
+}
+
+.muse-rd .muse-md pre code {
+  background: none;
+}
+
+.muse-rd .muse-md pre {
+  overflow: visible;
+  white-space: pre-wrap;
+}
+
+.muse-rd .muse-ch-break,
+.muse-rd .muse-figcaption,
+.muse-rd .muse-figure-missing {
+  color: var(--muse-rd-dim);
+}
+
+.muse-rd .muse-figure {
+  break-inside: avoid;
+}
+
+.muse-rd .muse-figure-img {
+  max-height: calc(var(--muse-rd-height, 70vh) - 7em);
 }
